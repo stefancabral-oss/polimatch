@@ -1,7 +1,10 @@
 // Erros forçados no navegador chegam à API como relatos pequenos, sem dados do
 // jogador: erro de execução, rejeição não tratada e falha de import dinâmico,
 // em cada página do site (a capa, que é a pesquisa, "Como funciona",
-// "Créditos das fotos", "Meu perfil" e o perfil público).
+// "Créditos das fotos", "Meu perfil" e o perfil público). Desde a ICM 77
+// (#356) também com conta Google: o feed com o rodapé e, depois de abrir uma
+// pesquisa sem recarregar, a página da pesquisa; o relato leva só o caminho,
+// sem o `?p=` nem a sessão.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { PHOTO_SURVEYS, publicPhotoSurvey } from "../../shared/photo-survey.js";
@@ -14,6 +17,8 @@ if (!browserType) throw new Error(`Navegador não suportado: ${browserName}`);
 
 const REPORT_KEYS = ["build", "page", "kind", "message", "source", "line", "column", "stack"];
 const RECOVERY_KEY = `pm2_${"a".repeat(43)}`;
+const SESSION_KEY = `pms_${"s".repeat(43)}`;
+const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const SURVEY = PHOTO_SURVEYS[0];
 
 const pages = [
@@ -23,12 +28,19 @@ const pages = [
   // As páginas de perfil (ICM 76, #354): sem conta e sem nome, nenhuma fala com a API.
   { file: "meu-perfil.html", path: "/meu-perfil.html", ready: ".ps-hint" },
   { file: "perfil.html", path: "/perfil.html", ready: ".ps-hint" },
+  // Com conta (ICM 77, #356): o feed, com o rodapé, e a pesquisa aberta dele sem recarregar.
+  { file: "", path: "/", ready: ".ps-feed-card", account: true },
+  { file: "", path: "/", ready: ".ps-feed-card", account: true, open: SURVEY.id },
+  { file: "meu-perfil.html", path: "/meu-perfil.html", ready: "#pf-state", account: true },
 ];
+
+const PROFILE = { enabled: false, handle: null, consentVersion: null, consentedAt: null, surveys: [], firstPlaces: [], canEnable: true };
 
 const browser = await browserType.launch();
 try {
   for (const target of pages) {
     const context = await browser.newContext({ serviceWorkers: "block" });
+    if (target.account) await context.addInitScript(([name, key]) => localStorage.setItem(name, key), [IDENTITY_KEY, SESSION_KEY]);
     const page = await context.newPage();
     const reports = [];
     await page.route("**/api/**", async (route) => {
@@ -41,11 +53,20 @@ try {
       if (path === `/api/photo-surveys/${SURVEY.id}` && request.method() === "GET") {
         return route.fulfill({ status: 200, json: publicPhotoSurvey(SURVEY, new Date()) });
       }
+      if (target.account && path === "/api/me/profile" && request.method() === "GET") return route.fulfill({ status: 200, json: PROFILE });
       return route.fulfill({ status: 404, json: { error: `unexpected ${path}` } });
     });
 
     await page.goto(new URL(target.file, appUrl).href, { waitUntil: "domcontentloaded" });
     await page.locator(target.ready).first().waitFor();
+    if (target.account) assert.equal(await page.locator("nav.pm-tabbar a").count(), 2, `${target.path}: o rodapé de quem entrou`);
+    if (target.open) {
+      await page.evaluate(() => { window.__mesmaPagina = true; });
+      await page.locator(`.ps-feed-card[data-survey="${target.open}"]`).click();
+      await page.locator("#ps-action:not([disabled])").waitFor();
+      assert.equal(new URL(page.url()).search, `?p=${target.open}`);
+      assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "a pesquisa abriu sem recarregar");
+    }
     // Uma página saudável não envia nenhum relato.
     await page.waitForTimeout(300);
     assert.deepEqual(reports, [], `${target.path}: relato sem erro`);
@@ -70,6 +91,8 @@ try {
       assert.match(headers["content-type"] || "", /^text\/plain/);
       assert.equal(headers.authorization, undefined);
       assert.equal(body.includes("pm2_"), false, `${target.path}: chave do jogador no relato`);
+      assert.equal(body.includes("pms_"), false, `${target.path}: sessão da conta no relato`);
+      assert.equal(body.includes("?p="), false, `${target.path}: endereço da pesquisa no relato`);
       assert.equal(body.includes("?v=1"), false, `${target.path}: query string no relato`);
       const report = JSON.parse(body);
       assert.deepEqual(Object.keys(report), REPORT_KEYS);

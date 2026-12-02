@@ -12,17 +12,19 @@
  *
  * Cenários:
  *   1. Abrir a página da pesquisa não cria jogador nem sorteio.
- *   2. Caminho direto: um toque por tela, final, confirmação e uma gravação.
+ *   2. Caminho direto: um toque por tela e a final, cujo toque grava a rodada
+ *      sem tela de confirmar (ICM 77, #356), com uma gravação só.
  *   3. As quatro cartas têm o mesmo tamanho e cabem na tela em sete tamanhos,
- *      e em dois deles com o texto mais largo e mais alto; a confirmação e a
- *      resposta registrada, com os três botões e a frase dos confrontos,
- *      cabem sem cobrir a escolhida nem as finalistas.
- *   4. Voltar e trocar, inclusive a carta que era a escolhida.
+ *      e em dois deles com o texto mais largo e mais alto, sem ficar atrás do
+ *      rodapé de quem entrou (ICM 77); a final, o voto da rodada 2 e o
+ *      resultado, com os links e os botões fora do rodapé.
+ *   4. Voltar e trocar antes da final.
  *   5. Recarregar no meio retoma o mesmo sorteio e as mesmas escolhas.
  *   6. Segunda aba: retoma o mesmo ponto e vê a resposta quando a outra confirma.
  *   7. Dois aparelhos com a mesma identidade: vale a primeira resposta.
  *   8. Quem já respondeu vê a escolha, com recarga ou em outro aparelho.
- *   9. Confirmação sem resposta do servidor: a nova tentativa não duplica.
+ *   9. Resposta da final sem resposta do servidor, ou sem rede: a escolha
+ *      fica marcada e "Tentar de novo" não duplica.
  *  10. Pesquisa fechada na abertura e fechada no meio.
  *  11. Rotas desligadas e API fora do ar.
  *  12. Sem conta: Começar leva à entrada e ao cadastro, e o cadastro leva à
@@ -32,7 +34,8 @@
  *  15. Sessão recusada: saída clara, sem perder as escolhas.
  *  16. Carta que não carrega, ou que não chega, trava a tela inteira até carregar.
  *  17. Armazenamento bloqueado: dá para responder na mesma aba.
- *  18. Toques repetidos e voltar durante a troca de tela.
+ *  18. Toques repetidos e voltar durante a troca de tela; dois toques na
+ *      final gravam uma vez só.
  *  19. Falhas do servidor no sorteio e na resposta, e recibo recusado.
  *  20. Quem respondeu e abre sem servidor não volta para a entrada.
  *  21. A entrada só ilustra com as cartas da lista da entrada, e não tem
@@ -44,7 +47,7 @@
  * simulado segue o contrato das rodadas e do resultado, com as funções de
  * shared/photo-survey.js; `legacy` o faz responder como o de antes das
  * rodadas. A capa (o feed de quem entrou) é do roteiro site-shell.mjs.
- *  22. Rodada contínua: confirmar mostra "Rodada registrada" e abre a rodada
+ *  22. Rodada contínua: a final mostra "Rodada registrada" e abre a rodada
  *      seguinte sem toque, com outros grupos; a resposta leva a rodada;
  *      recarregar com a rodada aberta e não tocada mostra o resultado, sem
  *      emitir rodada; "Continuar votando" abre a rodada já emitida.
@@ -428,6 +431,10 @@ async function playScreens(page, groups, positions, from = 0, prefix = "") {
   return picks;
 }
 
+/** A carta marcada na grade da tela. */
+const pressedCard = (page) => page.locator('.ps-grid button[aria-pressed="true"]').getAttribute("data-card");
+
+/** "Tentar de novo" depois de uma falha no envio da final (ICM 77, #356). */
 async function confirm(page) {
   await page.locator('[data-action="confirm"]:not([disabled])').click();
 }
@@ -462,8 +469,6 @@ const doneActions = (page) => page.locator(".ps-stack .ps-btn").evaluateAll((nod
 async function playRound(page, groups, positions, champion, prefix = "") {
   const picks = await playScreens(page, groups, positions, 0, prefix);
   await tap(page, picks[champion]);
-  await step(page, `${prefix}Confirmar`);
-  await confirm(page);
   return { picks, championId: picks[champion] };
 }
 
@@ -552,7 +557,7 @@ try {
     assert.equal(server.count("POST", "/draw"), 0);
   });
 
-  await scenario("caminho direto: um toque por tela, final, confirmação e uma gravação", async () => {
+  await scenario("caminho direto: um toque por tela e a final grava a rodada sem tela de confirmar, uma vez só", async () => {
     const server = createServer();
     const context = await newContext(server);
     const page = await openSurvey(context);
@@ -571,18 +576,19 @@ try {
     const picks = await playScreens(page, groups, [1, 0, 3, 2]);
     assert.equal(await title(page), "Entre elas, quem fica?");
     assert.deepEqual((await grid(page)).map((card) => card.id), picks, "a final mostra as quatro escolhidas, na ordem das telas");
+    assert.equal(await hint(page), "Um toque registra a rodada.");
+    assert.equal(server.count("POST", "/response"), 0, "nada é gravado antes da final");
+    // Sem tela de confirmar (ICM 77, #356): o toque na final grava a rodada.
+    // A página anota cada etapa que mostra, para provar que "Confirmar" não aparece.
+    await page.evaluate(() => {
+      window.__steps = [];
+      new MutationObserver(() => window.__steps.push(document.querySelector("#ps-step")?.textContent || "")).observe(document.querySelector("#photo-survey"), { childList: true, subtree: true, characterData: true });
+    });
     await tap(page, picks[2]);
-    await step(page, "Confirmar");
-    assert.equal(await title(page), nameOf.get(picks[2]));
-    assert.deepEqual(
-      await page.locator(".ps-row [role=img]").evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label"))),
-      picks.filter((id) => id !== picks[2]).map((id) => nameOf.get(id)),
-    );
-    assert.equal(server.count("POST", "/response"), 0, "nada é gravado antes de confirmar");
-
-    await confirm(page);
     // A rodada fica registrada e a seguinte abre sozinha (ICM 76, #354).
     await step(page, "Registrada");
+    assert.ok(!(await page.evaluate(() => window.__steps)).some((text) => /Confirmar/.test(text)), "nenhuma tela de confirmar no caminho");
+    assert.equal(await page.locator('[data-action="confirm"]').count(), 0);
     assert.equal(await title(page), "Rodada registrada");
     assert.equal(await page.locator(".ps-kicker").innerText(), "POLÍTICA · RODADA 1");
     await nextRoundOpens(page, 2);
@@ -626,29 +632,17 @@ try {
       const context = await newContext(server, { width, height });
       const page = await openSurvey(context);
       if (wide) await page.addStyleTag({ content: WIDE_FONT });
-      // A escolhida e as finalistas, na confirmação e na resposta registrada.
-      // `bottom` é o bloco do pé da tela, com os botões: dois na confirmação;
-      // na resposta registrada, três, com "Mais uma rodada" em cima.
-      const summary = async (label, actions, bottom = ".ps-stack") => {
-        for (const action of actions) {
-          const button = await page.locator(action).boundingBox();
-          assert.ok(button.y >= 0 && button.y + button.height <= height + 0.5, `${label}: o botão ${action} fica à vista`);
-          assert.ok(button.x >= 0 && button.x + button.width <= width + 0.5, `${label}: o botão ${action} cabe na largura`);
-          assert.ok(button.height >= 44 && button.height <= 80, `${label}: o botão ${action} tem altura de toque (${button.height})`);
+      // O topo do rodapé de quem entrou (ICM 77, #356): nada que se toca fica
+      // atrás dele. Em janela muito baixa o rodapé sai, e vale a altura toda.
+      const barTop = () => page.evaluate(() => {
+        const bar = document.querySelector(".pm-tabbar");
+        return bar && getComputedStyle(bar).display !== "none" ? bar.getBoundingClientRect().top : window.innerHeight;
+      });
+      const clearOfBar = async (label, selector) => {
+        const top = await barTop();
+        for (const box of await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))) {
+          assert.ok(box.bottom <= top + 0.5, `${label}: ${selector} fica atrás do rodapé (${box.bottom} > ${top})`);
         }
-        const stack = await page.locator(bottom).boundingBox();
-        const hero = await page.locator(".ps-hero .ps-card").boundingBox();
-        const finalist = await page.locator(".ps-row .ps-card").first().boundingBox();
-        assert.ok(hero.width > finalist.width, `${label}: a escolhida não é maior que uma finalista (${hero.width} e ${finalist.width})`);
-        assert.equal(await page.locator(".ps-label").textContent(), "Também na final", `${label}: o rótulo das outras três cartas`);
-        assert.ok(Math.abs(hero.height / hero.width - 742 / 530) < 0.02, `${label}: a escolhida saiu da proporção (${hero.width}×${hero.height})`);
-        assert.ok(hero.x >= 0 && hero.x + hero.width <= width + 0.5, `${label}: a escolhida cortada na lateral`);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: rolagem lateral`);
-        if (!portrait) return;
-        assert.ok(hero.y >= 0 && hero.y + hero.height <= stack.y + 1, `${label}: a escolhida não fica atrás dos botões (${hero.y + hero.height} > ${stack.y})`);
-        const row = await page.locator(".ps-row").boundingBox();
-        assert.ok(row.y + row.height <= stack.y + 1, `${label}: as finalistas não ficam atrás dos botões (${row.y + row.height} > ${stack.y})`);
-        assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${label}: a tela cabe sem rolar`);
       };
       await begin(page);
       await step(page, "Tela 1 de 4");
@@ -659,34 +653,33 @@ try {
         for (const card of cards) {
           assert.ok(Math.abs(card.width - cards[0].width) < 0.6 && Math.abs(card.height - cards[0].height) < 0.6, `${label}: cartas de tamanhos diferentes`);
           assert.ok(card.top >= 0 && card.bottom <= height + 0.5, `${label}: carta fora da tela (${card.top}–${card.bottom} em ${height})`);
+          assert.ok(card.bottom <= (await barTop()) + 0.5, `${label}: carta atrás do rodapé`);
           assert.ok(card.left >= 0 && card.right <= width + 0.5, `${label}: carta cortada na lateral`);
           assert.ok(card.width >= minimum, `${label}: carta estreita demais para tocar (${card.width})`);
           assert.ok(Math.abs(card.height / card.width - 742 / 530) < 0.02, `${label}: carta fora da proporção`);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: rolagem lateral`);
-        if (portrait) assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${label}: a tela cabe sem rolar`);
+        if (portrait) assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${label}: a tela cabe sem rolar (${await page.evaluate(() => document.documentElement.scrollHeight)} em ${height})`);
       };
       await check("tela de voto");
       await playScreens(page, groups, [0, 0, 0, 0]);
       await check("final");
       const backLink = await page.locator('.ps-foot [data-action="back"]').boundingBox();
       assert.ok(backLink.y >= 0 && backLink.y + backLink.height <= height + 0.5, "o voltar da final fica à vista");
+      await clearOfBar("final", '.ps-foot [data-action="back"]');
       await tap(page, groups[0][0]);
-      await step(page, "Confirmar");
-      await summary("confirmação", ['[data-action="confirm"]']);
-      await confirm(page);
       // A rodada seguinte abre sozinha (ICM 76, #354): as cartas dela cabem
       // como as da primeira, com "Ver meu resultado" à vista no rodapé.
       await nextRoundOpens(page, 2);
       await check("tela de voto da rodada 2");
       const link = await page.locator('.ps-foot [data-action="result"]').boundingBox();
       assert.ok(link.y >= 0 && link.y + link.height <= height + 0.5 && link.x + link.width <= width + 0.5, "Ver meu resultado fica à vista");
-      // Na confirmação da rodada 2 o link também aparece, e a escolhida e as finalistas continuam à vista.
+      await clearOfBar("tela de voto da rodada 2", '.ps-foot [data-action="result"]');
+      // Na final da rodada 2 o link também aparece, à vista e fora do rodapé.
       const second = server.groupsFor(await storedKey(page), 2);
       await playScreens(page, second, [0, 0, 0, 0], 0, "Rodada 2 · ");
-      await tap(page, second[0][0]);
-      await step(page, "Rodada 2 · Confirmar");
-      await summary("confirmação da rodada 2", ['[data-action="confirm"]', '[data-action="result"]']);
+      await check("final da rodada 2");
+      await clearOfBar("final da rodada 2", '.ps-foot [data-action="result"], .ps-foot [data-action="back"]');
       // O resultado: a primeira colocada na proporção e os dois botões presos ao pé.
       await openResultView(page);
       for (const action of ['[data-action="continue"]', '[data-action="share"]']) {
@@ -695,6 +688,7 @@ try {
         assert.ok(button.x >= 0 && button.x + button.width <= width + 0.5, `resultado: o botão ${action} cabe na largura`);
         assert.ok(button.height >= 44 && button.height <= 80, `resultado: o botão ${action} tem altura de toque (${button.height})`);
       }
+      await clearOfBar("resultado", '[data-action="continue"], [data-action="share"]');
       const hero = await page.locator(".ps-hero .ps-card").boundingBox();
       assert.ok(Math.abs(hero.height / hero.width - 742 / 530) < 0.02, `resultado: a primeira colocada saiu da proporção (${hero.width}×${hero.height})`);
       assert.ok(hero.x >= 0 && hero.x + hero.width <= width + 0.5, "resultado: a primeira colocada cortada na lateral");
@@ -714,22 +708,21 @@ try {
     await step(page, "Tela 1 de 4");
     const groups = server.groupsFor(await storedKey(page));
     const picks = await playScreens(page, groups, [0, 0, 0, 0]);
-    await tap(page, picks[3]);
-    await step(page, "Confirmar");
+    assert.ok((await grid(page)).every((card) => !card.pressed), "a final começa sem escolhida");
+    assert.equal(server.count("POST", "/response"), 0);
 
-    await page.locator('[data-action="back"]').click();
-    await step(page, "Final");
-    assert.deepEqual((await grid(page)).filter((card) => card.pressed).map((card) => card.id), [picks[3]], "a final lembra a escolhida");
+    // Da final dá para voltar e trocar (ICM 77, #356): nada foi gravado ainda.
     await page.locator('[data-action="back"]').click();
     await step(page, "Tela 4 de 4");
     assert.deepEqual((await grid(page)).filter((card) => card.pressed).map((card) => card.id), [picks[3]], "a tela lembra a escolha");
 
-    // Trocar a carta que era a escolhida volta para a final sem escolhida.
+    // Trocar a carta da tela 4 volta para a final com a carta nova.
     await tap(page, groups[3][2]);
     await step(page, "Final");
     const final = await grid(page);
     assert.deepEqual(final.map((card) => card.id), [picks[0], picks[1], picks[2], groups[3][2]]);
-    assert.ok(final.every((card) => !card.pressed), "a escolhida foi apagada junto com a carta trocada");
+    assert.ok(final.every((card) => !card.pressed));
+    assert.equal(server.count("POST", "/response"), 0, "voltar e trocar não grava nada");
 
     // Voltar até a primeira tela e trocar lá.
     for (const expected of ["Tela 4 de 4", "Tela 3 de 4", "Tela 2 de 4", "Tela 1 de 4"]) {
@@ -739,8 +732,6 @@ try {
     await tap(page, groups[0][3]);
     await step(page, "Final");
     await tap(page, groups[0][3]);
-    await step(page, "Confirmar");
-    await confirm(page);
     await step(page, "Registrada");
     assert.deepEqual(server.bodies("/response").map(({ pickIds, championId }) => ({ pickIds, championId })), [
       { pickIds: [groups[0][3], picks[1], picks[2], groups[3][2]], championId: groups[0][3] },
@@ -772,15 +763,14 @@ try {
     assert.deepEqual((await grid(page)).filter((card) => card.pressed).map((card) => card.id), [groups[1][1]]);
     assert.equal(server.count("POST", "/response"), 0);
 
-    // Recarregar na confirmação volta para a confirmação, com a mesma escolhida.
+    // Recarregar na final volta para a final, com as mesmas cartas, sem gravar.
     await tap(page, groups[1][1]);
     const rest = await playScreens(page, groups, [0, 0, 3, 0], 2);
-    await tap(page, rest[0]);
-    await step(page, "Confirmar");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await step(page, "Confirmar");
-    assert.equal(await title(page), nameOf.get(rest[0]));
-    await confirm(page);
+    await step(page, "Final");
+    assert.deepEqual((await grid(page)).map((card) => card.id), [groups[0][2], groups[1][1], rest[0], rest[1]]);
+    assert.equal(server.count("POST", "/response"), 0, "recarregar na final não grava");
+    await tap(page, rest[0]);
     await step(page, "Registrada");
     assert.deepEqual(server.bodies("/response").map(({ pickIds, championId }) => ({ pickIds, championId })), [
       { pickIds: [groups[0][2], groups[1][1], rest[0], rest[1]], championId: rest[0] },
@@ -845,8 +835,6 @@ try {
 
     const picks = [groups[0][0], ...(await playScreens(first, groups, [0, 1, 1, 1], 1))];
     await tap(first, picks[1]);
-    await step(first, "Confirmar");
-    await confirm(first);
     await nextRoundOpens(first, 2);
 
     // A outra aba não segue para a rodada nova sem toque: mostra o resultado.
@@ -876,12 +864,8 @@ try {
     const picksOne = await playScreens(one, groups, [0, 0, 0, 0]);
     const picksTwo = await playScreens(two, groups, [1, 1, 1, 1]);
     await tap(one, picksOne[0]);
-    await tap(two, picksTwo[3]);
-    await step(one, "Confirmar");
-    await step(two, "Confirmar");
-    await confirm(one);
     await nextRoundOpens(one, 2);
-    await confirm(two);
+    await tap(two, picksTwo[3]);
     await step(two, "Registrada");
     assert.equal(await title(two), nameOf.get(picksOne[0]), "o segundo aparelho mostra a resposta que valeu");
     assert.match(await two.locator("#ps-notice").innerText(), /já tinha respondido/);
@@ -899,7 +883,7 @@ try {
     assert.equal(server.count("POST", "/response"), 2, "o terceiro aparelho não envia resposta");
   });
 
-  await scenario("confirmação sem resposta do servidor: a nova tentativa não duplica", async () => {
+  await scenario("a final sem resposta do servidor: a escolha fica marcada e a nova tentativa não duplica", async () => {
     const server = createServer();
     const context = await newContext(server);
     const page = await openSurvey(context);
@@ -907,14 +891,13 @@ try {
     await step(page, "Tela 1 de 4");
     const key = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(key), [3, 3, 3, 3]);
-    await tap(page, picks[1]);
-    await step(page, "Confirmar");
     server.dropAfterApply = 1;
-    await confirm(page);
+    await tap(page, picks[1]);
     await page.locator("#ps-notice:not([hidden])", { hasText: "Não deu para saber se a sua resposta chegou" }).waitFor();
-    assert.equal(await title(page), nameOf.get(picks[1]), "a escolha continua na tela");
+    assert.equal(await pressedCard(page), picks[1], "a escolha continua marcada na final");
     assert.equal(await page.locator('[data-action="confirm"]').innerText(), "Tentar de novo");
-    assert.equal(await page.locator('.ps-stack [data-action="back"]').isDisabled(), true, "sem saber se gravou, não dá para trocar");
+    assert.equal(await page.locator('.ps-foot [data-action="back"]').isDisabled(), true, "sem saber se gravou, não dá para trocar");
+    assert.ok((await grid(page)).every((card) => card.disabled), "nem tocar outra carta da final");
     assert.equal(await page.evaluate(() => document.activeElement?.id), "ps-title", "o foco volta para o título depois da falha");
     await confirm(page);
     await step(page, "Registrada");
@@ -922,6 +905,55 @@ try {
     assert.equal(bodies.length, 2);
     assert.equal(bodies[0].answerId, bodies[1].answerId, "a nova tentativa usa o mesmo recibo");
     assert.equal(server.responses.size, 1);
+  });
+
+  await scenario("falha de rede no toque da final: a escolha fica marcada e Tentar de novo grava uma vez", async () => {
+    const server = createServer();
+    const context = await newContext(server);
+    const page = await openSurvey(context);
+    await begin(page);
+    await step(page, "Tela 1 de 4");
+    const key = await storedKey(page);
+    const picks = await playScreens(page, server.groupsFor(key), [0, 1, 2, 3]);
+    // A resposta não sai do aparelho: a rede cai no toque da final.
+    await page.route("**/api/photo-surveys/*/response", (route) => route.abort("internetdisconnected"), { times: 1 });
+    await tap(page, picks[2]);
+    await page.locator("#ps-notice:not([hidden])", { hasText: "Não deu para saber se a sua resposta chegou" }).waitFor();
+    assert.equal(await step(page, "Final").then(() => "Final"), "Final", "a tela continua na final");
+    assert.equal(await pressedCard(page), picks[2], "a escolha continua marcada");
+    assert.equal(await hint(page), "A sua escolha continua marcada.");
+    assert.equal(await page.locator('[data-action="confirm"]').innerText(), "Tentar de novo");
+    assert.equal(await page.locator('.ps-foot [data-action="back"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-action="result"]').count(), 0, "sem saber o que valeu, a tela não sai dali");
+    assert.equal(server.count("POST", "/response"), 0, "nada chegou ao servidor");
+    const saved = await page.evaluate(([name, id]) => JSON.parse(localStorage.getItem(name))[id], [PROGRESS_KEY, SURVEY.id]);
+    assert.equal(saved.progress.championId, picks[2], "o aparelho guarda a escolha");
+    await confirm(page);
+    await step(page, "Registrada");
+    assert.equal(server.count("POST", "/response"), 1);
+    assert.equal(server.responses.get(key).response.championId, picks[2]);
+    await nextRoundOpens(page, 2);
+
+    // Em tela pequena, com o aviso e o rodapé, "Tentar de novo" e "Voltar"
+    // ficam à vista, sem rolar e fora do rodapé (ICM 77).
+    for (const [width, height] of [[360, 640], [320, 568]]) {
+      const small = await openSurvey(await newContext(server, { width, height }));
+      await begin(small);
+      await step(small, "Tela 1 de 4");
+      const smallKey = await storedKey(small);
+      const smallPicks = await playScreens(small, server.groupsFor(smallKey), [1, 1, 1, 1]);
+      await small.route("**/api/photo-surveys/*/response", (route) => route.abort("internetdisconnected"), { times: 1 });
+      await tap(small, smallPicks[0]);
+      await small.locator('[data-action="confirm"]').waitFor();
+      await small.locator('.ps-grid[data-ready="true"]').waitFor();
+      const top = await small.evaluate(() => document.querySelector(".pm-tabbar").getBoundingClientRect().top);
+      for (const selector of ['[data-action="confirm"]', '.ps-foot [data-action="back"]', ".ps-grid button[data-card]"]) {
+        for (const box of await small.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))) {
+          assert.ok(box.top >= 0 && box.bottom <= top + 0.5, `${width}×${height}: ${selector} à vista e fora do rodapé (${box.bottom} > ${top})`);
+        }
+      }
+      assert.equal(await small.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${width}×${height}: a final com o aviso cabe sem rolar`);
+    }
   });
 
   await scenario("resposta perdida e nova tentativa recusada sem dizer se gravou: a troca segue travada", async () => {
@@ -932,12 +964,10 @@ try {
     await step(page, "Tela 1 de 4");
     const key = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(key), [2, 2, 2, 2]);
-    await tap(page, picks[0]);
-    await step(page, "Confirmar");
-    const backButton = page.locator('.ps-stack [data-action="back"]');
+    const backButton = page.locator('.ps-foot [data-action="back"]');
     // O servidor gravou e a resposta se perdeu.
     server.dropAfterApply = 1;
-    await confirm(page);
+    await tap(page, picks[0]);
     await page.locator("#ps-notice:not([hidden])", { hasText: "Não deu para saber se a sua resposta chegou" }).waitFor();
     // Limite de requisições na nova tentativa: continua sem saber.
     server.failResponse.push(429);
@@ -950,7 +980,7 @@ try {
     await confirm(page);
     await page.locator("#ps-notice:not([hidden])", { hasText: "Sua sessão precisa ser recuperada" }).waitFor();
     assert.equal(await backButton.isDisabled(), true, "a sessão recusada não diz se gravou: a troca segue travada");
-    assert.equal(await title(page), nameOf.get(picks[0]), "a escolha continua na tela");
+    assert.equal(await pressedCard(page), picks[0], "a escolha continua na tela");
     server.revoked.delete(key);
     await confirm(page);
     await nextRoundOpens(page, 2);
@@ -980,10 +1010,8 @@ try {
     await begin(mid);
     await step(mid, "Tela 1 de 4");
     const picks = await playScreens(mid, server.groupsFor(await storedKey(mid)), [0, 1, 2, 3]);
-    await tap(mid, picks[0]);
-    await step(mid, "Confirmar");
     server.status = "closed";
-    await confirm(mid);
+    await tap(mid, picks[0]);
     await step(mid, "Fechada");
     assert.equal(server.responses.size, 0);
     assert.match(await mid.locator("#ps-notice:not([hidden])").innerText(), /Sua escolha não foi registrada/, "quem confirmou depois do fechamento lê que a escolha não foi registrada");
@@ -1012,8 +1040,6 @@ try {
     const keptKey = await storedKey(answering);
     const keptPicks = await playScreens(answering, kept.groupsFor(keptKey), [1, 1, 1, 1]);
     await tap(answering, keptPicks[2]);
-    await step(answering, "Confirmar");
-    await confirm(answering);
     await nextRoundOpens(answering, 2);
     kept.status = "closed";
     const returning = await openSurvey(await newContext(kept, { storedKey: keptKey }));
@@ -1163,11 +1189,9 @@ try {
 
     // Daí em diante é a pesquisa de sempre, e recarregar não pede cadastro de novo.
     const picks = await playScreens(page, server.groupsFor(account), [0, 0, 0, 0]);
-    await tap(page, picks[1]);
-    await step(page, "Confirmar");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await step(page, "Confirmar");
-    await confirm(page);
+    await step(page, "Final");
+    await tap(page, picks[1]);
     await nextRoundOpens(page, 2);
     assert.equal(server.count("POST", "/api/registration"), 1);
     assert.equal(server.count("POST", "/api/auth/google"), 1);
@@ -1218,8 +1242,6 @@ try {
     await step(page, "Tela 1 de 4");
     const before = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(before), [0, 0, 0, 0]);
-    await tap(page, picks[3]);
-    await step(page, "Confirmar");
     const other = keyFor("depois");
     const helper = await context.newPage();
     await helper.goto(new URL("robots.txt", appUrl).href);
@@ -1229,7 +1251,7 @@ try {
       await helper.evaluate(([name, key]) => localStorage.setItem(name, key), [IDENTITY_KEY, other]);
       await page.locator("#ps-notice:not([hidden])", { hasText: "Sua conta mudou" }).waitFor();
     };
-    await confirm(page);
+    await tap(page, picks[3]);
     const notice = page.locator("#ps-notice:not([hidden])", { hasText: "foi registrada" });
     await notice.waitFor();
     assert.match(await notice.innerText(), /Sua conta mudou/);
@@ -1254,8 +1276,6 @@ try {
     await step(page, "Tela 1 de 4");
     const mine = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(mine), [2, 2, 2, 2]);
-    await tap(page, picks[1]);
-    await step(page, "Confirmar");
     const helper = await context.newPage();
     await helper.goto(new URL("robots.txt", appUrl).href);
     server.beforeResponse = async () => {
@@ -1263,7 +1283,7 @@ try {
       await helper.evaluate((name) => localStorage.removeItem(name), IDENTITY_KEY);
       await page.locator("#ps-notice:not([hidden])", { hasText: "Você saiu da conta" }).waitFor();
     };
-    await confirm(page);
+    await tap(page, picks[1]);
     await step(page, "Registrada");
     assert.equal(await title(page), "Sua resposta está registrada.");
     const text = await page.locator("#ps-notice:not([hidden])").innerText();
@@ -1280,8 +1300,6 @@ try {
     await step(other, "Tela 1 de 4");
     const first = await storedKey(other);
     const otherPicks = await playScreens(other, failing.groupsFor(first), [0, 1, 0, 1]);
-    await tap(other, otherPicks[0]);
-    await step(other, "Confirmar");
     const tab = await failingContext.newPage();
     await tab.goto(new URL("robots.txt", appUrl).href);
     failing.failResponse.push(503);
@@ -1290,7 +1308,7 @@ try {
       await tab.evaluate(([name, key]) => localStorage.setItem(name, key), [IDENTITY_KEY, keyFor("outra")]);
       await other.locator("#ps-notice:not([hidden])", { hasText: "Sua conta mudou" }).waitFor();
     };
-    await other.locator('[data-action="confirm"]:not([disabled])').click();
+    await tap(other, otherPicks[0]);
     await other.waitForTimeout(600);
     assert.doesNotMatch(await other.locator("#ps-notice:not([hidden])").innerText(), /registrada/);
     assert.equal(failing.responses.size, 0);
@@ -1306,8 +1324,6 @@ try {
     await step(page, "Tela 1 de 4");
     const mine = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(mine), [1, 1, 1, 1]);
-    await tap(page, picks[0]);
-    await step(page, "Confirmar");
     const other = keyFor("visita");
     const helper = await context.newPage();
     await helper.goto(new URL("robots.txt", appUrl).href);
@@ -1329,7 +1345,7 @@ try {
       const shown = await page.locator(".ps-grid button[data-card]").evaluateAll((cards) => cards.map((card) => card.dataset.card));
       assert.deepEqual(shown, server.groupsFor(mine)[0], "de volta à conta de antes, com o sorteio dela");
     };
-    await confirm(page);
+    await tap(page, picks[0]);
     // A confirmação chega: a resposta é desta conta, e a tela mostra o
     // resultado, sem deixar a pessoa jogar de novo à toa.
     await resultShown(page);
@@ -1347,11 +1363,9 @@ try {
     await step(page, "Tela 1 de 4");
     const old = server.groupsFor(key);
     const picks = await playScreens(page, old, [0, 0, 0, 0]);
-    await tap(page, picks[0]);
-    await step(page, "Confirmar");
     // O jogador ativo da conta passou a ser outro: o sorteio guardado é outro.
     server.draws.set(key, [...server.draws.get(key)].reverse());
-    await confirm(page);
+    await tap(page, picks[0]);
     await step(page, "Tela 1 de 4");
     await page.locator("#ps-notice:not([hidden])", { hasText: "Estas são as cartas da sua conta" }).waitFor();
     const cards = await grid(page);
@@ -1361,8 +1375,6 @@ try {
     assert.equal(server.responses.size, 0);
     const again = await playScreens(page, server.groupsFor(key), [1, 1, 1, 1]);
     await tap(page, again[2]);
-    await step(page, "Confirmar");
-    await confirm(page);
     await step(page, "Registrada");
     assert.equal(server.responses.get(key).response.championId, again[2]);
   });
@@ -1374,15 +1386,13 @@ try {
     await begin(page);
     await step(page, "Tela 1 de 4");
     const picks = await playScreens(page, server.groupsFor(key), [2, 2, 2, 2]);
-    await tap(page, picks[3]);
-    await step(page, "Confirmar");
     server.revoked.add(key);
-    await confirm(page);
+    await tap(page, picks[3]);
     const notice = page.locator("#ps-notice:not([hidden])", { hasText: "Sua sessão precisa ser recuperada" });
     await notice.waitFor();
     assert.match(await notice.innerText(), /Abra o menu, saia da conta e entre de novo\./);
     assert.equal(await notice.getByRole("button", { name: "Abrir o menu" }).count(), 1);
-    assert.equal(await title(page), nameOf.get(picks[3]), "a escolha continua na tela");
+    assert.equal(await pressedCard(page), picks[3], "a escolha continua marcada na final");
     server.revoked.delete(key);
     await confirm(page);
     await step(page, "Registrada");
@@ -1470,13 +1480,11 @@ try {
     await step(page, "Tela 1 de 4");
     const picks = await playScreens(page, server.groupsFor(key), [0, 3, 0, 3]);
     await tap(page, picks[1]);
-    await step(page, "Confirmar");
-    await confirm(page);
     await step(page, "Registrada");
     assert.equal(server.responses.get(key).response.championId, picks[1]);
   });
 
-  await scenario("toques repetidos e voltar durante a troca de tela valem uma vez só", async () => {
+  await scenario("toques repetidos, voltar durante a troca de tela e dois toques na final valem uma vez só", async () => {
     const server = createServer();
     const page = await openSurvey(await newContext(server));
     await begin(page);
@@ -1499,16 +1507,17 @@ try {
     await step(page, "Tela 3 de 4");
     const rest = await playScreens(page, groups, [0, 0, 0, 0], 2);
     assert.deepEqual((await grid(page)).map((card) => card.id), [groups[0][1], groups[1][3], ...rest]);
-    await tap(page, rest[1]);
-    await step(page, "Confirmar");
-    // Dois toques em Confirmar: uma requisição só.
-    await page.evaluate(() => {
-      const button = document.querySelector('[data-action="confirm"]');
-      button.click();
-      button.click();
-    });
+    // Sem tela de confirmar (ICM 77, #356): dois toques na carta da final e
+    // um noutra logo depois, antes de a resposta voltar, valem uma requisição só.
+    await page.evaluate(([first, second]) => {
+      const card = (id) => document.querySelector(`button[data-card="${id}"]`);
+      card(first).click();
+      card(first).click();
+      card(second).click();
+    }, [rest[1], rest[0]]);
     await step(page, "Registrada");
     assert.equal(server.count("POST", "/response"), 1);
+    assert.equal(server.bodies("/response")[0].championId, rest[1], "vale o primeiro toque");
   });
 
   await scenario("falhas do servidor no sorteio e na resposta, e recibo recusado", async () => {
@@ -1526,26 +1535,26 @@ try {
     await step(page, "Tela 1 de 4");
     const key = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(key), [1, 2, 3, 0]);
-    await tap(page, picks[3]);
-    await step(page, "Confirmar");
+    const backButton = page.locator('.ps-foot [data-action="back"]');
 
-    // Limite de requisições: não foi registrado, e dá para trocar.
+    // Limite de requisições no toque da final: não foi registrado, e dá para trocar.
     server.failResponse.push(429);
-    await confirm(page);
+    await tap(page, picks[3]);
     await page.locator("#ps-notice:not([hidden])", { hasText: "Muitas tentativas agora" }).waitFor();
-    assert.equal(await page.locator('.ps-stack [data-action="back"]').isDisabled(), false);
+    assert.equal(await backButton.isDisabled(), false);
+    assert.equal(await pressedCard(page), picks[3], "a escolha fica marcada");
 
     // Erro interno: não dá para saber; a troca fica travada até a nova tentativa responder.
     server.failResponse.push(503);
     await confirm(page);
     await page.locator("#ps-notice:not([hidden])", { hasText: "Não deu para saber se a sua resposta chegou" }).waitFor();
-    assert.equal(await page.locator('.ps-stack [data-action="back"]').isDisabled(), true);
+    assert.equal(await backButton.isDisabled(), true);
 
     // Recibo recusado: recibo novo, mesmas escolhas.
     server.refuseReceipt = 1;
     await confirm(page);
     await page.locator("#ps-notice:not([hidden])", { hasText: "Sua escolha continua aqui" }).waitFor();
-    assert.equal(await page.locator('.ps-stack [data-action="back"]').isDisabled(), false);
+    assert.equal(await backButton.isDisabled(), false);
     await confirm(page);
     await step(page, "Registrada");
     const bodies = server.bodies("/response");
@@ -1585,8 +1594,6 @@ try {
     const key = await storedKey(page);
     const picks = await playScreens(page, server.groupsFor(key), [0, 1, 0, 1]);
     await tap(page, picks[2]);
-    await step(page, "Confirmar");
-    await confirm(page);
     await nextRoundOpens(page, 2);
 
     // O aparelho guarda que a pessoa respondeu, não em quem. O que fica é o
@@ -1730,7 +1737,7 @@ try {
 
   // Rodadas (ICM 75, #350) ---------------------------------------------------
 
-  await scenario("rodada contínua: confirmar abre a rodada seguinte sem toque, com outros grupos, e a resposta leva a rodada", async () => {
+  await scenario("rodada contínua: a final abre a rodada seguinte sem toque, com outros grupos, e a resposta leva a rodada", async () => {
     const server = createServer();
     const page = await openSurvey(await newContext(server));
     await begin(page);
@@ -1740,10 +1747,8 @@ try {
     assert.equal(await kickerText(page), "POLÍTICA · 16 CARTAS", "a primeira rodada não mostra número de rodada");
     assert.equal(await page.locator('[data-action="result"]').count(), 0, "sem rodada respondida não há resultado para ver");
     const picks = await playScreens(page, firstGroups, [0, 1, 2, 3]);
+    assert.equal(await hint(page), "Um toque registra a rodada.");
     await tap(page, picks[1]);
-    await step(page, "Confirmar");
-    assert.equal(await hint(page), "Confira antes de registrar. Depois não dá para trocar a escolha desta rodada.");
-    await confirm(page);
 
     // O aviso curto, com "Ver meu resultado" à mão, e a rodada seguinte sem toque.
     await step(page, "Registrada");
@@ -1862,10 +1867,8 @@ try {
     await step(page, `${prefix}Tela 1 de 4`);
     const groups = server.groupsFor(key, last.round);
     await playScreens(page, groups, groups.map((group, index) => group.indexOf(last.pickIds[index])), 0, prefix);
-    await tap(page, last.pickIds[0]);
-    await step(page, `${prefix}Confirmar`);
     const draws = server.count("POST", "/draw");
-    await confirm(page);
+    await tap(page, last.pickIds[0]);
     await resultShown(page);
     assert.equal(server.seenPairs(key), 190, "a última rodada fechou todos os confrontos");
     assert.equal(server.count("POST", "/draw"), draws, "sem confronto por ver, nenhuma rodada é pedida");
@@ -1890,10 +1893,8 @@ try {
     const key = await storedKey(page);
     assert.equal(await kickerText(page), "POLÍTICA · 16 CARTAS");
     const picks = await playScreens(page, server.groupsFor(key), [1, 0, 1, 0]);
+    assert.equal(await hint(page), "Um toque registra a rodada.");
     await tap(page, picks[3]);
-    await step(page, "Confirmar");
-    assert.equal(await hint(page), "Confira antes de registrar. Depois não dá para votar de novo nesta pesquisa.");
-    await confirm(page);
     await step(page, "Registrada");
     // O corpo da resposta é o de sempre: o servidor não disse rodada nenhuma.
     assert.deepEqual(Object.keys(server.bodies("/response")[0]).sort(), ["answerId", "championId", "pickIds"]);
@@ -1953,10 +1954,8 @@ try {
     const mid = createServer();
     const third = await answerFirstRound(mid, await newContext(mid), [2, 1, 2, 1], 3);
     const picks = await playScreens(third.page, mid.groupsFor(third.key, 2), [0, 0, 0, 0], 0, "Rodada 2 · ");
-    await tap(third.page, picks[2]);
-    await step(third.page, "Rodada 2 · Confirmar");
     mid.status = "closed";
-    await confirm(third.page);
+    await tap(third.page, picks[2]);
     await resultShown(third.page);
     assert.equal(await third.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de a sua confirmação chegar. A escolha desta rodada não foi registrada.");
     assert.equal(await title(third.page), nameOf.get(third.first.championId), "o resultado é o da rodada que vale");
@@ -1995,12 +1994,8 @@ try {
     const picksOne = await playScreens(one.page, groups, [0, 0, 0, 0], 0, "Rodada 2 · ");
     const picksTwo = await playScreens(two, groups, [1, 1, 1, 1], 0, "Rodada 2 · ");
     await tap(one.page, picksOne[1]);
-    await tap(two, picksTwo[2]);
-    await step(one.page, "Rodada 2 · Confirmar");
-    await step(two, "Rodada 2 · Confirmar");
-    await confirm(one.page);
     await nextRoundOpens(one.page, 3);
-    await confirm(two);
+    await tap(two, picksTwo[2]);
     await step(two, "Registrada");
     assert.equal(await title(two), nameOf.get(picksOne[1]), "o segundo aparelho mostra a resposta que valeu");
     assert.equal(await two.locator("#ps-notice:not([hidden])").innerText(), "Você já tinha respondido esta rodada. Vale a primeira resposta, que é esta.");
@@ -2041,8 +2036,6 @@ try {
     await tap(first, groups[3][2]);
     await step(first, "Rodada 2 · Final");
     await tap(first, groups[2][1]);
-    await step(first, "Rodada 2 · Confirmar");
-    await confirm(first);
     await nextRoundOpens(first, 3);
     // A outra aba não segue sozinha para a rodada 3: mostra o resultado.
     await resultShown(second);

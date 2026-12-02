@@ -228,6 +228,29 @@ export function resultRequested(search) {
   return new URLSearchParams(typeof search === "string" ? search : "").get("ver") === "resultado";
 }
 
+/**
+ * O destino de um link dentro da página da pesquisa (ICM 77, #356): `""` para
+ * a capa, `?p=<código>` para uma pesquisa (com `&ver=resultado` quando o link
+ * pede o resultado), e `null` para tudo que não é esta página (outra página do
+ * site, outro endereço). Um código que o app não conhece vale como a capa,
+ * como na abertura da página.
+ */
+export function inPageSearch(href, base, surveys = PHOTO_SURVEYS) {
+  let url;
+  let here;
+  try {
+    here = new URL(base);
+    url = new URL(href, here);
+  } catch {
+    return null;
+  }
+  const page = (path) => path.replace(/index\.html$/, "");
+  if (url.origin !== here.origin || page(url.pathname) !== page(here.pathname)) return null;
+  const id = surveyIdFromSearch(url.search, surveys);
+  if (!id) return "";
+  return `?p=${encodeURIComponent(id)}${resultRequested(url.search) ? "&ver=resultado" : ""}`;
+}
+
 function savedRecords(text, tag, surveys) {
   if (!tag) return [];
   return surveys

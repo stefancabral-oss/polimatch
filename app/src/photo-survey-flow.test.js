@@ -36,6 +36,7 @@ import {
   savedProgressText,
   surveyIdFromSearch,
   resultRequested,
+  inPageSearch,
 } from "./photo-survey-flow.js";
 
 const PHOTO_SURVEY_ID = "politica-2026-01";
@@ -741,4 +742,20 @@ test("o pedido do resultado vindo do feed: só `ver=resultado` vale", () => {
   for (const search of ["", "?p=politica-2026-01", "?p=politica-2026-01&ver=Resultado", "?ver=", "?ver=voto", undefined, null]) {
     assert.equal(resultRequested(search), false, String(search));
   }
+});
+
+test("links da própria página viram troca de visão; outras páginas e outros endereços, não (ICM 77)", () => {
+  const base = "https://polimatch.com.br/?p=politica-2026-01";
+  const [first, second] = PHOTO_SURVEYS;
+  assert.equal(inPageSearch("./", base), "", "a capa");
+  assert.equal(inPageSearch("/index.html", base), "", "index.html é a capa");
+  assert.equal(inPageSearch(`./?p=${second.id}`, base), `?p=${second.id}`);
+  assert.equal(inPageSearch(`./?p=${first.id}&ver=resultado`, base), `?p=${first.id}&ver=resultado`, "o resultado pedido pelo feed");
+  assert.equal(inPageSearch(`./?ver=resultado&p=${first.id}&x=1`, base), `?p=${first.id}&ver=resultado`, "o endereço sai normalizado");
+  assert.equal(inPageSearch("./?p=nao-existe", base), "", "código desconhecido cai na capa, como na abertura");
+  for (const other of ["./meu-perfil.html", "./como-funciona.html", "./creditos.html", "./perfil.html?u=bia", "https://outro.site/?p=politica-2026-01", "mailto:a@b.c"]) {
+    assert.equal(inPageSearch(other, base), null, other);
+  }
+  assert.equal(inPageSearch("http://[", base), null, "endereço que não se lê");
+  assert.equal(inPageSearch("./", "nada"), null, "base que não se lê");
 });

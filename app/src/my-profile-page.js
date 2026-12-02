@@ -8,7 +8,7 @@ import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 import { PROFILE_CONSENT_TEXT, PROFILE_CONSENT_VERSION, normalizeHandle } from "../../shared/profile.js";
 import { IDENTITY_KEY, readIdentityKey } from "./account-session.js";
 import { loadMyProfile, saveMyProfile } from "./api.js";
-import { HANDLE_CHOOSE_NOTE, HANDLE_LOCKED_NOTE, MARKS_NEED_REGISTRATION_NOTE, enableBody, enableProblem, handleLockedOutcome, profileLink, profileRefusal, profileState } from "./profile-view.js";
+import { HANDLE_CHOOSE_NOTE, HANDLE_LOCKED_NOTE, MARKS_NEED_REGISTRATION_NOTE, enableBody, enableProblem, handleLockedOutcome, ownProfileCards, profileGridMarkup, profileLink, profileRefusal, profileState } from "./profile-view.js";
 import { accountKind, mountSiteMenu } from "./site-menu.js";
 
 // "Meu perfil" (ICM 76, #354, decisão 0008). A versão do perfil que só a
@@ -23,6 +23,12 @@ import { accountKind, mountSiteMenu } from "./site-menu.js";
 // O nome de perfil, depois de gravado, não muda (o servidor recusa com
 // `handle-locked`): com um nome gravado o campo vem preenchido e travado.
 // Desligar não exige cadastro, só a conta.
+//
+// Desde a ICM 77 (#356, decisão 0009) "Meu perfil" é o próprio perfil, como
+// no Instagram: no topo, o nome de perfil e a grade de cartas que o público vê
+// (a mesma marcação do perfil público); embaixo, na mesma tela, os ajustes.
+// Saiu o link para a página pública. Desligado, a grade aparece como prévia, com
+// o aviso de que ninguém a vê.
 
 const main = document.querySelector("#pf-main");
 const artById = new Map([...ARTS, ...CELEBRITIES, ...CLOTHES].map((art) => [art.id, art]));
@@ -56,8 +62,35 @@ const thumb = (id) => {
 const noticeMarkup = () => `<p class="ps-notice" id="pf-notice" role="alert"${notice ? "" : " hidden"}>${escapeText(notice)}</p>`;
 const doneMarkup = () => `<p class="ps-done-note" id="pf-done" role="status"${done ? "" : " hidden"}>${escapeText(done)}</p>`;
 
-function head(title, hint) {
-  return `<p class="ps-kicker">Meu perfil</p><h1 class="ps-title" id="ps-title" tabindex="-1">${escapeText(title)}</h1><p class="ps-hint">${escapeText(hint)}</p>${noticeMarkup()}${doneMarkup()}`;
+function head(title, hint, state = "") {
+  return `<p class="ps-kicker">Meu perfil</p><h1 class="ps-title" id="ps-title" tabindex="-1">${escapeText(title)}</h1>${state}<p class="ps-hint">${escapeText(hint)}</p>${noticeMarkup()}${doneMarkup()}`;
+}
+
+/** Ligado ou desligado, logo abaixo do nome. */
+const stateMarkup = (enabled) => `<p class="ps-me-state" id="pf-state"><em class="pm-tag${enabled ? " pm-tag--open" : ""}">${enabled ? "Perfil ligado" : "Perfil desligado"}</em></p>`;
+
+/**
+ * A grade do perfil, como o público vê (ICM 77, #356). Ligado, ela segue as
+ * marcações gravadas: é exatamente o que o perfil público mostra. Desligado,
+ * é a prévia do que apareceria, e segue as caixas marcadas na tela.
+ */
+function gridMarkup() {
+  const cards = ownProfileCards(profile, profile.enabled ? profile.surveys : [...form.surveys]);
+  const grid = profileGridMarkup(cards, (id) => artById.get(id));
+  const empty = profile.enabled
+    ? "O seu perfil ainda não mostra nenhuma pesquisa. Marque abaixo as que você respondeu."
+    : "Nenhuma pesquisa na prévia. Marque abaixo as que você respondeu.";
+  const preview = profile.enabled ? "" : '<p class="ps-me-preview" id="pf-preview">Prévia. Ninguém vê o seu perfil enquanto ele estiver desligado.</p>';
+  return `${preview}${grid || `<p class="ps-muted ps-me-empty">${escapeText(empty)}</p>`}`;
+}
+
+const profileSection = () => `<section class="ps-me" id="pf-grid" aria-label="${profile.enabled ? "O seu perfil" : "Prévia do seu perfil"}">${gridMarkup()}</section>`;
+
+/** Desligado, a prévia acompanha as caixas marcadas, sem refazer a tela. */
+function refreshPreview() {
+  if (phase !== "ready" || profile.enabled) return;
+  const section = main.querySelector("#pf-grid");
+  if (section) section.innerHTML = gridMarkup();
 }
 
 /**
@@ -86,7 +119,7 @@ function render({ focus = false, target = "" } = {}) {
   } else if (phase === "failed") {
     main.innerHTML = `${head("Meu perfil", "Não deu para carregar o seu perfil.")}<div class="ps-stack"><button class="ps-btn" type="button" data-action="reload">Tentar de novo</button></div>`;
   } else if (!profile.enabled && !profile.canEnable) {
-    main.innerHTML = `${head("Seu perfil está desligado", "Para ligar o perfil, falta o cadastro com CPF. Ele é feito na primeira vez que você responde uma pesquisa: abra uma e toque em Começar.")}<div class="ps-stack"><a class="ps-btn" href="${REGISTER_HREF}">Fazer o cadastro</a></div>`;
+    main.innerHTML = `${head(profile.handle || "Meu perfil", "Para ligar o perfil, falta o cadastro com CPF. Ele é feito na primeira vez que você responde uma pesquisa: abra uma e toque em Começar.", stateMarkup(false))}<div class="ps-stack"><a class="ps-btn" href="${REGISTER_HREF}">Fazer o cadastro</a></div>`;
   } else if (!profile.enabled) {
     // Com nome gravado, o campo vem preenchido e travado: o nome não muda.
     const locked = Boolean(profile.handle);
@@ -94,7 +127,9 @@ function render({ focus = false, target = "" } = {}) {
     const help = locked
       ? `<small id="pf-handle-help">${escapeText(HANDLE_LOCKED_NOTE)}</small>`
       : `<small id="pf-handle-help">De 3 a 20 letras sem acento, números ou _. Aparece no link e no perfil.</small><small class="ps-handle-care" id="pf-handle-care">${escapeText(HANDLE_CHOOSE_NOTE)}</small>`;
-    main.innerHTML = `${head("Seu perfil está desligado", "Ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar.")}
+    main.innerHTML = `${head(profile.handle || "Meu perfil", "Ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar.", stateMarkup(false))}
+      ${profileSection()}
+      <h2 class="ps-me-title">Ajustes do perfil</h2>
       <form class="ps-profile-form" id="pf-form" novalidate>
         <div class="ps-field"><label for="pf-handle">Nome de perfil</label>
           <div class="ps-handle${locked ? " ps-handle--locked" : ""}"${invalid === "handle" ? ' aria-invalid="true"' : ""}><span aria-hidden="true">@</span><input id="pf-handle" name="handle" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20" value="${escapeText(locked ? profile.handle : form.handle)}"${locked ? " readonly" : ""}${busy ? " disabled" : ""}${invalid === "handle" ? ` aria-invalid="true" aria-describedby="pf-notice ${describedBy}"` : ` aria-describedby="${describedBy}"`}></div>
@@ -114,11 +149,12 @@ function render({ focus = false, target = "" } = {}) {
       : `${outdated ? consentMarkup() : ""}
         <div class="ps-stack ps-stack--pair"><button class="ps-btn" type="submit"${busy ? " disabled" : ""}>${busy ? "Salvando…" : "Salvar marcações"}</button>
           <button class="ps-btn ps-btn--ghost" type="button" data-action="disable"${busy ? " disabled" : ""}>Desligar</button></div>`;
-    main.innerHTML = `${head("Seu perfil está ligado", "Quem tiver o link vê a sua primeira colocada nas pesquisas marcadas. Pesquisa sem marca não aparece.")}
+    main.innerHTML = `${head(profile.handle, "Quem tiver o link vê a sua primeira colocada nas pesquisas marcadas. Pesquisa sem marca não aparece.", stateMarkup(true))}
+      ${profileSection()}
+      <h2 class="ps-me-title">Ajustes do perfil</h2>
       <div class="ps-link-box"><output id="pf-link">${escapeText(link)}</output>
         <button class="ps-btn ps-btn--ghost" type="button" data-action="copy">Copiar link</button>
         <p class="ps-muted" id="pf-copied" role="status"${copied ? "" : " hidden"}>${escapeText(copied)}</p>
-        <a class="ps-link" href="./perfil.html?u=${encodeURIComponent(profile.handle)}">Ver como os outros veem</a>
         <p class="ps-muted" id="pf-handle-help">${escapeText(HANDLE_LOCKED_NOTE)}</p></div>
       <form class="ps-profile-form" id="pf-form" novalidate>
         ${marksMarkup({ readOnly: onlyDisable })}
@@ -282,6 +318,7 @@ main.addEventListener("change", (event) => {
     if (event.target.checked) surveys.add(event.target.value);
     else surveys.delete(event.target.value);
     form = { ...form, surveys };
+    refreshPreview();
   }
 });
 

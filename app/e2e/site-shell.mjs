@@ -32,7 +32,8 @@
  *      outras pesquisas, sem "Ir para o início", com os botões à vista; sem
  *      confronto por ver, "Próxima pesquisa".
  *  10. "Como funciona" cabe na tela, abre o menu e leva ao início; o item 5
- *      fala das rodadas (ICM 75) e a nota, do perfil que a pessoa liga (ICM 76).
+ *      fala das rodadas (ICM 75) e a nota, do perfil que a pessoa liga (ICM 76);
+ *      os itens 3 e 4 dizem que a escolha da final registra a rodada (ICM 77).
  *  11. As páginas antigas saíram do build e o sitemap lista as três páginas.
  *  12. O script do Google falha: o menu avisa, e tentar de novo carrega.
  *  13. A entrada falha no servidor: o menu avisa e a chave não muda.
@@ -53,6 +54,15 @@
  *  26. Feed (ICM 76, #354): quem entrou vê as pesquisas em cartões, com o
  *      estado ("Começar", "Continuar", "Ver meu resultado") e a primeira
  *      colocada; o feed só lê; responder uma não mexe na outra.
+ *  26b. Feed sem recarregar (ICM 77, #356): abrir uma pesquisa e voltar pelo
+ *      rodapé ou pelo voltar do navegador mantém a rolagem, sem nova leitura;
+ *      depois de uma rodada, o perfil é lido de novo uma vez; a resposta que
+ *      chega depois de voltar fica com a pesquisa certa; sem conta, a
+ *      navegação é a de sempre.
+ *  26c. Rodapé (ICM 77): só com conta, "Início" e "Perfil" com ícone e texto,
+ *      `aria-current` na página atual, sem cobrir botões em 320×568 e
+ *      360×640 no feed, no voto, na final, no resultado, em Meu perfil, em
+ *      "Como funciona", nos créditos e no perfil público; sair tira o rodapé.
  *  27. Feed: a fechada sem resposta sai, a respondida fica; sem o perfil, o
  *      feed sai sem a primeira colocada; a leitura que falha pede para tentar
  *      de novo.
@@ -78,7 +88,7 @@
  *  35. `/?p=roupas-demo-01` abre a entrada com o assunto, a pergunta, a
  *      observação e três cartas de roupa; a observação entra como texto.
  *  36. O caminho inteiro da pesquisa de roupas: quatro telas com as 16
- *      cartas, final, confirmação, a rodada 2 que abre sozinha, o resultado e
+ *      cartas, a final que registra, a rodada 2 que abre sozinha, o resultado e
  *      compartilhar; o feed mostra a peça em primeiro.
  *  37. A entrada das pesquisas de política não tem observação e só ilustra
  *      com as cartas da lista da entrada.
@@ -87,7 +97,7 @@
  *  38. `/?p=famosos-01` abre a entrada com o assunto, a pergunta, a
  *      observação e três cartas de famosos, sorteadas a cada visita.
  *  39. O caminho inteiro da pesquisa de famosos: quatro telas com 16 das 20
- *      cartas, a final com "quem fica?", confirmação, a rodada 2 e o
+ *      cartas, a final com "quem fica?", que registra, a rodada 2 e o
  *      resultado; no feed, só o cartão de famosos muda.
  *  40. `/creditos.html` lista uma linha por carta do catálogo, com o autor e
  *      a licença, cabe na largura até 320 px, e o menu marca a página.
@@ -101,8 +111,10 @@
  *      como eram.
  *
  * Meu perfil e perfil público (ICM 76, #354):
- *  44. Nasce desligado; ligar sem aceite ou com nome inválido não grava; nome
- *      em uso; ligado, o link para copiar; o perfil público mostra só as
+ *  44. Nasce desligado, com a grade como prévia; ligar sem aceite ou com nome
+ *      inválido não grava; nome em uso; ligado, o nome no topo, a mesma grade
+ *      do perfil público e o link para copiar, sem "Ver como os outros
+ *      veem" (ICM 77, #356); o perfil público mostra só as
  *      pesquisas marcadas e respondidas; mudar as marcações; desligar some na
  *      hora, com a mesma mensagem de um nome que não existe.
  *  45. Sem cadastro, leva ao cadastro; sem conta, pede para entrar, e o menu
@@ -541,17 +553,21 @@ const settled = (page) => page.waitForFunction(() => {
   return value === "Registrada" && title !== "Rodada registrada";
 }, null, { timeout: 15000 });
 
-/** Joga as quatro telas, a final e confirma. Devolve o nome da carta escolhida. */
+/** O nome da carta na posição pedida da grade na tela. */
+const cardNameAt = async (page, position) => (await page.locator('.ps-grid[data-ready="true"] button[data-card]').nth(position).getAttribute("aria-label")).replace(/^Escolher /, "");
+
+/**
+ * Joga as quatro telas e a final, cujo toque registra a rodada (ICM 77, #356:
+ * não há tela de confirmar). Devolve o nome da carta escolhida.
+ */
 async function answer(page, position = 0) {
   for (let screen = 1; screen <= 4; screen += 1) {
     await waitStepEnd(page, `Tela ${screen} de 4`);
     await tapCard(page, position);
   }
   await waitStepEnd(page, "Final");
+  const name = await cardNameAt(page, position);
   await tapCard(page, position);
-  await waitStepEnd(page, "Confirmar");
-  const name = await page.locator("#ps-title").innerText();
-  await page.locator('[data-action="confirm"]:not([disabled])').click();
   await settled(page);
   return name;
 }
@@ -561,6 +577,7 @@ const resultShown = async (page) => {
   await waitStep(page, "Resultado");
   await page.waitForFunction(() => !/Carregando/.test(document.querySelector(".ps-hint")?.textContent || ""), null, { timeout: 15000 });
 };
+const waitStepText = (page) => page.locator("#ps-step").evaluate((element) => element.textContent);
 const feedReady = (page) => page.waitForFunction(() => document.querySelector("#ps-step")?.textContent === "Pesquisas"
   && !/Carregando/.test(document.querySelector(".ps-hint")?.textContent || ""), null, { timeout: 15000 });
 /** Os cartões do feed: pesquisa, rótulo, a primeira colocada (nome) e o estado. */
@@ -821,7 +838,7 @@ try {
     await entryReady(page);
     await page.waitForTimeout(300);
     assert.deepEqual(server.writes(), [], "a capa não pergunta pelo cadastro: quem decide é o toque");
-    assert.equal(await page.locator(".ps-cta-note").innerText(), "Sua escolha só é registrada quando você confirmar.");
+    assert.equal(await page.locator(".ps-cta-note").innerText(), "A escolha da final registra a rodada.");
     await page.locator("#ps-action").click();
     await fillRegistration(page);
     assert.equal(await page.locator("#e2e-google").count(), 0, "com a conta no aparelho, não há tela de entrada");
@@ -1102,7 +1119,7 @@ try {
     assert.equal(server.count("POST", "/api/registration"), before + 1);
   });
 
-  await scenario("a conta perde o cadastro na hora de confirmar: o formulário abre vazio e a escolha continua", async () => {
+  await scenario("a conta perde o cadastro no toque da final: o formulário abre vazio e a escolha continua", async () => {
     const server = createServer();
     server.registered.delete(GOOGLE_KEY);
     const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }), surveyUrl(SURVEY));
@@ -1118,11 +1135,10 @@ try {
       await tapCard(page, 1);
     }
     await waitStep(page, "Final");
-    await tapCard(page, 1);
-    await waitStep(page, "Confirmar");
-    const choice = await page.locator("#ps-title").innerText();
+    const choice = await page.locator('.ps-grid[data-ready="true"] button[data-card]').nth(1).getAttribute("data-card");
+    // O cadastro some antes do toque na final, que já manda a resposta.
     server.registered.delete(GOOGLE_KEY);
-    await page.locator('[data-action="confirm"]:not([disabled])').click();
+    await tapCard(page, 1);
     await waitStep(page, "Cadastro");
     assert.match(await formNotice(page).innerText(), /Falta o cadastro para registrar a sua escolha\. As suas escolhas continuam neste aparelho\./);
     assert.equal(server.count("POST", "/response"), 1);
@@ -1131,9 +1147,12 @@ try {
     assert.equal(await page.locator("#ps-consent").isChecked(), false);
     await fillRegistration(page);
     await submitButton(page).click();
-    await waitStep(page, "Confirmar");
-    assert.equal(await page.locator("#ps-title").innerText(), choice, "a escolha feita antes continua na tela");
-    await page.locator('[data-action="confirm"]:not([disabled])').click();
+    // De volta à final, com a escolha feita antes marcada: o toque nela registra.
+    await waitStep(page, "Final");
+    await page.locator('.ps-grid[data-ready="true"]').waitFor();
+    assert.equal(await page.locator('.ps-grid button[aria-pressed="true"]').getAttribute("data-card"), choice, "a escolha feita antes continua marcada");
+    assert.equal(await page.locator(".ps-hint").first().innerText(), "Toque na sua escolha para registrar a rodada.");
+    await page.locator(`.ps-grid[data-ready="true"] button[data-card="${choice}"]:not([disabled])`).click();
     await waitStep(page, "Registrada");
     // O CPF só viaja no corpo do pedido de cadastro: nunca num endereço.
     assert.ok(server.requests.every((request) => request.search === "" && !/529|982|247/.test(request.pathname)), "nenhum pedido leva dado no endereço");
@@ -1293,6 +1312,10 @@ try {
       assert.equal(await page.title(), "Como funciona — PoliMatch");
       assert.equal(await page.locator(".ps-list li").count(), 5);
       assert.match(await page.locator(".ps-list li").first().innerText(), /você entra com Google e cadastra o CPF, uma vez só/);
+      // Sem tela de confirmar (ICM 77, #356): a escolha da final registra a rodada.
+      assert.equal(await page.locator(".ps-list li").nth(2).locator("span").innerText(), "São quatro telas e uma final; a escolha da final registra a rodada.");
+      assert.equal(await page.locator(".ps-list li").nth(3).locator("span").innerText(), "Dá para voltar e trocar até a final.");
+      assert.doesNotMatch(await page.locator("main").innerText(), /confirma/i);
       assert.equal(
         await page.locator(".ps-list li").last().locator("span").innerText(),
         "Um CPF, uma pessoa: todas as suas rodadas contam como a resposta de uma pessoa só.",
@@ -1631,8 +1654,8 @@ try {
       [CLOTHES.id, "Começar", ""],
     ]);
     const firstCard = page.locator(`.ps-feed-card[data-survey="${SURVEY.id}"]`);
-    assert.equal(await firstCard.locator("img").getAttribute("src"), ARTS_BY_NAME.get(first).src, "a carta do cartão é a primeira colocada");
-    assert.equal(await firstCard.locator("img").evaluate((image) => image.complete && image.naturalWidth > 0), true);
+    assert.equal(await firstCard.locator(".ps-feed-lead img").getAttribute("src"), ARTS_BY_NAME.get(first).src, "a carta do cartão é a primeira colocada");
+    assert.equal(await firstCard.locator(".ps-feed-lead img").evaluate((image) => image.complete && image.naturalWidth > 0), true);
     assert.equal(server.count("POST", "/draw"), draws, "a capa não emite sorteio");
 
     // O cartão leva ao resultado, só lendo: nenhum sorteio; continuar votando abre a rodada 2.
@@ -1667,6 +1690,241 @@ try {
     await page.goto(appUrl, { waitUntil: "domcontentloaded" });
     await feedReady(page);
     assert.deepEqual((await feedCards(page)).map(({ go, first: name }) => [go, name]), [["Continuar", first], ["Ver meu resultado", second], ["Começar", ""], ["Começar", ""]]);
+  });
+
+  // Feed sem recarregar e rodapé (ICM 77, #356, decisão 0009) ----------------
+
+  await scenario("feed sem recarregar: abrir uma pesquisa e voltar mantém a rolagem, sem nova leitura, também pelo voltar do navegador", async () => {
+    const server = createServer();
+    const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }));
+    await feedReady(page);
+    // Marca o documento: se a página recarregar, a marca some.
+    await page.evaluate(() => { window.__mesmaPagina = true; });
+    const sameDocument = () => page.evaluate(() => window.__mesmaPagina === true);
+    const last = page.locator(`.ps-feed-card[data-survey="${CLOTHES.id}"]`);
+    await last.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, -40));
+    const scrolled = await page.evaluate(() => window.scrollY);
+    assert.ok(scrolled > 200, `o feed rola (${scrolled})`);
+    const readsBefore = server.requests.length;
+
+    // Tocar no cartão abre a pesquisa na mesma página, com o endereço dela.
+    await last.click();
+    await entryReady(page);
+    assert.equal(await sameDocument(), true, "abrir a pesquisa não recarrega a página");
+    assert.equal(new URL(page.url()).search, `?p=${CLOTHES.id}`);
+    assert.equal(await page.locator("#ps-title").innerText(), CLOTHES.question);
+    assert.equal(await page.evaluate(() => window.scrollY), 0, "a pesquisa abre no topo");
+    assert.deepEqual(server.requests.slice(readsBefore).map(({ method, pathname }) => `${method} ${pathname}`), [`GET /api/photo-surveys/${CLOTHES.id}`], "abrir só lê a pesquisa: nenhum sorteio sem toque");
+
+    // "Início" no rodapé volta ao feed no mesmo ponto, sem ler nada de novo.
+    const readsOpen = server.requests.length;
+    await page.locator('.pm-tabbar a[href="./"]').click();
+    await feedReady(page);
+    assert.equal(await sameDocument(), true, "voltar ao feed não recarrega a página");
+    assert.equal(new URL(page.url()).search, "");
+    assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - scrolled) <= 2, "o feed volta no mesmo ponto da rolagem");
+    assert.equal(server.requests.length, readsOpen, "sem nova leitura: nada mudou");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.survey), CLOTHES.id, "o foco volta ao cartão tocado");
+    assert.equal(await page.locator('.pm-tabbar a[aria-current="page"] span').innerText(), "Início");
+
+    // O voltar e o avançar do navegador fazem o mesmo caminho.
+    await page.goForward();
+    await entryReady(page);
+    assert.equal(new URL(page.url()).search, `?p=${CLOTHES.id}`);
+    assert.equal(await page.locator('.pm-tabbar a[aria-current="page"]').count(), 0, "numa pesquisa nenhum botão do rodapé é a página atual");
+    const readsForward = server.requests.length;
+    await page.goBack();
+    await feedReady(page);
+    assert.equal(await sameDocument(), true);
+    assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - scrolled) <= 2, "o voltar do navegador também volta no mesmo ponto");
+    assert.equal(server.requests.length, readsForward, "o voltar do navegador não lê nada de novo");
+
+    // Responder uma rodada e voltar: a primeira colocada aparece no cartão,
+    // com uma leitura só do perfil, sem recarregar.
+    await page.locator(`.ps-feed-card[data-survey="${SURVEY.id}"]`).click();
+    await entryReady(page);
+    await page.locator("#ps-action").click();
+    const first = await answer(page, 2);
+    await waitStep(page, "Rodada 2 · Tela 1 de 4");
+    const profileReads = server.count("GET", "/api/me/profile");
+    await page.goBack();
+    await feedReady(page);
+    await page.waitForFunction((id) => document.querySelector(`.ps-feed-card[data-survey="${id}"] .ps-feed-first strong`) !== null, SURVEY.id, { timeout: 15000 });
+    assert.equal(await sameDocument(), true);
+    assert.deepEqual((await feedCards(page))[0], { id: SURVEY.id, go: "Ver meu resultado", first, tag: "Aberta" });
+    assert.equal(server.count("GET", "/api/me/profile"), profileReads + 1, "depois de uma rodada registrada, o perfil é lido de novo, uma vez");
+    // O cartão leva ao resultado, só lendo; "Continuar votando" abre a rodada
+    // que já estava emitida, sem emitir outra.
+    const draws = server.count("POST", "/draw");
+    await page.locator(`.ps-feed-card[data-survey="${SURVEY.id}"]`).click();
+    await resultShown(page);
+    assert.equal(await page.locator("#ps-title").innerText(), first);
+    assert.equal(server.count("POST", "/draw"), draws, "abrir o resultado pelo feed não pede sorteio");
+    await page.locator('[data-action="continue"]').click();
+    await waitStep(page, "Rodada 2 · Tela 1 de 4");
+    assert.equal(server.count("POST", "/draw"), draws + 1);
+    // O menu também troca de pesquisa sem recarregar.
+    await page.locator('.pm-tabbar a[href="./"]').click();
+    await feedReady(page);
+    await openMenu(page);
+    await menu(page).locator(`a[href="./?p=${SECOND.id}"]`).click();
+    await entryReady(page);
+    assert.equal(await sameDocument(), true);
+    assert.equal(new URL(page.url()).search, `?p=${SECOND.id}`);
+    assert.deepEqual(server.writes().filter((write) => !write.endsWith("/draw") && !write.endsWith("/response")), [], "trocar de visão não grava nada");
+    assert.equal(server.count("POST", "/response"), 1);
+  });
+
+  await scenario("feed sem recarregar: a resposta que chega depois de voltar ao feed fica com a pesquisa certa, e quem não entrou navega como antes", async () => {
+    const server = createServer();
+    const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }));
+    await feedReady(page);
+    await page.evaluate(() => { window.__mesmaPagina = true; });
+    await page.locator(`.ps-feed-card[data-survey="${SURVEY.id}"]`).click();
+    await entryReady(page);
+    await page.locator("#ps-action").click();
+    for (let screen = 1; screen <= 4; screen += 1) {
+      await waitStep(page, `Tela ${screen} de 4`);
+      await tapCard(page, 0);
+    }
+    await waitStep(page, "Final");
+    const chosen = await cardNameAt(page, 3);
+    // A resposta fica presa no caminho enquanto a pessoa volta ao feed.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/photo-surveys/*/response", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await tapCard(page, 3);
+    await waitStep(page, "Registrando");
+    await page.goBack();
+    await feedReady(page);
+    release();
+    await page.waitForFunction((id) => document.querySelector(`.ps-feed-card[data-survey="${id}"] .ps-feed-first strong`) !== null, SURVEY.id, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => window.__mesmaPagina), true);
+    assert.equal(await waitStepText(page), "Pesquisas", "a resposta que chega não tira a pessoa do feed");
+    assert.deepEqual((await feedCards(page))[0], { id: SURVEY.id, go: "Ver meu resultado", first: chosen, tag: "Aberta" });
+    assert.equal(server.count("POST", "/response"), 1);
+    const saved = await page.evaluate(([name, id]) => JSON.parse(localStorage.getItem(name))[id], [PHOTO_SURVEY_STORAGE_KEY, SURVEY.id]);
+    assert.equal(saved.answered, true, "o aparelho guarda a resposta na pesquisa respondida");
+    for (const other of [SECOND, CELEBRITIES, CLOTHES]) {
+      const record = await page.evaluate(([name, id]) => JSON.parse(localStorage.getItem(name))[id] || null, [PHOTO_SURVEY_STORAGE_KEY, other.id]);
+      assert.equal(record?.answered ?? false, false, `${other.id} continua sem resposta`);
+    }
+
+    // Quem não entrou: a capa de sempre, e o link da pesquisa recarrega a página.
+    const visitor = await open(await newContext(createServer()));
+    await entryReady(visitor);
+    await visitor.evaluate(() => { window.__mesmaPagina = true; });
+    assert.equal(await visitor.locator(".ps-feed-card").count(), 0);
+    await visitor.locator(`a.ps-survey[href="./?p=${SECOND.id}"]`).click();
+    await visitor.waitForURL(surveyUrl(SECOND));
+    await entryReady(visitor);
+    assert.equal(await visitor.evaluate(() => window.__mesmaPagina === true), false, "sem conta, a navegação é a de sempre");
+  });
+
+  await scenario("rodapé: só com conta, Início e Perfil com ícone e texto, a página atual marcada, sem cobrir botões em 320×568 e 360×640", async () => {
+    const tabs = (page) => page.locator("nav.pm-tabbar a").evaluateAll((links) => links.map((link) => ({
+      href: link.getAttribute("href"),
+      text: link.textContent.trim(),
+      icon: link.querySelector('svg[aria-hidden="true"]') !== null,
+      current: link.getAttribute("aria-current"),
+      tall: link.getBoundingClientRect().height >= 44 && link.getBoundingClientRect().width >= 44,
+    })));
+    const barTop = (page) => page.evaluate(() => document.querySelector(".pm-tabbar").getBoundingClientRect().top);
+    /** Rola até o fim e confere que nenhum dos elementos fica atrás do rodapé. */
+    async function clear(page, selector, label) {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(50);
+      const top = await barTop(page);
+      const boxes = await page.locator(selector).evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+      assert.ok(boxes.length > 0, `${label}: ${selector} na tela`);
+      for (const box of boxes) assert.ok(box.bottom <= top + 0.5, `${label}: ${selector} atrás do rodapé (${box.bottom} > ${top})`);
+    }
+
+    // Sem conta: nenhum rodapé, em nenhuma página.
+    const visitorServer = createServer();
+    const visitor = await open(await newContext(visitorServer));
+    await entryReady(visitor);
+    assert.equal(await visitor.locator("nav.pm-tabbar a").count(), 0);
+    assert.equal(await visitor.locator("nav.pm-tabbar").isHidden(), true);
+    assert.equal(await visitor.evaluate(() => document.body.classList.contains("pm-has-tabbar")), false);
+    for (const url of [HOW_URL, CREDITS_URL, new URL("meu-perfil.html", appUrl).href]) {
+      await visitor.goto(url, { waitUntil: "domcontentloaded" });
+      await visitor.locator("h1").waitFor();
+      assert.equal(await visitor.locator("nav.pm-tabbar a").count(), 0, `${url}: sem conta, sem rodapé`);
+    }
+
+    for (const [width, height] of [[320, 568], [360, 640]]) {
+      const label = `${width}×${height}`;
+      const server = createServer();
+      for (const survey of PHOTO_SURVEYS) server.answered(GOOGLE_KEY, survey);
+      server.profiles.set(GOOGLE_KEY, { handle: "bia_rodape", enabled: true, consentVersion: PROFILE_CONSENT_VERSION, consentedAt: new Date().toISOString(), surveys: PHOTO_SURVEYS.map((survey) => survey.id) });
+      const page = await open(await newContext(server, { storedKey: GOOGLE_KEY, width, height }));
+      await feedReady(page);
+      assert.equal(await page.locator('nav.pm-tabbar[aria-label="Atalhos"]').count(), 1);
+      assert.deepEqual(await tabs(page), [
+        { href: "./", text: "Início", icon: true, current: "page", tall: true },
+        { href: "./meu-perfil.html", text: "Perfil", icon: true, current: null, tall: true },
+      ], `${label}: o feed marca Início`);
+      const bar = await page.locator("nav.pm-tabbar").boundingBox();
+      assert.ok(Math.abs(bar.y + bar.height - height) <= 0.5 && bar.width >= width - 0.5, `${label}: o rodapé fica preso ao pé da janela`);
+      await clear(page, ".ps-feed-card:last-child", `${label} feed`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${label}: o feed não rola para o lado`);
+
+      // A pesquisa: o voto, a final e o resultado, com o rodapé e nada atrás dele.
+      await page.locator(`.ps-feed-card[data-survey="${CLOTHES.id}"]`).click();
+      await resultShown(page);
+      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null], `${label}: no resultado nada é a página atual`);
+      await clear(page, '[data-action="continue"], [data-action="share"]', `${label} resultado`);
+      await page.locator('[data-action="continue"]').click();
+      await waitStepEnd(page, "Tela 1 de 4");
+      await page.locator('.ps-grid[data-ready="true"]').waitFor();
+      await clear(page, ".ps-grid button[data-card], .ps-foot [data-action=result]", `${label} voto`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${label}: o voto cabe sem rolar, com o rodapé`);
+      for (let screen = 1; screen <= 4; screen += 1) {
+        await waitStepEnd(page, `Tela ${screen} de 4`);
+        await tapCard(page, 0);
+      }
+      await waitStepEnd(page, "Final");
+      await page.locator('.ps-grid[data-ready="true"]').waitFor();
+      await clear(page, ".ps-grid button[data-card], .ps-foot [data-action=back]", `${label} final`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${label}: a final cabe sem rolar, com o rodapé`);
+
+      // Meu perfil marca Perfil; os botões dos ajustes ficam acima do rodapé.
+      await page.locator('.pm-tabbar a[href="./meu-perfil.html"]').click();
+      await page.locator("#pf-state", { hasText: "Perfil ligado" }).waitFor();
+      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, "page"], `${label}: Meu perfil marca Perfil`);
+      await clear(page, '[data-action="disable"], #pf-form button[type="submit"]', `${label} Meu perfil`);
+      // "Como funciona" e os créditos: o rodapé, sem página marcada, e o botão do fim à vista.
+      for (const url of [HOW_URL, CREDITS_URL]) {
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.locator("h1").waitFor();
+        assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null], `${label} ${url}`);
+        await clear(page, ".ps-stack .ps-btn", `${label} ${url}`);
+      }
+      // O perfil público, com conta: o rodapé aparece, sem página marcada.
+      await page.goto(new URL("perfil.html?u=bia_rodape", appUrl).href, { waitUntil: "domcontentloaded" });
+      await page.locator(".ps-profile-grid").waitFor();
+      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null]);
+      await clear(page, ".ps-stack .ps-btn", `${label} perfil público`);
+      // Sair pelo menu tira o rodapé na hora.
+      await page.goto(appUrl, { waitUntil: "domcontentloaded" });
+      await feedReady(page);
+      await openMenu(page);
+      await page.locator('dialog.pm-menu[open] [data-menu="signout"]').click();
+      await page.locator("dialog.pm-menu[open] #e2e-google").waitFor();
+      assert.equal(await page.locator("nav.pm-tabbar a").count(), 0, `${label}: sem conta, o rodapé sai`);
+      assert.equal(await page.evaluate(() => document.body.classList.contains("pm-has-tabbar")), false);
+    }
+    // O perfil público sem conta: sem rodapé.
+    const server = createServer();
+    server.profiles.set(GOOGLE_KEY, { handle: "bia_publica", enabled: true, consentVersion: PROFILE_CONSENT_VERSION, consentedAt: new Date().toISOString(), surveys: [] });
+    const outsider = await open(await newContext(server), new URL("perfil.html?u=bia_publica", appUrl).href);
+    await outsider.waitForFunction(() => !/Carregando/.test(document.querySelector("#ps-title")?.textContent || ""), null, { timeout: 15000 });
+    assert.equal(await outsider.locator("nav.pm-tabbar a").count(), 0);
   });
 
   await scenario("feed noutro aparelho: Ver meu resultado abre o resultado sem sorteio", async () => {
@@ -1799,7 +2057,7 @@ try {
     await feedReady(mine);
     assert.deepEqual((await feedCards(mine)).map(({ id, go, tag }) => [id, go, tag]), [[SECOND.id, "Ver meu resultado", "Fechada"]]);
     assert.equal(await mine.locator(".ps-feed-card").getAttribute("href"), `./?p=${SECOND.id}&ver=resultado`);
-    assert.equal(await mine.locator(".ps-feed-card img").getAttribute("src"), (await import("../src/political-chromas.json", { with: { type: "json" } })).default.find((art) => art.id === chosen.championId).src);
+    assert.equal(await mine.locator(".ps-feed-card .ps-feed-lead img").getAttribute("src"), (await import("../src/political-chromas.json", { with: { type: "json" } })).default.find((art) => art.id === chosen.championId).src);
     assert.deepEqual(past.writes(), [], "o feed não grava nada");
 
     // Um estado que a página não conhece vale como fechada, sem quebrar a capa.
@@ -2286,13 +2544,13 @@ try {
     }
   });
 
-  await scenario("o caminho inteiro da pesquisa de roupas: as 16 cartas, final, confirmação, resposta registrada e compartilhar", async () => {
+  await scenario("o caminho inteiro da pesquisa de roupas: as 16 cartas, a final que registra, resposta registrada e compartilhar", async () => {
     const server = createServer();
     const context = await newContext(server, { storedKey: GOOGLE_KEY });
     await context.addInitScript(SHARE_STUB, { mode: "file" });
     const page = await open(context, surveyUrl(CLOTHES));
     await entryReady(page);
-    assert.equal(await page.locator(".ps-cta-note").innerText(), "Sua escolha só é registrada quando você confirmar.");
+    assert.equal(await page.locator(".ps-cta-note").innerText(), "A escolha da final registra a rodada.");
     await page.locator("#ps-action").click();
     await waitStep(page, "Tela 1 de 4");
     // As 16 peças entram no sorteio de toda pessoa, uma vez cada: só a ordem muda.
@@ -2323,14 +2581,10 @@ try {
     assert.equal(await page.locator("#ps-title").innerText(), "Entre elas, qual fica?");
     await page.locator('.ps-grid[data-ready="true"]').waitFor({ timeout: 20000 });
     assert.deepEqual(await page.locator(".ps-grid button[data-card]").evaluateAll((buttons) => buttons.map((button) => button.dataset.card)), picks);
-    await tapCard(page, 1);
-    await waitStep(page, "Confirmar");
     const chosen = clothesName.get(picks[1]);
-    const others = picks.filter((id) => id !== picks[1]).map((id) => clothesName.get(id));
-    assert.equal(await page.locator("#ps-title").innerText(), chosen);
-    assert.deepEqual(await page.locator(".ps-row [role=img]").evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label"))), others);
-    assert.equal(server.count("POST", "/response"), 0, "nada é gravado antes de confirmar");
-    await page.locator('[data-action="confirm"]:not([disabled])').click();
+    assert.equal(server.count("POST", "/response"), 0, "nada é gravado antes da final");
+    // O toque na final registra a rodada, sem tela de confirmar (ICM 77, #356).
+    await tapCard(page, 1);
     // A rodada 2 abre sozinha (ICM 76, #354), e o resultado mostra a peça escolhida em primeiro.
     await waitStep(page, "Rodada 2 · Tela 1 de 4");
     assert.equal(await page.locator(".ps-kicker").first().innerText(), "ROUPAS · RODADA 2");
@@ -2364,8 +2618,8 @@ try {
     await feedReady(page);
     const card = page.locator(`.ps-feed-card[data-survey="${CLOTHES.id}"]`);
     assert.deepEqual((await feedCards(page)).find((entry) => entry.id === CLOTHES.id), { id: CLOTHES.id, go: "Ver meu resultado", first: chosen, tag: "Aberta" });
-    assert.equal(await card.locator("img").getAttribute("src"), CLOTHES_CARDS.find((item) => item.id === picks[1]).src);
-    assert.equal(await card.locator("img").evaluate((image) => image.complete && image.naturalWidth > 0), true, "a carta escolhida aparece");
+    assert.equal(await card.locator(".ps-feed-lead img").getAttribute("src"), CLOTHES_CARDS.find((item) => item.id === picks[1]).src);
+    assert.equal(await card.locator(".ps-feed-lead img").evaluate((image) => image.complete && image.naturalWidth > 0), true, "a carta escolhida aparece");
     await card.click();
     await resultShown(page);
     assert.equal(await page.locator("#ps-title").innerText(), chosen);
@@ -2456,13 +2710,13 @@ try {
     }
   });
 
-  await scenario("o caminho inteiro da pesquisa de famosos: 16 das 20 cartas, a final com \"quem fica?\", confirmação e resposta registrada", async () => {
+  await scenario("o caminho inteiro da pesquisa de famosos: 16 das 20 cartas, a final com \"quem fica?\", que registra, e resposta registrada", async () => {
     const server = createServer();
     const context = await newContext(server, { storedKey: GOOGLE_KEY });
     await context.addInitScript(SHARE_STUB, { mode: "file" });
     const page = await open(context, surveyUrl(CELEBRITIES));
     await entryReady(page);
-    assert.equal(await page.locator(".ps-cta-note").innerText(), "Sua escolha só é registrada quando você confirmar.");
+    assert.equal(await page.locator(".ps-cta-note").innerText(), "A escolha da final registra a rodada.");
     await page.locator("#ps-action").click();
     await waitStep(page, "Tela 1 de 4");
     // Cada pessoa recebe 16 das 20 cartas, por sorteio, sem repetir.
@@ -2496,14 +2750,10 @@ try {
     assert.equal(await page.locator("#ps-title").innerText(), "Entre elas, quem fica?");
     await page.locator('.ps-grid[data-ready="true"]').waitFor({ timeout: 20000 });
     assert.deepEqual(await page.locator(".ps-grid button[data-card]").evaluateAll((buttons) => buttons.map((button) => button.dataset.card)), picks);
-    await tapCard(page, 2);
-    await waitStep(page, "Confirmar");
     const chosen = celebrityName.get(picks[2]);
-    const others = picks.filter((id) => id !== picks[2]).map((id) => celebrityName.get(id));
-    assert.equal(await page.locator("#ps-title").innerText(), chosen);
-    assert.deepEqual(await page.locator(".ps-row [role=img]").evaluateAll((cards) => cards.map((card) => card.getAttribute("aria-label"))), others);
-    assert.equal(server.count("POST", "/response"), 0, "nada é gravado antes de confirmar");
-    await page.locator('[data-action="confirm"]:not([disabled])').click();
+    assert.equal(server.count("POST", "/response"), 0, "nada é gravado antes da final");
+    // O toque na final registra a rodada, sem tela de confirmar (ICM 77, #356).
+    await tapCard(page, 2);
     // A rodada 2 abre sozinha (ICM 76, #354); o resultado mostra a pessoa escolhida em primeiro.
     await waitStep(page, "Rodada 2 · Tela 1 de 4");
     await page.locator('[data-action="result"]').click();
@@ -2540,7 +2790,7 @@ try {
       [CLOTHES.id, "Começar", ""],
     ]);
     const card = page.locator(`.ps-feed-card[data-survey="${CELEBRITIES.id}"]`);
-    assert.equal(await card.locator("img").getAttribute("src"), chosenSrc);
+    assert.equal(await card.locator(".ps-feed-lead img").getAttribute("src"), chosenSrc);
     await card.click();
     await resultShown(page);
     assert.equal(await page.locator("#ps-title").innerText(), chosen);
@@ -2752,7 +3002,13 @@ try {
     });
     const page = await open(context, MY_PROFILE_URL);
     await page.locator("#pf-form").waitFor();
-    assert.equal(await profileTitle(page), "Seu perfil está desligado");
+    // Meu perfil é o próprio perfil (ICM 77, #356): no topo, o nome e a grade;
+    // desligado, a grade é prévia, com o aviso de que ninguém vê.
+    assert.equal(await profileTitle(page), "Meu perfil", "sem nome de perfil ainda");
+    assert.equal(await page.locator("#pf-state").innerText(), "Perfil desligado");
+    assert.equal(await page.locator("#pf-preview").innerText(), "Prévia. Ninguém vê o seu perfil enquanto ele estiver desligado.");
+    assert.equal(await page.locator(".ps-me .ps-profile-grid").count(), 0, "nada marcado, nada na prévia");
+    assert.equal(await page.getByRole("link", { name: "Ver como os outros veem" }).count(), 0);
     assert.equal(await page.title(), "Meu perfil — PoliMatch");
     assert.equal(await page.locator('meta[name="robots"]').getAttribute("content"), "noindex");
     assert.deepEqual(server.writes(), [], "abrir Meu perfil não grava nada");
@@ -2775,6 +3031,9 @@ try {
     await page.locator("#pf-handle").fill("Bia_Teste");
     await page.locator(`input[name="survey"][value="${SURVEY.id}"]`).check();
     await page.locator(`input[name="survey"][value="${SECOND.id}"]`).check();
+    // A prévia acompanha as marcações: a marcada sem resposta não aparece.
+    assert.deepEqual(await page.locator(".ps-me .ps-profile-grid small").allInnerTexts(), ["Política"]);
+    assert.equal(await page.locator(".ps-me .ps-profile-grid [role=img]").getAttribute("aria-label"), firstPolitics);
     await page.getByRole("button", { name: "Ligar meu perfil" }).click();
     await profileNotice(page).waitFor();
     assert.equal(await profileNotice(page).innerText(), "Para ligar o perfil, marque o aceite.");
@@ -2799,14 +3058,17 @@ try {
     // Nome livre: liga.
     await page.locator("#pf-handle").fill("bia_ok");
     await page.getByRole("button", { name: "Ligar meu perfil" }).click();
-    await page.locator("#ps-title", { hasText: "Seu perfil está ligado" }).waitFor();
+    await page.locator("#pf-state", { hasText: "Perfil ligado" }).waitFor();
+    assert.equal(await profileTitle(page), "bia_ok", "ligado, o nome de perfil no topo, como no perfil público");
+    assert.equal(await page.locator("#pf-preview").count(), 0, "ligado, a grade não é prévia");
+    assert.deepEqual(await page.locator(".ps-me .ps-profile-grid small").allInnerTexts(), ["Política"]);
     assert.deepEqual(profileWrites(server).at(-1), { enabled: true, handle: "bia_ok", surveys: [SURVEY.id, SECOND.id], consentVersion: PROFILE_CONSENT_VERSION });
     assert.equal(await page.locator("#pf-done").innerText(), "Perfil ligado.");
     assert.equal(await page.locator("#pf-link").innerText(), "https://polimatch.com.br/perfil.html?u=bia_ok");
     await page.getByRole("button", { name: "Copiar link" }).click();
     await page.locator("#pf-copied", { hasText: "Link copiado." }).waitFor();
     assert.equal(await page.evaluate(() => window.__copied), "https://polimatch.com.br/perfil.html?u=bia_ok");
-    assert.equal(await page.getByRole("link", { name: "Ver como os outros veem" }).getAttribute("href"), "./perfil.html?u=bia_ok");
+    assert.equal(await page.getByRole("link", { name: "Ver como os outros veem" }).count(), 0, "sai o ver como os outros veem");
     assert.equal(await page.locator("#pf-handle-help").innerText(), "O nome de perfil não muda depois de escolhido.");
 
     // O perfil público, sem conta: a pesquisa marcada e respondida; a marcada
@@ -2823,12 +3085,16 @@ try {
     assert.equal(lookup.key, "", "o perfil público não leva sessão");
     assert.equal(await visitor.getByRole("link", { name: "Responder as pesquisas" }).getAttribute("href"), "./");
     assert.doesNotMatch(await visitor.locator("main").innerText(), /Bia|@|CPF|Google/, "nada além do nome de perfil e das cartas");
+    // A grade de Meu perfil é a mesma do perfil público, carta por carta.
+    const gridOf = (target) => target.locator(".ps-profile-grid").evaluate((node) => node.outerHTML);
+    assert.equal(await gridOf(page), await gridOf(visitor), "a mesma grade nos dois lados");
 
     // Mudar as marcações: tira a de política e põe a de famosos.
     await page.locator(`input[name="survey"][value="${SURVEY.id}"]`).uncheck();
     await page.locator(`input[name="survey"][value="${CELEBRITIES.id}"]`).check();
     await page.getByRole("button", { name: "Salvar marcações" }).click();
     await page.locator("#pf-done", { hasText: "Marcações salvas." }).waitFor();
+    assert.deepEqual(await page.locator(".ps-me .ps-profile-grid small").allInnerTexts(), ["Famosos"], "a grade segue as marcações salvas");
     assert.deepEqual(profileWrites(server).at(-1), { enabled: true, handle: "bia_ok", surveys: [SECOND.id, CELEBRITIES.id], consentVersion: PROFILE_CONSENT_VERSION });
     await visitor.reload({ waitUntil: "domcontentloaded" });
     await visitor.locator(".ps-profile-grid").waitFor();
@@ -2836,10 +3102,13 @@ try {
 
     // Desligar: some na hora, com a mesma mensagem de um nome que não existe.
     await page.getByRole("button", { name: "Desligar" }).click();
-    await page.locator("#ps-title", { hasText: "Seu perfil está desligado" }).waitFor();
+    await page.locator("#pf-state", { hasText: "Perfil desligado" }).waitFor();
     assert.deepEqual(profileWrites(server).at(-1), { enabled: false });
     assert.match(await page.locator("#pf-done").innerText(), /Perfil desligado/);
     assert.deepEqual(await marks(page), [SECOND.id, CELEBRITIES.id], "as marcações ficam guardadas");
+    assert.equal(await profileTitle(page), "bia_ok");
+    assert.equal(await page.locator("#pf-preview").innerText(), "Prévia. Ninguém vê o seu perfil enquanto ele estiver desligado.");
+    assert.deepEqual(await page.locator(".ps-me .ps-profile-grid small").allInnerTexts(), ["Famosos"], "desligado, a grade vira prévia");
     // Desligado, o nome gravado aparece preenchido e travado.
     assert.equal(await page.locator("#pf-handle").inputValue(), "bia_ok");
     assert.equal(await page.locator("#pf-handle").isEditable(), false);
@@ -2862,7 +3131,7 @@ try {
     const server = createServer();
     server.registered.delete(GOOGLE_KEY);
     const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }), MY_PROFILE_URL);
-    await page.locator("#ps-title", { hasText: "Seu perfil está desligado" }).waitFor();
+    await page.locator("#pf-state", { hasText: "Perfil desligado" }).waitFor();
     assert.match(await page.locator(".ps-hint").first().innerText(), /falta o cadastro com CPF/);
     assert.equal(await page.getByRole("link", { name: "Fazer o cadastro" }).getAttribute("href"), `./?p=${SURVEY.id}`);
     assert.equal(await page.locator("#pf-form").count(), 0);
@@ -2899,7 +3168,7 @@ try {
     server.profiles.set(GOOGLE_KEY, { handle: "sem_cad", enabled: true, consentVersion: PROFILE_CONSENT_VERSION, consentedAt: new Date().toISOString(), surveys: [SURVEY.id] });
     server.registered.delete(GOOGLE_KEY);
     const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }), MY_PROFILE_URL);
-    await page.locator("#ps-title", { hasText: "Seu perfil está ligado" }).waitFor();
+    await page.locator("#pf-state", { hasText: "Perfil ligado" }).waitFor();
     // Sem cadastro, só "Desligar": as marcações aparecem travadas e não há "Salvar marcações".
     assert.equal(await page.getByRole("button", { name: "Salvar marcações" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Desligar" }).count(), 1);
@@ -2912,13 +3181,13 @@ try {
       : route.fallback()));
     await page.getByRole("button", { name: "Desligar" }).click();
     await profileNotice(page).waitFor();
-    assert.equal(await profileTitle(page), "Seu perfil está ligado");
+    assert.equal(await page.locator("#pf-state").innerText(), "Perfil ligado");
     assert.equal(await page.locator("#pf-done").isHidden(), true);
     assert.equal(server.profiles.get(GOOGLE_KEY).enabled, true);
     await page.unroute("**/api/me/profile");
     // Sem a recusa, desligar sem cadastro funciona e vale na hora.
     await page.getByRole("button", { name: "Desligar" }).click();
-    await page.locator("#ps-title", { hasText: "Seu perfil está desligado" }).waitFor();
+    await page.locator("#pf-state", { hasText: "Perfil desligado" }).waitFor();
     assert.deepEqual(profileWrites(server).at(-1), { enabled: false });
     assert.match(await page.locator("#pf-done").innerText(), /Perfil desligado/);
     assert.equal(server.profiles.get(GOOGLE_KEY).enabled, false);
@@ -2946,7 +3215,7 @@ try {
     assert.equal(lockedServer.profiles.get(GOOGLE_KEY).handle, "da_outra_aba");
     // Ligar de novo usa o nome gravado.
     await other.getByRole("button", { name: "Ligar meu perfil" }).click();
-    await other.locator("#ps-title", { hasText: "Seu perfil está ligado" }).waitFor();
+    await other.locator("#pf-state", { hasText: "Perfil ligado" }).waitFor();
     assert.equal(profileWrites(lockedServer).at(-1).handle, "da_outra_aba");
 
     // Outra aba já ligou o perfil com outro nome e outras marcações: depois da
@@ -2961,7 +3230,7 @@ try {
     await third.locator("#pf-consent").check();
     const writesBefore = profileWrites(enabledServer).length;
     await third.getByRole("button", { name: "Ligar meu perfil" }).click();
-    await third.locator("#ps-title", { hasText: "Seu perfil está ligado" }).waitFor();
+    await third.locator("#pf-state", { hasText: "Perfil ligado" }).waitFor();
     await profileNotice(third).waitFor();
     assert.equal(await profileNotice(third).innerText(), "Este perfil foi ligado em outra aba com o nome @ligado_la. Confira as marcações abaixo.");
     assert.doesNotMatch(await profileNotice(third).innerText(), /campo/);

@@ -5,7 +5,7 @@ import CELEBRITIES from "./celebrity-cards.json" with { type: "json" };
 import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
 import { loadPublicProfile } from "./api.js";
-import { handleFromSearch, publicProfileCards } from "./profile-view.js";
+import { handleFromSearch, profileGridMarkup, publicProfileCards } from "./profile-view.js";
 import { mountSiteMenu } from "./site-menu.js";
 
 // Perfil público (ICM 76, #354, decisão 0008): `perfil.html?u=<nome>`. Mostra
@@ -23,11 +23,6 @@ const escapeText = (value = "") => String(value).replace(
   /[&<>"']/g,
   (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character],
 );
-
-function cardImage(id) {
-  const art = artById.get(id);
-  return `<span class="ps-card" role="img" aria-label="${escapeText(art.name)}"><img src="${escapeText(art.src)}" srcset="${escapeText(art.srcset)}" sizes="(max-width: 440px) 30vw, 132px" width="${art.width}" height="${art.height}" alt="" decoding="async" draggable="false"></span>`;
-}
 
 function render({ kicker = "Perfil", title, hint = "", body = "", focus = true }) {
   main.innerHTML = `<p class="ps-kicker">${escapeText(kicker)}</p><h1 class="ps-title" id="ps-title" tabindex="-1">${escapeText(title)}</h1>${hint ? `<p class="ps-hint">${escapeText(hint)}</p>` : ""}${body}`;
@@ -67,9 +62,7 @@ async function open() {
   const cards = publicProfileCards(profile, (id) => artById.has(id));
   const name = typeof profile?.handle === "string" && profile.handle ? profile.handle : handle;
   document.title = `${name} — PoliMatch`;
-  const grid = cards.length
-    ? `<ul class="ps-profile-grid">${cards.map((card) => `<li>${cardImage(card.cardId)}<small>${escapeText(card.subject)}</small></li>`).join("")}</ul>`
-    : "";
+  const grid = profileGridMarkup(cards, (id) => artById.get(id));
   render({
     title: name,
     hint: cards.length

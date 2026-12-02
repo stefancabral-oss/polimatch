@@ -22,6 +22,7 @@ import {
   finalTitleFor,
   goBack,
   identityTag,
+  inPageSearch,
   inProgressSurveyIds,
   nextRoundNumber,
   nextSurveyId,
@@ -55,7 +56,7 @@ import { accountKind, menuButtonMarkup, mountSiteMenu, upcomingSectionMarkup } f
 
 // Pesquisa por foto (ICM 68, #324), que desde a ICM 69 (#331) é a capa do
 // site. Abrir esta página não grava nada: o sorteio nasce no toque em
-// "Começar", e a resposta só vai para o servidor na confirmação. Até lá as
+// "Começar", e a resposta só vai para o servidor no toque da final. Até lá as
 // escolhas ficam neste aparelho. Depois de registrada, o aparelho guarda só
 // que a pessoa respondeu: a escolha vem sempre do servidor.
 //
@@ -66,8 +67,8 @@ import { accountKind, menuButtonMarkup, mountSiteMenu, upcomingSectionMarkup } f
 //
 // Desde a ICM 70 (#334) há mais de uma pesquisa. `/` é a capa: a entrada da
 // pesquisa em destaque e, abaixo, as outras. `/?p=<código>` abre uma pesquisa.
-// Ir de uma à outra é navegação comum, com recarga: tudo aqui vale para uma
-// pesquisa por vez, a de `surveyId`.
+// Tudo aqui vale para uma pesquisa por vez, a de `surveyId`; trocar de
+// pesquisa sem recarregar (ICM 77) zera o estado dela (`resetSurveyState`).
 //
 // Desde a ICM 75 (#350) a pesquisa tem rodadas: depois de responder, a pessoa
 // pode jogar outra, com outros grupos, enquanto houver confronto entre cartas
@@ -82,6 +83,14 @@ import { accountKind, menuButtonMarkup, mountSiteMenu, upcomingSectionMarkup } f
 // de uma pesquisa já respondida, sem toque, mostra o resultado com "Continuar
 // votando": abrir a página nunca emite rodada. Quem entrou com Google vê na
 // capa o feed das pesquisas, que só lê (as pesquisas e o perfil da conta).
+//
+// Desde a ICM 77 (#356, decisão 0009) não há tela de confirmar: o toque na
+// carta da final manda a resposta (com trava contra o toque repetido), e uma
+// falha de rede deixa a escolha marcada, com "Tentar de novo". Para quem
+// entrou com Google, ir do feed a uma pesquisa e voltar é troca de visão nesta
+// mesma página (`history.pushState`), e o feed volta onde estava; quem não
+// entrou navega como antes, com recarga. O rodapé com "Início" e "Perfil" é
+// montado pelo menu (site-menu.js).
 
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const GRID_SIZES = "(max-width: 440px) 45vw, 198px";
@@ -261,14 +270,16 @@ const staticCard = (id, sizes, label = "") => `<span class="ps-card"${label ? ` 
 
 const choiceCard = (id, selectedId) => `<button class="ps-card" type="button" data-card="${escapeText(id)}" aria-pressed="${id === selectedId}" aria-label="Escolher ${escapeText(cardName(id))}" disabled>${cardImage(id, GRID_SIZES)}</button>`;
 
-const choiceGrid = (cards, selectedId) => `<div class="ps-grid${selectedId ? " has-choice" : ""}" data-ready="false">${cards.map((id) => choiceCard(id, selectedId)).join("")}</div>`;
+// `locked`: as cartas aparecem, mas não liberam o toque (a escolha da final
+// está indo para o servidor, ou não se sabe se chegou).
+const choiceGrid = (cards, selectedId, locked = false) => `<div class="ps-grid${selectedId ? " has-choice" : ""}" data-ready="false"${locked ? ' data-locked="true"' : ""}>${cards.map((id) => choiceCard(id, selectedId)).join("")}</div>`;
 
 // `notice` é HTML montado aqui: só recebe textos fixos e trechos já escapados.
 const noticeMarkup = () => `<p class="ps-notice" id="ps-notice" role="alert"${notice ? "" : " hidden"}>${notice}</p>`;
 
 const offlineMarkup = () => `<p class="ps-notice" id="ps-offline" role="status"${navigator.onLine === false ? "" : " hidden"}>Você está sem conexão. Suas escolhas continuam neste aparelho.</p>`;
 
-const footHint = (text) => (safeStorage.persistent ? text : "Este navegador não salva o progresso: mantenha esta aba aberta até confirmar.");
+const footHint = (text) => (safeStorage.persistent ? text : "Este navegador não salva o progresso: mantenha esta aba aberta até a final.");
 
 // `fit`: a tela tem a altura exata da janela e a carta escolhida ocupa o que sobra.
 function shell({ step, filled = null, mainClass = "", body, focus = false, fit = false }) {
@@ -280,7 +291,7 @@ function shell({ step, filled = null, mainClass = "", body, focus = false, fit =
     ? ""
     : `<div class="ps-bar" aria-hidden="true">${Array.from({ length: segments }, (_, index) => `<i${index < filled ? ' class="is-on"' : ""}></i>`).join("")}</div>`;
   // Fora do voto, o canto traz o menu e o rótulo de etapa fica só para o
-  // leitor de tela. No voto, na final e na confirmação não há menu.
+  // leitor de tela. No voto e na final não há menu (o rodapé fica, ICM 77).
   const withMenu = view !== "play";
   root.innerHTML = `<div class="ps-shell${fit ? " ps-shell--fit" : ""}" data-view="${view}">
     <header class="ps-top"><a class="ps-brand" href="./" aria-label="PoliMatch, início">Poli<b>Match</b></a><span class="ps-step${withMenu ? " ps-step--quiet" : ""}" id="ps-step">${escapeText(step)}</span>${withMenu ? menuButtonMarkup() : ""}</header>
@@ -288,6 +299,8 @@ function shell({ step, filled = null, mainClass = "", body, focus = false, fit =
     <main class="ps-main ${mainClass}" aria-labelledby="ps-title">${body}</main>
   </div>`;
   armGrid();
+  // O rodapé acompanha a visão (feed ou pesquisa) e a conta.
+  siteMenu.refresh();
   if (focus) {
     window.scrollTo(0, 0);
     root.querySelector("#ps-title")?.focus({ preventScroll: true });
@@ -364,7 +377,7 @@ function renderEntry({ pending = "", action = "", label = "", focus = false } = 
     ? `${heading(kicker(), question(), copy.hint, surveyNote(), hasPhotoCredits())}
       <div class="ps-fan" aria-hidden="true">${entryCards().map((id) => staticCard(id, "176px")).join("")}</div>
       <div class="ps-cta"><button class="ps-btn" id="ps-action" data-action="${action || copy.action}" type="button"${pending ? " disabled" : ""}>${escapeText(pending || label || copy.label)}</button>
-        <p class="ps-muted ps-cta-note">${signedIn() ? "Sua escolha só é registrada quando você confirmar." : "Para responder, entre com Google e cadastre o CPF."}</p></div>`
+        <p class="ps-muted ps-cta-note">${signedIn() ? "A escolha da final registra a rodada." : "Para responder, entre com Google e cadastre o CPF."}</p></div>`
     : heading("Pesquisas", homeViews.some((view) => view.status === "open") ? "Você respondeu todas as pesquisas abertas." : "Nenhuma pesquisa aberta agora.", "Quando abrir outra, ela aparece aqui.");
   shell({
     step: "Pesquisa",
@@ -385,8 +398,10 @@ function renderOpening(hint = "Abrindo de onde você parou…") {
   });
 }
 
-// "Ver meu resultado" (ICM 76, #354): à mão durante o voto, na confirmação e
+// "Ver meu resultado" (ICM 76, #354): à mão durante o voto, na final e
 // depois de cada rodada, assim que a pessoa tem ao menos uma rodada respondida.
+// Enquanto a escolha da final está indo para o servidor, ou sem saber se ela
+// chegou, o link sai: a tela não pode sair dali sem saber o que valeu.
 const RESULT_LINK = '<button class="ps-link ps-result-link" data-action="result" type="button">Ver meu resultado</button>';
 const hasResult = () => Boolean(rounds.lastAnswered) || (rounds.progress?.answeredRounds ?? 0) > 0;
 
@@ -405,7 +420,7 @@ function renderPlay({ focus = false, sending = false } = {}) {
       focus,
       body: `${heading(later ? roundKicker(rounds.round) : kicker(), question(), "Toque em uma carta.")}
         ${choiceGrid(current.cards, current.selectedId)}
-        <div class="ps-foot">${current.screen > 0 ? '<button class="ps-link" data-action="back" type="button">← Voltar</button>' : ""}${hasResult() ? RESULT_LINK : `<span class="ps-muted">${footHint("Dá para voltar e trocar antes de terminar.")}</span>`}</div>`,
+        <div class="ps-foot">${current.screen > 0 ? '<button class="ps-link" data-action="back" type="button">← Voltar</button>' : ""}${hasResult() ? RESULT_LINK : `<span class="ps-muted">${footHint("Dá para voltar e trocar até a final.")}</span>`}</div>`,
     });
     preload(progress.groups[current.screen + 1]);
     return;
@@ -416,32 +431,31 @@ function renderPlay({ focus = false, sending = false } = {}) {
       filled: total + 1,
       mainClass: "ps-main--play",
       focus,
-      body: `${heading(`As suas ${inWords(total)} escolhas`, finalTitleFor(definition), "Um toque decide.")}
+      body: `${heading(`As suas ${inWords(total)} escolhas`, finalTitleFor(definition), "Um toque registra a rodada.")}
         ${choiceGrid(current.cards, current.selectedId)}
-        <div class="ps-foot"><button class="ps-link" data-action="back" type="button">← Voltar</button>${hasResult() ? RESULT_LINK : `<span class="ps-muted">${footHint("Você confirma na próxima tela.")}</span>`}</div>`,
+        <div class="ps-foot"><button class="ps-link" data-action="back" type="button">← Voltar</button>${hasResult() ? RESULT_LINK : ""}</div>`,
     });
     return;
   }
+  // Desde a ICM 77 (#356, decisão 0009) não há tela de confirmar: o toque na
+  // carta da final já manda a resposta. Esta é a final com a escolhida
+  // marcada enquanto a resposta viaja ("Registrando…"), ou depois de uma
+  // falha, com "Tentar de novo". Sem saber se a resposta chegou (`uncertain`),
+  // nada se troca; numa falha que diz que não gravou (limite de pedidos, por
+  // exemplo), dá para voltar ou tocar outra carta da final.
   const locked = sending || uncertain;
-  // Com rodadas, confirmar fecha a rodada, não a pesquisa: dá para jogar outra,
-  // e o texto não pode dizer que não dá.
-  const warning = rounds.round
-    ? "Confira antes de registrar. Depois não dá para trocar a escolha desta rodada."
-    : "Confira antes de registrar. Depois não dá para votar de novo nesta pesquisa.";
+  const failed = !sending && Boolean(notice);
+  const hint = sending
+    ? "Registrando a rodada…"
+    : failed ? "A sua escolha continua marcada." : "Toque na sua escolha para registrar a rodada.";
   shell({
-    step: stepLabel("Confirmar"),
+    step: stepLabel(sending ? "Registrando" : "Final"),
     filled: total + 1,
-    mainClass: "ps-main--summary",
-    fit: true,
+    mainClass: "ps-main--play ps-main--sending",
     focus,
-    body: `${heading("Sua escolha", cardName(current.championId), warning)}
-      <div class="ps-hero">${staticCard(current.championId, "176px")}</div>
-      <p class="ps-label">Também na final</p>
-      <div class="ps-row">${current.otherIds.map((id) => staticCard(id, "84px", cardName(id))).join("")}</div>
-      <div class="ps-stack ps-stack--pair">
-        <button class="ps-btn" data-action="confirm" type="button"${sending ? " disabled" : ""}>${sending ? "Registrando…" : notice ? "Tentar de novo" : "Confirmar minha escolha"}</button>
-        <button class="ps-btn ps-btn--ghost" data-action="back" type="button"${locked ? " disabled" : ""}>Voltar e trocar</button>${hasResult() && !locked ? RESULT_LINK : ""}
-      </div>`,
+    body: `${heading(`As suas ${inWords(total)} escolhas`, finalTitleFor(definition), hint)}
+      ${choiceGrid(progress.picks, current.championId, locked)}
+      <div class="ps-foot"><button class="ps-link" data-action="back" type="button"${locked ? " disabled" : ""}>← Voltar</button>${failed ? '<button class="ps-link ps-retry" data-action="confirm" type="button">Tentar de novo</button>' : sending ? '<span class="ps-muted" role="status">Registrando…</span>' : hasResult() ? RESULT_LINK : ""}</div>`,
   });
 }
 
@@ -820,6 +834,8 @@ function armGrid() {
       window.clearTimeout(timer);
       if (token !== gridToken) return;
       grid.dataset.ready = "true";
+      // Travada, a grade mostra as cartas sem liberar o toque.
+      if (grid.dataset.locked === "true") return;
       for (const button of grid.querySelectorAll("button")) button.disabled = false;
     },
     () => {
@@ -1033,7 +1049,7 @@ function leaveHome() {
   if (!atHome) return;
   atHome = false;
   try {
-    window.history.replaceState(null, "", surveyHref(surveyId));
+    window.history.replaceState(window.history.state, "", surveyHref(surveyId));
   } catch {
     // Sem histórico (página aberta de um arquivo, por exemplo) a pesquisa segue nesta visita.
   }
@@ -1252,6 +1268,10 @@ async function submit() {
   notice = "";
   const run = ++epoch;
   const key = identity;
+  // A pesquisa e a visão desta resposta: a pessoa pode voltar ao feed com a
+  // resposta ainda no caminho (ICM 77, #356).
+  const sent = surveyId;
+  const visit = visits;
   renderPlay({ sending: true });
   let result;
   try {
@@ -1263,11 +1283,13 @@ async function submit() {
     return;
   }
   if (run !== epoch) {
-    recordedBeforeSwitch(key, result);
+    if (visit !== visits) answeredAfterLeaving(sent, key, result);
+    else recordedBeforeSwitch(key, result);
     return;
   }
   busy = false;
   uncertain = false;
+  feedStale = true;
   survey = result?.survey || survey;
   response = result?.response || null;
   rounds = roundState(result);
@@ -1294,6 +1316,7 @@ function failSubmit(error, key) {
   }
   if (error.status === 409 && error.code === "PHOTO_SURVEY_ALREADY_ANSWERED" && error.body?.current) {
     uncertain = false;
+    feedStale = true;
     response = error.body.current;
     progress = null;
     // A recusa traz a resposta que valeu, sem o progresso: a tela mostra a
@@ -1361,8 +1384,9 @@ function failSubmit(error, key) {
     uncertain = false;
     progress = null;
     forgetSaved();
+    const visit = visits;
     start().then(() => {
-      if (view !== "play") return;
+      if (view !== "play" || visit !== visits) return;
       notice = "Não deu para registrar com as cartas que estavam na tela. Estas são as cartas da sua conta: escolha de novo.";
       renderPlay({ focus: true });
     });
@@ -1375,9 +1399,22 @@ function failSubmit(error, key) {
 }
 
 function choose(cardId, button) {
-  if (busy || view !== "play" || button.disabled) return;
+  if (busy || uncertain || view !== "play" || button.disabled) return;
   const current = progressView(progress);
-  const next = current.kind === "vote" ? pickCard(progress, cardId) : current.kind === "final" ? chooseChampion(progress, cardId) : progress;
+  // Na final o toque registra a rodada (ICM 77, #356): a resposta vai na hora,
+  // sem tela de confirmar. Depois de uma falha que não gravou, a final fica na
+  // tela com a escolhida marcada, e o toque numa carta dela manda de novo.
+  if (current.kind === "final" || current.kind === "confirm") {
+    const chosen = current.kind === "final"
+      ? chooseChampion(progress, cardId)
+      : progress.picks.includes(cardId) ? { ...progress, championId: cardId } : progress;
+    if (progressView(chosen).kind !== "confirm") return;
+    progress = chosen;
+    persist();
+    submit();
+    return;
+  }
+  const next = current.kind === "vote" ? pickCard(progress, cardId) : progress;
   if (next === progress) return;
   busy = true;
   notice = "";
@@ -1444,7 +1481,7 @@ async function openResultOnly() {
   }
   if (run !== epoch) return;
   try {
-    window.history.replaceState(null, "", surveyHref(surveyId));
+    window.history.replaceState(window.history.state, "", surveyHref(surveyId));
   } catch {
     // Sem histórico, o pedido fica no endereço; o resultado abre igual.
   }
@@ -1517,13 +1554,29 @@ async function openHome() {
 let feedProfile = null;
 let feedAnswered = [];
 let feedPending = [];
-// A carta que ilustra o cartão de uma pesquisa ainda sem resultado: sorteada
-// uma vez por visita, da lista que pode ilustrar a entrada dela.
-const feedFaces = new Map();
+// Desde a ICM 77 (#356) o feed fica guardado nesta página enquanto a pessoa
+// abre uma pesquisa: `feedKey` é a conta com que ele foi lido (vazio enquanto
+// não leu), `feedScroll` é onde a pessoa estava, `feedStale` diz que uma
+// rodada foi registrada desde a leitura (a primeira colocada pode ter mudado)
+// e `feedFrom` é a pesquisa do cartão tocado, que recebe o foco na volta.
+let feedKey = "";
+let feedScroll = 0;
+let feedStale = false;
+let feedFrom = "";
+// As cartas que ilustram o cartão de cada pesquisa: sorteadas uma vez por
+// visita, da lista que pode ilustrar a entrada dela.
+const feedFans = new Map();
 
-function feedFace(id) {
-  if (!feedFaces.has(id)) feedFaces.set(id, sampleCards(entryCardIdsFor(photoSurveyById(id)).filter((card) => artById.has(card)), 1)[0] || "");
-  return feedFaces.get(id);
+/**
+ * O leque do cartão: três cartas da lista da entrada. Com a primeira colocada
+ * da pessoa, ela vai na frente, no meio do leque.
+ */
+function feedFan(entry) {
+  if (!feedFans.has(entry.id)) feedFans.set(entry.id, sampleCards(entryCardIdsFor(photoSurveyById(entry.id)).filter((card) => artById.has(card)), 3));
+  const sampled = feedFans.get(entry.id);
+  if (!entry.firstCardId) return sampled;
+  const others = sampled.filter((id) => id !== entry.firstCardId).slice(0, 2);
+  return [...others, entry.firstCardId];
 }
 
 // O que vem do servidor (pergunta, assunto) entra sempre escapado.
@@ -1533,13 +1586,16 @@ function feedCard(entry) {
   const title = (typeof remote.question === "string" && remote.question) || base.question;
   const topic = (typeof remote.subject === "string" && remote.subject) || base.subject;
   const [tag, modifier] = Object.hasOwn(STATUS_TAG, entry.status) ? STATUS_TAG[entry.status] : STATUS_TAG.closed;
-  const face = entry.firstCardId || feedFace(entry.id);
-  return `<a class="ps-feed-card" href="${escapeText(feedHref(entry))}" data-survey="${escapeText(entry.id)}">${face ? staticCard(face, "84px") : '<span class="ps-card" aria-hidden="true"></span>'}<span class="ps-feed-text"><small><span>${escapeText(topic)}</span><em class="pm-tag${modifier}">${tag}</em></small><b>${escapeText(title)}</b>${entry.firstCardId ? `<span class="ps-feed-first">Seu 1º lugar: <strong>${escapeText(cardName(entry.firstCardId))}</strong></span>` : ""}<span class="ps-feed-go">${escapeText(entry.label)} <i aria-hidden="true">›</i></span></span></a>`;
+  const fan = feedFan(entry);
+  // A carta da frente leva a classe `ps-feed-lead`: é a primeira colocada, quando há.
+  const media = fan.map((id, index) => `<span class="ps-card${index === fan.length - 1 ? " ps-feed-lead" : ""}" aria-hidden="true">${cardImage(id, "112px")}</span>`).join("");
+  return `<a class="ps-feed-card" href="${escapeText(feedHref(entry))}" data-survey="${escapeText(entry.id)}"><span class="ps-feed-media${entry.firstCardId ? " has-first" : ""}">${media}</span><span class="ps-feed-text"><small><span>${escapeText(topic)}</span><em class="pm-tag${modifier}">${tag}</em></small><b>${escapeText(title)}</b>${entry.firstCardId ? `<span class="ps-feed-first">Seu 1º lugar: <strong>${escapeText(cardName(entry.firstCardId))}</strong></span>` : ""}<span class="ps-feed-go">${escapeText(entry.label)} <i aria-hidden="true">›</i></span></span></a>`;
 }
 
 /**
- * A capa de quem entrou com Google: as pesquisas em cartões, uma embaixo da
- * outra, com o estado e, nas respondidas, a primeira colocada da pessoa.
+ * A capa de quem entrou com Google: as pesquisas em cartões grandes, uma
+ * embaixo da outra, com o estado e, nas respondidas, a primeira colocada da
+ * pessoa na frente do leque.
  */
 function renderFeed({ pending = false, retry = false, focus = false } = {}) {
   view = "entry";
@@ -1562,17 +1618,24 @@ function renderFeed({ pending = false, retry = false, focus = false } = {}) {
   });
 }
 
+/** O que este aparelho sabe agora das pesquisas respondidas e pela metade. */
+function readFeedDevice(key) {
+  const tag = identityTag(key);
+  const saved = readStored(PHOTO_SURVEY_STORAGE_KEY);
+  feedAnswered = answeredSurveyIds(saved, tag);
+  feedPending = inProgressSurveyIds(saved, tag);
+}
+
 /**
  * Lê as pesquisas (sem identidade) e o perfil da conta, que traz a primeira
  * colocada de cada pesquisa respondida: um pedido só, em vez de um por
  * pesquisa. Os dois só leem; a capa não grava nada e não emite rodada.
  */
 async function openFeed(key) {
-  const tag = identityTag(key);
-  const saved = readStored(PHOTO_SURVEY_STORAGE_KEY);
-  feedAnswered = answeredSurveyIds(saved, tag);
-  feedPending = inProgressSurveyIds(saved, tag);
+  readFeedDevice(key);
   feedProfile = null;
+  feedKey = "";
+  feedStale = false;
   useSurvey("");
   renderFeed({ pending: true });
   const run = ++epoch;
@@ -1590,7 +1653,47 @@ async function openFeed(key) {
   }
   homeViews = results.filter((result) => result.value && photoSurveyById(result.value.id)).map((result) => result.value);
   feedProfile = profile ? profileState(profile, (id) => artById.has(id)) : null;
+  feedKey = key;
   renderFeed();
+}
+
+/**
+ * A volta ao feed sem recarregar (ICM 77, #356): o feed já lido aparece de
+ * novo, no mesmo ponto da rolagem, sem pedido nenhum. Só o que este aparelho
+ * guarda (respondidas e pela metade) é relido. Se uma rodada foi registrada
+ * desde a leitura, o perfil da conta é lido de novo depois, sem tirar a
+ * pessoa do lugar: a primeira colocada pode ter mudado.
+ */
+function showFeedAgain() {
+  atHome = true;
+  useSurvey("");
+  readFeedDevice(feedKey);
+  notice = "";
+  renderFeed();
+  window.scrollTo(0, feedScroll);
+  const card = feedFrom ? root.querySelector(`.ps-feed-card[data-survey="${CSS.escape(feedFrom)}"]`) : null;
+  (card || root.querySelector("#ps-title"))?.focus({ preventScroll: true });
+  if (feedStale) refreshFeedProfile();
+}
+
+async function refreshFeedProfile() {
+  const key = feedKey;
+  const run = epoch;
+  let profile;
+  try {
+    profile = await loadMyProfile(key);
+  } catch {
+    // Sem a leitura nova, fica o que o feed já mostrava; a próxima volta tenta de novo.
+    return;
+  }
+  if (run !== epoch || !atHome || view !== "entry" || feedKey !== key) return;
+  feedStale = false;
+  feedProfile = profileState(profile, (id) => artById.has(id));
+  const top = window.scrollY;
+  const focused = document.activeElement?.closest?.(".ps-feed-card")?.dataset.survey || "";
+  renderFeed();
+  window.scrollTo(0, top);
+  if (focused) root.querySelector(`.ps-feed-card[data-survey="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
 /** A capa foi montada para outra identidade: refaz, sem gravar nada. */
@@ -2002,7 +2105,125 @@ for (const name of ["online", "offline"]) {
   });
 }
 
+// Navegação sem recarregar (ICM 77, #356, decisão 0009) ---------------------
+
+// Para quem entrou com Google, ir do feed a uma pesquisa e voltar é troca de
+// visão nesta mesma página: o endereço muda (`history.pushState`, `?p=<id>`),
+// o voltar do navegador e do celular funcionam (`popstate`), e o feed volta
+// onde estava, sem nova leitura se nada mudou. Quem não entrou navega como
+// antes, com recarga. Trocar de visão não grava nada: abrir uma pesquisa
+// segue as regras de sempre (só o toque emite rodada).
+
+// Cresce a cada troca de visão: o que chega de uma visão anterior é ignorado.
+let visits = 0;
+
+/** Volta a página ao estado de quem ainda não abriu nenhuma pesquisa. */
+function resetSurveyState() {
+  window.clearTimeout(advanceTimer);
+  epoch += 1;
+  visits += 1;
+  busy = false;
+  uncertain = false;
+  switched = false;
+  identity = "";
+  survey = null;
+  progress = null;
+  response = null;
+  rounds = NO_ROUNDS;
+  resultData = null;
+  resultFailed = false;
+  resultFromFeed = false;
+  notice = "";
+  // O formulário do cadastro é desta visão: o CPF não fica para depois.
+  form = { ...EMPTY_REGISTRATION_FORM };
+  formOwner = "";
+  invalidField = "";
+  gateStep = "signin";
+}
+
+/**
+ * A resposta chegou depois de a pessoa sair da pesquisa (voltou ao feed com
+ * ela no caminho). O aparelho guarda que a conta respondeu aquela pesquisa, e
+ * o feed relê a primeira colocada.
+ */
+function answeredAfterLeaving(id, key, result) {
+  if (!result?.response || readStored(IDENTITY_KEY) !== key) return;
+  safeStorage.set(PHOTO_SURVEY_STORAGE_KEY, savedProgressText(readStored(PHOTO_SURVEY_STORAGE_KEY), id, {
+    identity: identityTag(key),
+    progress: null,
+    answered: true,
+  }));
+  feedStale = true;
+  if (atHome && view === "entry" && feedKey === key) {
+    readFeedDevice(key);
+    refreshFeedProfile();
+  }
+}
+
+/** Mostra a visão do endereço atual: o feed guardado, ou a página de sempre. */
+function route() {
+  resetSurveyState();
+  const key = readStored(IDENTITY_KEY);
+  if (!surveyIdFromSearch(window.location.search) && feedKey && feedKey === key && accountKind(key) === "google") {
+    showFeedAgain();
+    return;
+  }
+  window.scrollTo(0, 0);
+  init();
+}
+
+/** Vai a outra visão desta página, com uma entrada nova no histórico. */
+function goTo(search) {
+  const fromFeed = atHome && view === "entry" && Boolean(feedKey);
+  if (search === window.location.search) {
+    // O mesmo endereço: na capa, "Início" sobe para o topo; numa pesquisa, nada muda.
+    if (atHome) window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  if (fromFeed) {
+    feedScroll = window.scrollY;
+    feedFrom = surveyIdFromSearch(search);
+  }
+  // De volta à capa, com o feed logo atrás no histórico: o voltar do
+  // navegador faz o mesmo caminho, e o histórico não cresce à toa.
+  if (!search && window.history.state?.pmFromFeed) {
+    window.history.back();
+    return;
+  }
+  try {
+    window.history.pushState({ pmFromFeed: fromFeed }, "", search ? `./${search}` : "./");
+  } catch {
+    window.location.assign(search ? `./${search}` : "./");
+    return;
+  }
+  route();
+}
+
+document.addEventListener("click", (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const anchor = event.target.closest?.("a[href]");
+  if (!anchor || anchor.target || anchor.hasAttribute("download") || !signedIn()) return;
+  const search = inPageSearch(anchor.getAttribute("href"), window.location.href);
+  if (search === null) return;
+  event.preventDefault();
+  goTo(search);
+});
+
+window.addEventListener("popstate", () => {
+  if (atHome && view === "entry" && feedKey) feedScroll = window.scrollY;
+  route();
+});
+
+if ("scrollRestoration" in window.history) {
+  try {
+    window.history.scrollRestoration = "manual";
+  } catch {
+    // Sem o controle, o navegador põe a rolagem onde quiser; a página repõe a do feed.
+  }
+}
+
 // O sw.js não intercepta nada: só limpa caches de versões antigas.
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 
 init();
+siteMenu.refresh();

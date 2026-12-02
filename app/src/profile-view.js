@@ -5,6 +5,11 @@
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 import { isValidHandle, normalizeHandle } from "../../shared/profile.js";
 
+const escapeText = (value = "") => String(value).replace(
+  /[&<>"']/g,
+  (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character],
+);
+
 export const PROFILE_ORIGIN = "https://polimatch.com.br";
 
 /** O endereço público do perfil, que a pessoa copia. */
@@ -155,4 +160,33 @@ export function publicProfileCards(raw, known = () => true) {
     });
   }
   return cards;
+}
+
+/**
+ * As cartas do próprio perfil, em "Meu perfil" (ICM 77, #356): as pesquisas
+ * de `surveyIds` que a pessoa já respondeu, na ordem do site, com a primeira
+ * colocada dela. É o que o perfil público mostra quando `surveyIds` são as
+ * marcações gravadas e o perfil está ligado. O assunto e a pergunta saem da
+ * definição da pesquisa no app.
+ */
+export function ownProfileCards(profile, surveyIds, surveys = PHOTO_SURVEYS) {
+  const marked = new Set(surveyIds);
+  const firstPlaces = profile?.firstPlaces instanceof Map ? profile.firstPlaces : new Map();
+  return surveys
+    .filter((survey) => marked.has(survey.id) && firstPlaces.has(survey.id))
+    .map((survey) => ({ surveyId: survey.id, cardId: firstPlaces.get(survey.id), subject: survey.subject, question: survey.question }));
+}
+
+/**
+ * A grade de cartas do perfil, a mesma no perfil público e em "Meu perfil":
+ * uma carta por pesquisa, com o assunto embaixo. `art` devolve a arte de uma
+ * carta (`name`, `src`, `srcset`, `width`, `height`). Sem carta, texto vazio.
+ */
+export function profileGridMarkup(cards, art) {
+  if (!cards.length) return "";
+  const item = (card) => {
+    const image = art(card.cardId);
+    return `<li><span class="ps-card" role="img" aria-label="${escapeText(image.name)}"><img src="${escapeText(image.src)}" srcset="${escapeText(image.srcset)}" sizes="(max-width: 440px) 30vw, 132px" width="${image.width}" height="${image.height}" alt="" decoding="async" draggable="false"></span><small>${escapeText(card.subject)}</small></li>`;
+  };
+  return `<ul class="ps-profile-grid">${cards.map(item).join("")}</ul>`;
 }
