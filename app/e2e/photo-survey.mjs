@@ -257,6 +257,7 @@ function createServer() {
       return send(200, {
         surveyId: SURVEY.id,
         answeredRounds: answered.length,
+        seenAll: answered.length > 0 && server.seenPairs(key) >= 190,
         ranking: personalRanking(SURVEY, answered.map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: entry.response.championId }))),
       });
     }
@@ -348,9 +349,11 @@ const pageErrors = [];
  * como quem já entrou e fez o cadastro. `signedOut` é para o visitante sem
  * conta; com o armazenamento bloqueado também não há o que semear.
  */
-async function newContext(server, { width = 390, height = 844, storedKey = "", signedOut = false, blockStorage = false } = {}) {
+async function newContext(server, { width = 390, height = 844, storedKey = "", signedOut = false, blockStorage = false, mix = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
   contexts.push(context);
+  // A votação misturada vem ligada no app; os cenários de uma pesquisa só a desligam.
+  if (!mix && !blockStorage) await context.addInitScript(() => { if (localStorage.getItem("polimatch:votacao-misturada") === null) localStorage.setItem("polimatch:votacao-misturada", "0"); });
   if (!storedKey && !signedOut && !blockStorage) {
     server.issued += 1;
     storedKey = keyFor(`novo${server.issued}`);
@@ -557,6 +560,26 @@ try {
     assert.equal(server.count("POST", "/draw"), 0);
   });
 
+  await scenario("votação misturada: depois da final, a próxima rodada tenta outra pesquisa e, sem rodada lá, volta a esta", async () => {
+    const server = createServer();
+    const context = await newContext(server, { mix: true });
+    const page = await openSurvey(context);
+    await begin(page);
+    await step(page, "Tela 1 de 4");
+    const key = await storedKey(page);
+    const groups = server.groupsFor(key);
+    const picks = await playScreens(page, groups, [0, 0, 0, 0]);
+    await tap(page, picks[0]);
+    await step(page, "Registrada");
+    assert.equal(await page.locator(".ps-result-link").count(), 0, "na troca de pesquisa o aviso não oferece resultado");
+    // O servidor simulado só conhece esta pesquisa: as outras recusam, e a rodada seguinte é desta.
+    await nextRoundOpens(page, 2);
+    const others = server.requests.filter(({ method, pathname }) => method === "POST" && pathname.endsWith("/draw") && !pathname.includes(`/${SURVEY.id}/`));
+    assert.ok(others.length >= 1, "pediu rodada de outra pesquisa antes");
+    assert.equal(new URL(page.url()).searchParams.get("p"), SURVEY.id, "o endereço volta à pesquisa da rodada");
+    assert.equal(server.count("POST", "/response"), 1);
+  });
+
   await scenario("caminho direto: um toque por tela e a final grava a rodada sem tela de confirmar, uma vez só", async () => {
     const server = createServer();
     const context = await newContext(server);
@@ -590,7 +613,8 @@ try {
     assert.ok(!(await page.evaluate(() => window.__steps)).some((text) => /Confirmar/.test(text)), "nenhuma tela de confirmar no caminho");
     assert.equal(await page.locator('[data-action="confirm"]').count(), 0);
     assert.equal(await title(page), "Rodada registrada");
-    assert.equal(await page.locator(".ps-kicker").innerText(), "POLÍTICA · RODADA 1");
+    assert.equal(await page.locator(".ps-kicker").innerText(), "POLÍTICA", "sem número de rodada à vista");
+    assert.equal(await page.locator(".ps-bar").count(), 0, "sem barra de telas no topo");
     await nextRoundOpens(page, 2);
     const bodies = server.bodies("/response");
     assert.equal(bodies.length, 1);
@@ -606,7 +630,7 @@ try {
     // O resultado: a escolhida da final em primeiro, as outras três finalistas depois.
     await openResultView(page);
     assert.equal(await title(page), nameOf.get(picks[2]));
-    assert.equal(await hint(page), "Sua primeira colocada até agora. 1 rodada respondida. Você viu 30 de 190 confrontos.");
+    assert.match(await hint(page), /^Sua primeira colocada até agora · \d+ votos?\. 5 votos seus até agora\. 1 rodada respondida\.$/, "votos à vista e sem contagem de confrontos");
     assert.deepEqual(await rankNames(page), SURVEY.cardIds.filter((id) => picks.includes(id) && id !== picks[2]).map((id) => nameOf.get(id)));
     assert.equal(await page.locator('[data-action="continue"]').innerText(), "Continuar votando");
     assert.equal(await page.locator('[data-action="share"]').count(), 1);
@@ -1744,7 +1768,7 @@ try {
     await step(page, "Tela 1 de 4");
     const key = await storedKey(page);
     const firstGroups = server.groupsFor(key);
-    assert.equal(await kickerText(page), "POLÍTICA · 16 CARTAS", "a primeira rodada não mostra número de rodada");
+    assert.equal(await kickerText(page), "POLÍTICA", "a primeira rodada não mostra número de rodada");
     assert.equal(await page.locator('[data-action="result"]').count(), 0, "sem rodada respondida não há resultado para ver");
     const picks = await playScreens(page, firstGroups, [0, 1, 2, 3]);
     assert.equal(await hint(page), "Um toque registra a rodada.");
@@ -1760,7 +1784,7 @@ try {
     assert.equal(server.roundsOf(key).length, 2, "uma rodada nova só");
     const secondGroups = server.groupsFor(key, 2);
     assert.notDeepEqual(secondGroups, firstGroups, "a rodada nova tem outros grupos");
-    assert.equal(await kickerText(page), "POLÍTICA · RODADA 2");
+    assert.equal(await kickerText(page), "POLÍTICA");
     assert.equal(await title(page), "Quem você prefere?");
     assert.equal(await page.locator('.ps-top [data-action="menu"]').count(), 0, "no voto não há menu");
     assert.equal(await page.locator('.ps-foot [data-action="result"]').innerText(), "Ver meu resultado");
@@ -1790,7 +1814,7 @@ try {
     assert.equal(await title(page), nameOf.get(ranking[0]));
     const seen = server.seenPairs(key);
     assert.ok(seen > 30 && seen <= 60, `duas rodadas mostram mais confrontos que uma (${seen})`);
-    assert.equal(await hint(page), `Sua primeira colocada até agora. 2 rodadas respondidas. Você viu ${seen} de 190 confrontos.`);
+    assert.match(await hint(page), /^Sua primeira colocada até agora · \d+ votos?\. 10 votos seus até agora\. 2 rodadas respondidas\.$/);
     assert.equal(await page.locator('.ps-top [data-action="menu"]').count(), 1, "no resultado o menu volta");
     // "Continuar votando" abre a rodada que já estava emitida, sem emitir outra.
     await continueButton(page).click();
@@ -1812,7 +1836,8 @@ try {
     assert.equal(await kickerText(page), "POLÍTICA · SEU RESULTADO");
     assert.equal(await title(page), nameOf.get(first.championId));
     assert.deepEqual(await rankNames(page), expectedRanking(server, key).slice(1, 5).map((id) => nameOf.get(id)));
-    assert.deepEqual(await page.locator(".ps-rank small").allInnerTexts(), ["2º lugar", "3º lugar", "4º lugar"]);
+    assert.deepEqual((await page.locator(".ps-rank small").allInnerTexts()).map((t) => t.replace(/ · \d+ votos?$/, "")), ["2º lugar", "3º lugar", "4º lugar"]);
+    assert.ok((await page.locator(".ps-rank small").allInnerTexts()).every((t) => / · \d+ votos?$/.test(t)), "cada lugar mostra os votos");
     assert.deepEqual(await doneActions(page), ["Continuar votando (principal)", "Compartilhar"]);
     assert.equal(await page.getByRole("link", { name: "Outras pesquisas" }).getAttribute("href"), "./");
     await page.locator('[data-action="share"]:not([disabled])').waitFor();
@@ -1872,7 +1897,7 @@ try {
     await resultShown(page);
     assert.equal(server.seenPairs(key), 190, "a última rodada fechou todos os confrontos");
     assert.equal(server.count("POST", "/draw"), draws, "sem confronto por ver, nenhuma rodada é pedida");
-    assert.match(await hint(page), /Você viu todos os confrontos desta pesquisa\.$/);
+    assert.match(await hint(page), /^Você concluiu esta pesquisa\. Sua primeira colocada · \d+ votos?\. \d+ votos seus até agora\. \d+ rodadas respondidas\.$/);
     assert.equal(await continueButton(page).count(), 0, "sem confronto por ver não há como continuar votando");
     assert.deepEqual(await doneActions(page), ["Compartilhar (principal)", "Próxima pesquisa"]);
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
@@ -1891,7 +1916,7 @@ try {
     await begin(page);
     await step(page, "Tela 1 de 4");
     const key = await storedKey(page);
-    assert.equal(await kickerText(page), "POLÍTICA · 16 CARTAS");
+    assert.equal(await kickerText(page), "POLÍTICA");
     const picks = await playScreens(page, server.groupsFor(key), [1, 0, 1, 0]);
     assert.equal(await hint(page), "Um toque registra a rodada.");
     await tap(page, picks[3]);
@@ -1957,7 +1982,7 @@ try {
     mid.status = "closed";
     await tap(third.page, picks[2]);
     await resultShown(third.page);
-    assert.equal(await third.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de a sua confirmação chegar. A escolha desta rodada não foi registrada.");
+    assert.equal(await third.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de a sua escolha chegar. A escolha desta rodada não foi registrada.");
     assert.equal(await title(third.page), nameOf.get(third.first.championId), "o resultado é o da rodada que vale");
     assert.equal(await continueButton(third.page).count(), 0);
     assert.equal(mid.roundsOf(third.key)[1].response, null, "a rodada 2 não foi gravada");
@@ -1975,7 +2000,7 @@ try {
     gone.status = "closed";
     await fourth.page.reload({ waitUntil: "domcontentloaded" });
     await resultShown(fourth.page);
-    assert.equal(await fourth.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de você confirmar a rodada nova. A escolha dela não foi registrada.");
+    assert.equal(await fourth.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de você terminar a rodada nova. A escolha dela não foi registrada.");
     assert.equal(await title(fourth.page), nameOf.get(fourth.first.championId));
     assert.equal(await continueButton(fourth.page).count(), 0);
     assert.equal(gone.count("POST", "/response"), 1);
@@ -1999,7 +2024,7 @@ try {
     await step(two, "Registrada");
     assert.equal(await title(two), nameOf.get(picksOne[1]), "o segundo aparelho mostra a resposta que valeu");
     assert.equal(await two.locator("#ps-notice:not([hidden])").innerText(), "Você já tinha respondido esta rodada. Vale a primeira resposta, que é esta.");
-    assert.equal(await kickerText(two), "ESCOLHA REGISTRADA · RODADA 2");
+    assert.equal(await kickerText(two), "ESCOLHA REGISTRADA");
     assert.equal(server.roundsOf(key)[1].response.championId, picksOne[1]);
     assert.equal(server.roundsOf(key).length, 3);
     assert.equal(await two.locator('[data-action="next-round"], [data-action="continue"]').count(), 0);

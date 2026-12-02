@@ -1,6 +1,6 @@
 # HANDOFF — ICM 77 (#356)
 
-## O que foi feito (só `app/`; o servidor não mudou)
+## O que foi feito
 
 - **Voto sem confirmar.** O toque na carta da final grava a rodada e mostra
   "Rodada registrada" e a rodada seguinte. Antes da final dá para voltar e
@@ -14,6 +14,20 @@
   ganham espaço embaixo e respeitam a área segura.
 - **"Como funciona"**: itens 3 e 4 dizem que a escolha da final registra a
   rodada e que dá para trocar até a final.
+- **Acréscimo de 02/12/2026 (pedidos do Stefan no mesmo dia):**
+  - rodadas sem contagem à vista: sem barra de telas e sem "Rodada N" no
+    topo (a etapa continua para leitor de tela);
+  - votação misturada: depois da final, a próxima rodada pode ser de outra
+    pesquisa aberta (ordem do catálogo); ligada por padrão, desliga em Meu
+    perfil ("Misturar pesquisas"), guardada no aparelho;
+  - resultado prévio com votos: "Sua primeira colocada até agora · N votos",
+    votos seus e rodadas respondidas, e votos em cada lugar da lista;
+  - pesquisa concluída para a pessoa: quando ela viu todos os confrontos, o
+    feed mostra "Concluída" e "Ver meu resultado", e o resultado não oferece
+    "Continuar votando".
+- **Servidor (uma adição):** o resultado da pessoa traz `seenAll` (viu todos
+  os confrontos) e o perfil próprio marca `done` em cada primeira colocada.
+  Nenhuma tabela nova.
 - Roteiros de navegador ajustados onde a tela mudou de propósito.
 
 ## Verificação
@@ -23,6 +37,7 @@ Chromium e WebKit passaram na máquina local em 02/12/2026.
 
 ## O que falta
 
+- Resultado final geral + o da pessoa: ICM 82 (#362).
 - CI do PR, leitura independente, sim do Stefan para o merge e para a
   publicação.
 - Teste dele no celular.

@@ -480,9 +480,11 @@ const browser = await browserType.launch();
 const contexts = [];
 const pageErrors = [];
 
-async function newContext(server, { width = 390, height = 844, storedKey = "", storedProgress = "" } = {}) {
+async function newContext(server, { width = 390, height = 844, storedKey = "", storedProgress = "", mix = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
   contexts.push(context);
+  // A votação misturada vem ligada no app; os cenários de uma pesquisa só a desligam.
+  if (!mix) await context.addInitScript(() => { if (localStorage.getItem("polimatch:votacao-misturada") === null) localStorage.setItem("polimatch:votacao-misturada", "0"); });
   if (storedProgress) {
     await context.addInitScript(([name, text]) => {
       if (!sessionStorage.getItem("e2e-progresso")) {
@@ -639,7 +641,7 @@ try {
     // Uma leitura por pesquisa, sem identidade, e mais nada.
     assert.deepEqual(server.requests.map(({ method, pathname, key }) => `${method} ${pathname} ${key}`).sort(), PHOTO_SURVEYS.map((survey) => `GET /api/photo-surveys/${survey.id} `).sort());
     assert.equal(await storedKey(page), null, "nenhum jogador foi criado");
-    assert.equal(await page.evaluate(() => localStorage.length), 0, "nada foi guardado no aparelho");
+    assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((name) => name !== "polimatch:votacao-misturada")), [], "nada foi guardado no aparelho");
     // Abaixo do destaque: as outras pesquisas abertas. Não há pesquisa
     // anunciada, e por isso não há "Em breve" (ICM 74).
     assert.equal(await page.locator(".ps-kicker").first().innerText(), "POLÍTICA · 16 CARTAS");
@@ -720,7 +722,7 @@ try {
     assert.equal(await storedKey(page), null);
   });
 
-  await scenario("durante o voto não há menu: fica o indicador de etapa", async () => {
+  await scenario("durante o voto não há menu nem contagem de etapa à vista (só para o leitor de tela)", async () => {
     const server = createServer();
     const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }), surveyUrl(SURVEY));
     await entryReady(page);
@@ -729,7 +731,7 @@ try {
     assert.equal(await stepText(page), "Tela 1 de 4");
     assert.equal(await page.locator('[data-action="menu"]').count(), 0);
     const stepBox = await page.locator("#ps-step").boundingBox();
-    assert.ok(stepBox && stepBox.width > 20, "o indicador de etapa aparece no voto");
+    assert.ok(!stepBox || (stepBox.width <= 1 && stepBox.height <= 1), "a etapa não aparece no voto (pedido de 02/12/2026)");
   });
 
   await scenario("entrar com Google pelo menu, na entrada, não cria jogador", async () => {
@@ -2556,7 +2558,7 @@ try {
     // As 16 peças entram no sorteio de toda pessoa, uma vez cada: só a ordem muda.
     const shown = server.draws.get(`${CLOTHES.id}:${GOOGLE_KEY}`);
     assert.deepEqual([...shown].sort(), [...CLOTHES.cardIds]);
-    assert.equal(await page.locator(".ps-kicker").first().innerText(), "ROUPAS · 16 CARTAS");
+    assert.equal(await page.locator(".ps-kicker").first().innerText(), "ROUPAS");
     assert.equal(await page.locator("#ps-title").innerText(), "Qual você usaria?");
     assert.equal(await page.locator(".ps-note").count(), 0, "a observação é da entrada, não das telas de voto");
     const picks = [];
@@ -2587,7 +2589,7 @@ try {
     await tapCard(page, 1);
     // A rodada 2 abre sozinha (ICM 76, #354), e o resultado mostra a peça escolhida em primeiro.
     await waitStep(page, "Rodada 2 · Tela 1 de 4");
-    assert.equal(await page.locator(".ps-kicker").first().innerText(), "ROUPAS · RODADA 2");
+    assert.equal(await page.locator(".ps-kicker").first().innerText(), "ROUPAS");
     await page.locator('[data-action="result"]').click();
     await resultShown(page);
     assert.equal(await page.locator("#ps-title").innerText(), chosen);
@@ -2724,7 +2726,7 @@ try {
     assert.equal(shown.length, 16);
     assert.equal(new Set(shown).size, 16);
     assert.ok(shown.every((id) => CELEBRITIES.cardIds.includes(id)), "só cartas da pesquisa de famosos");
-    assert.equal(await page.locator(".ps-kicker").first().innerText(), "FAMOSOS · 16 CARTAS");
+    assert.equal(await page.locator(".ps-kicker").first().innerText(), "FAMOSOS");
     assert.equal(await page.locator("#ps-title").innerText(), "De quem você é mais fã?");
     assert.equal(await page.locator(".ps-note").count(), 0, "a observação é da entrada, não das telas de voto");
     const picks = [];
@@ -3015,7 +3017,7 @@ try {
     // Nenhuma pesquisa marcada; o aceite por extenso; a primeira colocada de quem respondeu.
     assert.equal(await page.locator('input[name="survey"]').count(), PHOTO_SURVEYS.length);
     assert.deepEqual(await marks(page), []);
-    assert.equal(await page.locator(".ps-check span").innerText(), PROFILE_CONSENT_TEXT);
+    assert.equal(await page.locator(".ps-check:not(.ps-mix) span").innerText(), PROFILE_CONSENT_TEXT);
     assert.equal(await page.locator("#pf-consent").isChecked(), false);
     const firstPolitics = nameOfCard.get(server.profileView(GOOGLE_KEY).firstPlaces.find((entry) => entry.surveyId === SURVEY.id).cardId);
     assert.match(await page.locator(".ps-mark").first().innerText(), new RegExp(`Seu 1º lugar: ${firstPolitics}`));

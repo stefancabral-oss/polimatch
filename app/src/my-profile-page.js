@@ -10,6 +10,7 @@ import { IDENTITY_KEY, readIdentityKey } from "./account-session.js";
 import { loadMyProfile, saveMyProfile } from "./api.js";
 import { HANDLE_CHOOSE_NOTE, HANDLE_LOCKED_NOTE, MARKS_NEED_REGISTRATION_NOTE, enableBody, enableProblem, handleLockedOutcome, ownProfileCards, profileGridMarkup, profileLink, profileRefusal, profileState } from "./profile-view.js";
 import { accountKind, mountSiteMenu } from "./site-menu.js";
+import { mixEnabled, setMixEnabled } from "./mix-preference.js";
 
 // "Meu perfil" (ICM 76, #354, decisão 0008). A versão do perfil que só a
 // própria pessoa vê: ligado ou desligado, o nome de perfil, as pesquisas
@@ -161,6 +162,8 @@ function render({ focus = false, target = "" } = {}) {
         ${actions}
       </form>`;
   }
+  // Votação misturada (02/12/2026): fica neste aparelho, para quem entrou.
+  if (phase === "ready") main.insertAdjacentHTML("beforeend", mixMarkup());
   if (target) {
     window.scrollTo(0, 0);
     main.querySelector(target)?.focus({ preventScroll: true });
@@ -311,7 +314,13 @@ main.addEventListener("input", (event) => {
   form = { ...form, handle: normalizeHandle(event.target.value) };
 });
 
+const mixMarkup = () => `<h2 class="ps-me-title">Votação</h2><label class="ps-check ps-mix"><input type="checkbox" id="pf-mix"${mixEnabled() ? " checked" : ""}><span>Misturar pesquisas: a próxima rodada pode ser de outra pesquisa.</span></label>`;
+
 main.addEventListener("change", (event) => {
+  if (event.target.id === "pf-mix") {
+    setMixEnabled(event.target.checked);
+    return;
+  }
   if (event.target.id === "pf-consent") form = { ...form, consent: event.target.checked };
   else if (event.target.name === "survey") {
     const surveys = new Set(form.surveys);

@@ -225,7 +225,10 @@ export const answeredRounds = (rounds) => rounds
 // respondidas que o progresso usa, pontuadas por personalRanking. Só lê.
 export async function personResult(client, survey, playerId) {
   const answered = answeredRounds(await personRounds(client, survey, playerId));
-  return { answeredRounds: answered.length, ranking: personalRanking(survey, answered) };
+  // `seenAll`: a pessoa já viu todos os confrontos. Para ela a pesquisa
+  // terminou, mesmo aberta para os outros: só o resultado, sem voto novo.
+  const seenAll = answered.length > 0 && seenPairKeys(survey, answered).size >= totalPairCount(survey);
+  return { answeredRounds: answered.length, seenAll, ranking: personalRanking(survey, answered) };
 }
 
 export function photoSurveyStore({

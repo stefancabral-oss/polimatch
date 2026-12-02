@@ -31,9 +31,12 @@ const knownSurvey = (id) => PHOTO_SURVEYS.some((survey) => survey.id === id);
 export function profileState(raw, known = () => true) {
   const surveys = Array.isArray(raw?.surveys) ? raw.surveys.filter((id) => typeof id === "string" && knownSurvey(id)) : [];
   const firstPlaces = new Map();
+  // As pesquisas que a pessoa concluiu: viu todos os confrontos.
+  const done = new Set();
   for (const entry of Array.isArray(raw?.firstPlaces) ? raw.firstPlaces : []) {
     if (knownSurvey(entry?.surveyId) && typeof entry.cardId === "string" && known(entry.cardId) && !firstPlaces.has(entry.surveyId)) {
       firstPlaces.set(entry.surveyId, entry.cardId);
+      if (entry.done === true) done.add(entry.surveyId);
     }
   }
   return {
@@ -42,6 +45,7 @@ export function profileState(raw, known = () => true) {
     consentVersion: typeof raw?.consentVersion === "string" ? raw.consentVersion : "",
     surveys: [...new Set(surveys)],
     firstPlaces,
+    done,
     canEnable: raw?.canEnable === true,
   };
 }
@@ -54,9 +58,13 @@ export function profileState(raw, known = () => true) {
  * "Continuar" para quem tem escolha pela metade neste aparelho numa pesquisa
  * aberta, "Ver meu resultado" para quem respondeu, e "Começar" para o resto.
  */
-export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], pendingIds = [] } = {}) {
+export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], pendingIds = [], doneIds = new Set() } = {}) {
   return (Array.isArray(views) ? views : [])
     .map((view) => {
+      // Concluída para a pessoa (viu todos os confrontos): só o resultado.
+      if (view.status === "open" && doneIds.has(view.id) && firstPlaces.get(view.id)) {
+        return { id: view.id, status: "done", label: "Ver meu resultado", firstCardId: firstPlaces.get(view.id) };
+      }
       const open = view.status === "open";
       const firstCardId = firstPlaces.get(view.id) || "";
       const answered = Boolean(firstCardId) || answeredIds.includes(view.id);

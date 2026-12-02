@@ -71,6 +71,38 @@ ele pode mudar qualquer uma.
 7. **Rodapé** com dois botões para quem entrou: "Início" (o feed) e
    "Perfil". Quem não entrou não vê o rodapé.
 
+## Acréscimo de 02/12/2026
+
+Testando no celular a versão no ar, o Stefan escreveu:
+
+> "Precisa não ter limite de rodada, vai rodando uma atrás da outra. A pessoa
+> não pode saber que vai acabar. Ela tem que ir continuando. Pode lá em cima
+> aparecer... é desgastante mesmo, não precisa disso. Deixa a pessoa ter
+> curiosidade do que vai aparecer na próxima, entendeu? E tem que ter a
+> possibilidade da pessoa também ter cruzamentos de votação. Então aparece uma
+> de política, outra de roupa, outra de, sei lá, outras coisas todas que a
+> gente conseguir colocar ali, né? Para que a pessoa também não se canse de
+> vezes da mesma pesquisa, como uma opção que ela pode colocar ali, né? Ativar
+> sempre votações dinâmicas, sei lá."
+
+### Escolhas do agente para o acréscimo
+
+De regra e de dado (vão por extenso ao gate do merge):
+
+8. **Votação misturada, ligada por padrão.** Depois de cada rodada
+   registrada, a próxima vem da pesquisa aberta seguinte no catálogo, dando a
+   volta; a pesquisa de onde a pessoa veio fica por último. Pesquisa sem
+   rodada para abrir (fechada, ou com todos os confrontos já vistos) é pulada.
+   Cada rodada continua gravada na pesquisa dela, com as regras de sempre.
+9. **A pessoa desliga** em "Meu perfil" ("Misturar pesquisas"). A escolha
+   fica no aparelho, não no servidor.
+
+De desenho:
+
+10. **Sem contagem à vista:** saem a barra de telas do topo, o "Tela 1 de 4",
+    o "Rodada 2" e o "16 cartas" durante o voto. O topo mostra só o assunto
+    da pesquisa. A etapa continua para o leitor de tela.
+
 ## O que não muda
 
 - O aceite próprio do perfil e as regras da decisão 0008 sobre quem vê o

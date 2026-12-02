@@ -140,8 +140,8 @@ export function profileStore({
   async function firstPlacesOf(client, playerId, list) {
     const places = [];
     for (const survey of list) {
-      const { ranking } = await personResult(client, survey, playerId);
-      if (ranking.length) places.push({ survey, cardId: ranking[0].cardId });
+      const { ranking, seenAll } = await personResult(client, survey, playerId);
+      if (ranking.length) places.push({ survey, cardId: ranking[0].cardId, done: seenAll });
     }
     return places;
   }
@@ -155,7 +155,7 @@ export function profileStore({
       consentVersion: settings?.consent_version ?? null,
       consentedAt: settings?.consented_at ? new Date(settings.consented_at).toISOString() : null,
       surveys: marked.map((survey) => survey.id),
-      firstPlaces: (await firstPlacesOf(client, playerId, surveys)).map(({ survey, cardId }) => ({ surveyId: survey.id, cardId })),
+      firstPlaces: (await firstPlacesOf(client, playerId, surveys)).map(({ survey, cardId, done }) => ({ surveyId: survey.id, cardId, done })),
       canEnable: await hasRegistration(client, playerId),
     };
   }

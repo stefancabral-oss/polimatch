@@ -5,6 +5,7 @@ import CELEBRITIES from "./celebrity-cards.json" with { type: "json" };
 import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
 import { PHOTO_SURVEYS, photoSurveyById } from "../../shared/photo-survey.js";
+import { mixEnabled, mixQueue } from "./mix-preference.js";
 import { formatCpf } from "../../shared/registration.js";
 import { signInWithGoogleCredential } from "./account-session.js";
 import { drawPhotoSurvey, loadMyProfile, loadPhotoSurvey, loadPhotoSurveyResult, registerCpf, respondPhotoSurvey } from "./api.js";
@@ -174,8 +175,9 @@ const WORDS = { 2: "duas", 3: "três", 4: "quatro", 5: "cinco", 6: "seis" };
 const inWords = (number) => WORDS[number] || String(number);
 const subject = () => (typeof survey?.subject === "string" && survey.subject) || definition.subject;
 const kicker = () => `${subject()} · ${drawSize()} cartas`;
-// Da segunda rodada em diante, o número da rodada toma o lugar da contagem de cartas.
-const roundKicker = (round) => `${subject()} · Rodada ${round}`;
+// Sem número de rodada na tela (pedido de 02/12/2026): a pessoa não conta
+// rodadas, só segue. O número fica no rótulo do leitor de tela.
+const roundKicker = () => subject();
 const question = () => (typeof survey?.question === "string" && survey.question) || definition.question;
 // A observação da pesquisa, quando ela tem uma. As de política não têm; as de
 // famosos e de roupas têm.
@@ -287,14 +289,17 @@ function shell({ step, filled = null, mainClass = "", body, focus = false, fit =
   // Uma tela nova fecha a prévia da imagem, que é da tela anterior.
   closeSharePreview();
   const segments = screens() + 1;
-  const bar = filled === null
-    ? ""
-    : `<div class="ps-bar" aria-hidden="true">${Array.from({ length: segments }, (_, index) => `<i${index < filled ? ' class="is-on"' : ""}></i>`).join("")}</div>`;
+  // A barra de telas saiu do topo (pedido de 02/12/2026): sem contagem à
+  // vista, a pessoa vota sem pensar em quanto falta. `filled` fica para a
+  // assinatura de quem chama.
+  void segments;
+  void filled;
+  const bar = "";
   // Fora do voto, o canto traz o menu e o rótulo de etapa fica só para o
   // leitor de tela. No voto e na final não há menu (o rodapé fica, ICM 77).
   const withMenu = view !== "play";
   root.innerHTML = `<div class="ps-shell${fit ? " ps-shell--fit" : ""}" data-view="${view}">
-    <header class="ps-top"><a class="ps-brand" href="./" aria-label="PoliMatch, início">Poli<b>Match</b></a><span class="ps-step${withMenu ? " ps-step--quiet" : ""}" id="ps-step">${escapeText(step)}</span>${withMenu ? menuButtonMarkup() : ""}</header>
+    <header class="ps-top"><a class="ps-brand" href="./" aria-label="PoliMatch, início">Poli<b>Match</b></a><span class="ps-step ps-step--quiet" id="ps-step">${escapeText(step)}</span>${withMenu ? menuButtonMarkup() : ""}</header>
     ${bar}
     <main class="ps-main ${mainClass}" aria-labelledby="ps-title">${body}</main>
   </div>`;
@@ -333,7 +338,7 @@ const retryButton = (action, label = "Tentar de novo") => `<button class="ps-lin
 
 // Telas ---------------------------------------------------------------------
 
-const STATUS_TAG = { open: ["Aberta", " pm-tag--open"], scheduled: ["Em breve", ""], closed: ["Fechada", ""] };
+const STATUS_TAG = { open: ["Aberta", " pm-tag--open"], scheduled: ["Em breve", ""], closed: ["Fechada", ""], done: ["Concluída", ""] };
 const surveyHref = (id) => `./?p=${encodeURIComponent(id)}`;
 
 // O que vem do servidor (pergunta, assunto) entra sempre escapado.
@@ -401,7 +406,7 @@ function renderOpening(hint = "Abrindo de onde você parou…") {
 // "Ver meu resultado" (ICM 76, #354): à mão durante o voto, na final e
 // depois de cada rodada, assim que a pessoa tem ao menos uma rodada respondida.
 // Enquanto a escolha da final está indo para o servidor, ou sem saber se ela
-// chegou, o link sai: a tela não pode sair dali sem saber o que valeu.
+// chegou, o link sai: a final não oferece o resultado sem saber o que valeu (o rodapé e o voltar continuam: ao reabrir, o sorteio diz se a resposta valeu).
 const RESULT_LINK = '<button class="ps-link ps-result-link" data-action="result" type="button">Ver meu resultado</button>';
 const hasResult = () => Boolean(rounds.lastAnswered) || (rounds.progress?.answeredRounds ?? 0) > 0;
 
@@ -418,7 +423,7 @@ function renderPlay({ focus = false, sending = false } = {}) {
       filled: current.screen + 1,
       mainClass: "ps-main--play",
       focus,
-      body: `${heading(later ? roundKicker(rounds.round) : kicker(), question(), "Toque em uma carta.")}
+      body: `${heading(roundKicker(), question(), "Toque em uma carta.")}
         ${choiceGrid(current.cards, current.selectedId)}
         <div class="ps-foot">${current.screen > 0 ? '<button class="ps-link" data-action="back" type="button">← Voltar</button>' : ""}${hasResult() ? RESULT_LINK : `<span class="ps-muted">${footHint("Dá para voltar e trocar até a final.")}</span>`}</div>`,
     });
@@ -483,7 +488,7 @@ function renderDone({ focus = false } = {}) {
     mainClass: "ps-main--summary",
     fit: true,
     focus,
-    body: `${registeredHeading(response && rounds.round >= 2 ? `Escolha registrada · Rodada ${rounds.round}` : "Escolha registrada", champion ? cardName(champion) : "Sua resposta está registrada.", copy)}
+    body: `${registeredHeading("Escolha registrada", champion ? cardName(champion) : "Sua resposta está registrada.", copy)}
       ${champion ? `<div class="ps-hero">${staticCard(champion, "176px")}</div>` : ""}
       ${others.length ? `<p class="ps-label">Também na final</p><div class="ps-row">${others.map((id) => staticCard(id, "84px", cardName(id))).join("")}</div>` : ""}
       ${actions}`,
@@ -496,21 +501,22 @@ function renderDone({ focus = false } = {}) {
  * registrada e a seguinte está abrindo, sem toque. "Ver meu resultado" fica à
  * mão enquanto isso.
  */
-function renderRegistered() {
+function renderRegistered({ mixing = false } = {}) {
   view = "registered";
   shell({
     step: "Registrada",
     filled: screens() + 1,
     mainClass: "ps-main--play ps-main--registered",
     focus: true,
-    body: `${heading(roundKicker(rounds.round), "Rodada registrada", "Abrindo a próxima rodada…")}
+    body: `${heading(roundKicker(), "Rodada registrada", "Abrindo a próxima rodada…")}
       <div class="ps-grid" data-ready="false" aria-hidden="true">${Array.from({ length: groupSize() }, () => '<span class="ps-card"></span>').join("")}</div>
-      <div class="ps-foot">${RESULT_LINK}</div>`,
+      <div class="ps-foot">${mixing ? "" : RESULT_LINK}</div>`,
   });
 }
 
 /** Dá para seguir votando: a pesquisa está aberta e há rodada pela metade, emitida ou por emitir. */
 const canKeepVoting = () => survey?.status === "open"
+  && resultData?.seenAll !== true
   && (Boolean(progress) || Boolean(nextRoundNumber(rounds, survey.status)) || (resultFromFeed && !rounds.progress));
 
 /**
@@ -526,11 +532,12 @@ function renderResult({ focus = false } = {}) {
   const first = summary.first;
   const more = canKeepVoting();
   const title = loading ? "Seu resultado" : first ? cardName(first) : "Ainda sem resultado";
-  const lines = [summary.roundsLine, summary.seenLine].filter(Boolean).join(" ");
+  const lines = [summary.votesLine, summary.roundsLine].filter(Boolean).join(" ");
+  const votesLabel = (id) => (summary.votes[id] ? ` · ${summary.votes[id] === 1 ? "1 voto" : `${summary.votes[id]} votos`}` : "");
   const hint = loading
     ? "Carregando…"
     : first
-      ? `Sua primeira colocada até agora.${lines ? ` ${lines}` : ""}`
+      ? `${resultData?.seenAll === true ? "Você concluiu esta pesquisa. Sua primeira colocada" : "Sua primeira colocada até agora"}${votesLabel(first)}.${lines ? ` ${lines}` : ""}`
       : resultFailed ? "Não deu para carregar o seu resultado." : "Responda uma rodada para ver a sua primeira colocada.";
   const shareButton = first
     ? `<button class="ps-btn${more ? " ps-btn--ghost" : ""}" data-action="share" type="button" aria-label="Compartilhar meu resultado" aria-busy="true" disabled>Compartilhar</button>`
@@ -544,7 +551,7 @@ function renderResult({ focus = false } = {}) {
     focus,
     body: `${heading(`${subject()} · Seu resultado`, title, hint)}
       ${first ? `<div class="ps-hero">${staticCard(first, "176px")}</div>` : ""}
-      ${summary.rest.length ? `<p class="ps-label">Depois dela</p><ol class="ps-rank">${summary.rest.map((id, index) => `<li>${staticCard(id, "44px")}<span class="ps-survey-text"><small>${index + 2}º lugar</small><b>${escapeText(cardName(id))}</b></span></li>`).join("")}</ol>` : ""}
+      ${summary.rest.length ? `<p class="ps-label">Depois dela</p><ol class="ps-rank">${summary.rest.map((id, index) => `<li>${staticCard(id, "44px")}<span class="ps-survey-text"><small>${index + 2}º lugar${votesLabel(id)}</small><b>${escapeText(cardName(id))}</b></span></li>`).join("")}</ol>` : ""}
       ${more ? '<p class="ps-more"><a class="ps-link" href="./">Outras pesquisas</a></p>' : ""}
       ${actions}`,
   });
@@ -887,11 +894,16 @@ const ALL_SEEN_NOTICE = "Você já viu todos os confrontos desta pesquisa.";
  * O que o sorteio devolveu. `next` diz que a pessoa pediu outra rodada: se o
  * servidor devolveu a última respondida, não havia rodada para abrir.
  */
-function applyDraw(result, { next = false, auto = false } = {}) {
+function applyDraw(result, { next = false, auto = false, mix = [] } = {}) {
   resultFromFeed = false;
   survey = result?.survey || survey;
   rounds = roundState(result);
   const groups = result?.draw?.groups;
+  // Votação misturada: sem rodada para abrir nesta pesquisa, vai à seguinte.
+  if (mix.length && (result?.response || survey?.status !== "open" || !validGroups(groups))) {
+    mixTo(mix);
+    return;
+  }
   if (result?.response) {
     response = result.response;
     progress = null;
@@ -910,12 +922,12 @@ function applyDraw(result, { next = false, auto = false } = {}) {
   if (survey?.status !== "open") {
     if (rounds.lastAnswered) {
       showLastAnswered(survey?.status === "closed" && hasSavedPicks()
-        ? "A pesquisa fechou antes de você confirmar a rodada nova. A escolha dela não foi registrada."
+        ? "A pesquisa fechou antes de você terminar a rodada nova. A escolha dela não foi registrada."
         : "");
       return;
     }
     // Quem tinha escolhas neste aparelho precisa saber que elas não chegaram a valer.
-    if (survey?.status === "closed" && hasSavedPicks()) notice = "A pesquisa fechou antes de você confirmar. Sua escolha não foi registrada.";
+    if (survey?.status === "closed" && hasSavedPicks()) notice = "A pesquisa fechou antes de você terminar. Sua escolha não foi registrada.";
     renderClosed(survey?.status, { focus: true });
     return;
   }
@@ -962,13 +974,13 @@ function renderSwitched({ recorded = false } = {}) {
     // responder outra vez como visitante.
     switched = false;
     response = null;
-    notice = "Você saiu da conta neste aparelho. A resposta que você confirmou foi registrada.";
+    notice = "Você saiu da conta neste aparelho. A sua última resposta foi registrada.";
     renderDone({ focus: true });
     return;
   }
   notice = [
     signedOut ? "Você saiu da conta neste aparelho." : "Sua conta mudou.",
-    recorded ? "A resposta que você confirmou foi registrada na conta anterior." : "",
+    recorded ? "A sua última resposta foi registrada na conta anterior." : "",
     signedOut ? "Toque em Começar para entrar de novo." : "Toque em Continuar para seguir com a conta atual.",
   ].filter(Boolean).join(" ");
   renderEntry({ label: signedOut ? "Começar" : "Continuar", focus: true });
@@ -1061,7 +1073,7 @@ function leaveHome() {
  * `next` é o toque em "Mais uma rodada": o pedido de sorteio leva o pedido da
  * rodada seguinte. Só um toque manda `next`; a retomada e a capa, nunca.
  */
-async function start({ auto = false, retried = false, fromGate = false, next = false, hold = 0 } = {}) {
+async function start({ auto = false, retried = false, fromGate = false, next = false, hold = 0, mix = [] } = {}) {
   if (busy || !surveyId) return;
   leaveHome();
   busy = true;
@@ -1174,6 +1186,11 @@ async function start({ auto = false, retried = false, fromGate = false, next = f
       }
       return;
     }
+    // Na votação misturada, a pesquisa que falhou dá a vez à seguinte.
+    if (mix.length) {
+      mixTo(mix);
+      return;
+    }
     // Com a resposta na tela, a falha de "Mais uma rodada" não a tira de lá.
     if (next && (response || resultFromFeed)) failNext(error);
     else failStart(error);
@@ -1182,7 +1199,7 @@ async function start({ auto = false, retried = false, fromGate = false, next = f
   await held();
   if (run !== epoch) return;
   busy = false;
-  applyDraw(result, { next, auto });
+  applyDraw(result, { next, auto, mix });
 }
 
 /**
@@ -1301,9 +1318,33 @@ async function submit() {
   else {
     // A rodada seguinte abre sozinha: o aviso fica um instante e o sorteio
     // pede a rodada seguinte. Foi a pessoa quem confirmou: é o toque dela.
-    renderRegistered();
-    start({ next: true, hold: REGISTERED_MS });
+    const queue = mixEnabled() ? mixQueue(surveyId, PHOTO_SURVEYS, new Date()) : [];
+    renderRegistered({ mixing: queue.length > 1 });
+    if (queue.length > 1) mixTo(queue, REGISTERED_MS);
+    else start({ next: true, hold: REGISTERED_MS });
   }
+}
+
+/**
+ * Votação misturada: tenta a primeira pesquisa da fila; se ela não tem rodada
+ * para abrir (fechou, a pessoa já viu todos os confrontos, ou o servidor
+ * falhou), passa à seguinte. A última da fila é a pesquisa de onde a pessoa
+ * veio, e nela vale o fluxo de sempre. O endereço troca sem entrada nova no
+ * histórico: o voltar leva ao feed, como antes.
+ */
+function mixTo(queue, hold = 0) {
+  const [id, ...rest] = queue;
+  if (id !== surveyId) {
+    resetSurveyState();
+    atHome = false;
+    useSurvey(id);
+    try {
+      window.history.replaceState(window.history.state, "", `./?p=${encodeURIComponent(id)}`);
+    } catch {
+      // Sem trocar o endereço, recarregar volta à pesquisa anterior; o voto segue igual.
+    }
+  }
+  start({ next: true, hold, mix: rest });
 }
 
 function failSubmit(error, key) {
@@ -1335,10 +1376,10 @@ function failSubmit(error, key) {
     stoppedByServer(error);
     if (rounds.lastAnswered) {
       // As rodadas anteriores continuam registradas: só esta não chegou a valer.
-      showLastAnswered("A pesquisa fechou antes de a sua confirmação chegar. A escolha desta rodada não foi registrada.");
+      showLastAnswered("A pesquisa fechou antes de a sua escolha chegar. A escolha desta rodada não foi registrada.");
       return;
     }
-    notice = "A pesquisa fechou antes de a sua confirmação chegar. Sua escolha não foi registrada.";
+    notice = "A pesquisa fechou antes de a sua escolha chegar. Sua escolha não foi registrada.";
     renderClosed(error.body?.current?.status, { focus: true });
     return;
   }
@@ -1603,6 +1644,7 @@ function renderFeed({ pending = false, retry = false, focus = false } = {}) {
     firstPlaces: feedProfile?.firstPlaces,
     answeredIds: feedAnswered,
     pendingIds: feedPending,
+    doneIds: feedProfile?.done instanceof Set ? feedProfile.done : new Set(),
   });
   const hint = pending
     ? "Carregando…"

@@ -759,3 +759,22 @@ test("links da própria página viram troca de visão; outras páginas e outros 
   assert.equal(inPageSearch("http://[", base), null, "endereço que não se lê");
   assert.equal(inPageSearch("./", "nada"), null, "base que não se lê");
 });
+
+test("o resultado prévio conta os votos da pessoa: por carta e no total, incluindo cartas fora das cinco primeiras", () => {
+  const ranking = [
+    { cardId: "a", points: 7, finalWins: 1, screenWins: 4 },
+    { cardId: "b", points: 3, finalWins: 0, screenWins: 3 },
+    { cardId: "c", points: 1, finalWins: 0, screenWins: 1 },
+    { cardId: "d", points: 1, finalWins: 0, screenWins: 1 },
+    { cardId: "e", points: 1, finalWins: 0, screenWins: 1 },
+    { cardId: "f", points: 0, finalWins: 0, screenWins: 0 },
+  ];
+  const summary = resultSummary({ answeredRounds: 2, ranking }, NO_ROUNDS);
+  assert.equal(summary.votes.a, 5);
+  assert.equal(summary.votes.b, 3);
+  assert.equal(summary.totalVotes, 11);
+  assert.equal(summary.votesLine, "11 votos seus até agora.");
+  const one = resultSummary({ answeredRounds: 1, ranking: [{ cardId: "a", finalWins: 0, screenWins: 1 }] }, NO_ROUNDS);
+  assert.equal(one.votesLine, "1 voto seu até agora.");
+  assert.equal(resultSummary({ ranking: [{ cardId: "a", screenWins: -2, finalWins: "x" }] }, NO_ROUNDS).totalVotes, 0);
+});

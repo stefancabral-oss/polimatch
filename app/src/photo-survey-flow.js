@@ -437,6 +437,16 @@ export function resultSummary(result, state, known = () => true) {
     if (typeof id === "string" && known(id) && !ids.includes(id)) ids.push(id);
     if (ids.length === RANK_SIZE) break;
   }
+  // Votos da pessoa (pedido de 02/12/2026): cada toque numa carta, nas telas
+  // e na final, é um voto. Por carta, vitórias em tela mais vitórias na final;
+  // o total soma o ranking inteiro, não só as cinco primeiras.
+  const votesOf = (entry) => (isCount(entry?.screenWins) ? entry.screenWins : 0) + (isCount(entry?.finalWins) ? entry.finalWins : 0);
+  const votes = {};
+  let totalVotes = 0;
+  for (const entry of ranking) {
+    totalVotes += votesOf(entry);
+    if (ids.includes(entry?.cardId) && !(entry.cardId in votes)) votes[entry.cardId] = votesOf(entry);
+  }
   const answered = isCount(result?.answeredRounds) ? result.answeredRounds : (state?.progress?.answeredRounds ?? 0);
   const progress = state?.progress;
   const seen = progress
@@ -448,6 +458,9 @@ export function resultSummary(result, state, known = () => true) {
     first: ids[0] || "",
     rest: ids.slice(1),
     answeredRounds: answered,
+    votes,
+    totalVotes,
+    votesLine: totalVotes ? `${plural(totalVotes, "voto seu", "votos seus")} até agora.` : "",
     roundsLine: answered ? `${plural(answered, "rodada respondida", "rodadas respondidas")}.` : "",
     seenLine: seen,
   };
