@@ -6,6 +6,7 @@ import { gameProgressStore, installGameSchema } from "./game-progress.js";
 import { installPhotoSurveySchema, photoSurveyParticipation, photoSurveyStore } from "./photo-survey-store.js";
 import { installRegistrationSchema, registrationStore } from "./registration-store.js";
 import { installProfileSchema, profileStore } from "./profile-store.js";
+import { installSocialSchema, socialStore } from "./social-store.js";
 import { AGGREGATE_PUBLIC_COPY_POLICY } from "../../shared/aggregate-publication-copy.js";
 import { eloTier, isZebra, ratingDeltas } from "../../shared/elo.js";
 import {
@@ -1962,6 +1963,8 @@ export function createTopicStore(connectionString = process.env.DATABASE_URL, {
         await installRegistrationSchema(client);
         // Perfil público (ICM 76, #354): depende de player_identities.
         await installProfileSchema(client);
+        // Parte social (ICM 80, #358): depende do perfil e das identidades.
+        await installSocialSchema(client);
         await client.query("COMMIT");
         return migration;
       } catch (error) {
@@ -2914,6 +2917,7 @@ export function createTopicStore(connectionString = process.env.DATABASE_URL, {
   Object.assign(store, photoSurveyStore({ pool, findPlayer, clock, surveys: photoSurveys, requireRegistration: requirePhotoSurveyRegistration }));
   Object.assign(store, registrationStore({ pool, findPlayer, clock }));
   Object.assign(store, profileStore({ pool, findPlayer, clock, surveys: photoSurveys }));
+  Object.assign(store, socialStore({ pool, findPlayer, clock, surveys: photoSurveys }));
   return store;
 }
 

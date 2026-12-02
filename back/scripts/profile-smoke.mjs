@@ -160,7 +160,9 @@ try {
   const on = await enable(ana.token, anaHandle.toUpperCase(), { surveys: [CLOTHES.id, CELEBRITIES.id, POLITICS.id, CLOTHES.id] });
   assert.deepEqual([on.enabled, on.handle, on.consentVersion, on.consentedAt, on.surveys], [true, anaHandle, PROFILE_CONSENT_VERSION, DAY.toISOString(), [POLITICS.id, CELEBRITIES.id, CLOTHES.id]]);
   const row = await settingsRow(ana.subject);
-  assert.deepEqual(Object.keys(row).sort(), ["consent_version", "consented_at", "enabled", "handle", "provider", "subject", "updated_at"]);
+  // `private` entrou com a parte social (ICM 80, #358), falso por padrão.
+  assert.deepEqual(Object.keys(row).sort(), ["consent_version", "consented_at", "enabled", "handle", "private", "provider", "subject", "updated_at"]);
+  assert.equal(row.private, false);
   assert.deepEqual([row.handle, row.enabled, row.consent_version, new Date(row.consented_at).toISOString()], [anaHandle, true, PROFILE_CONSENT_VERSION, DAY.toISOString()]);
   assert.equal(await count("profile_surveys", "WHERE subject = $1", [ana.subject]), 3);
 

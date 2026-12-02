@@ -242,10 +242,16 @@ export function profileStore({
           throw error;
         }
         if (change.surveys) {
-          await client.query("DELETE FROM profile_surveys WHERE provider = $1 AND subject = $2", [account.provider, account.subject]);
+          // Só as marcações das pesquisas do site são trocadas: a marcação que
+          // continua guarda o alfinete, e as linhas das pesquisas criadas
+          // fixadas (ICM 80, #358) ficam como estão.
+          await client.query(
+            "DELETE FROM profile_surveys WHERE provider = $1 AND subject = $2 AND survey_id = ANY($3::text[]) AND NOT (survey_id = ANY($4::text[]))",
+            [account.provider, account.subject, surveys.map((survey) => survey.id), change.surveys],
+          );
           if (change.surveys.length) {
             await client.query(
-              "INSERT INTO profile_surveys (provider, subject, survey_id) SELECT $1, $2, unnest($3::text[])",
+              "INSERT INTO profile_surveys (provider, subject, survey_id) SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING",
               [account.provider, account.subject, change.surveys],
             );
           }
@@ -255,8 +261,8 @@ export function profileStore({
     },
 
     /**
-     * O perfil público pelo nome. Desligado, inexistente ou nome inválido:
-     * a mesma recusa. Só pesquisas marcadas com rodada respondida, na ordem
+     * O perfil público pelo nome. Desligado, privado (ICM 80, #358),
+     * inexistente ou nome inválido: a mesma recusa. Só pesquisas marcadas com rodada respondida, na ordem
      * das pesquisas.
      */
     async publicProfile(handleParam) {
@@ -266,7 +272,7 @@ export function profileStore({
         const found = await client.query(`SELECT s.provider, s.subject, s.handle, i.player_id
           FROM profile_settings s
           JOIN player_identities i ON i.provider = s.provider AND i.subject = s.subject
-          WHERE lower(s.handle) = $1 AND s.enabled`, [handle]);
+          WHERE lower(s.handle) = $1 AND s.enabled AND NOT s.private`, [handle]);
         const row = found.rows[0];
         if (!row) throw profileNotFound();
         const marked = await markedOf(client, row);

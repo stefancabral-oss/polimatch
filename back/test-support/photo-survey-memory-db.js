@@ -168,28 +168,28 @@ export function createPhotoSurveyMemoryDb() {
       return result([]);
     }
 
-    if (sql === "DELETE FROM profile_surveys WHERE provider = $1 AND subject = $2") {
-      const [provider, subject] = values;
+    if (sql === "DELETE FROM profile_surveys WHERE provider = $1 AND subject = $2 AND survey_id = ANY($3::text[]) AND NOT (survey_id = ANY($4::text[]))") {
+      const [provider, subject, known, kept] = values;
       const before = tables.profileSurveys.length;
-      tables.profileSurveys = tables.profileSurveys.filter((row) => !sameAccount(row, provider, subject));
+      tables.profileSurveys = tables.profileSurveys.filter((row) => !sameAccount(row, provider, subject) || !known.includes(row.survey_id) || kept.includes(row.survey_id));
       return { rowCount: before - tables.profileSurveys.length, rows: [] };
     }
 
-    if (sql === "INSERT INTO profile_surveys (provider, subject, survey_id) SELECT $1, $2, unnest($3::text[])") {
+    if (sql === "INSERT INTO profile_surveys (provider, subject, survey_id) SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING") {
       const [provider, subject, surveyIds] = values;
       if (!tables.profileSettings.some((row) => sameAccount(row, provider, subject))) throw Object.assign(new Error("profile_surveys sem perfil"), { code: "23503" });
       for (const surveyId of surveyIds) {
-        if (tables.profileSurveys.some((row) => sameAccount(row, provider, subject) && row.survey_id === surveyId)) throw constraint("profile_surveys_pkey");
+        if (tables.profileSurveys.some((row) => sameAccount(row, provider, subject) && row.survey_id === surveyId)) continue;
         tables.profileSurveys.push({ provider, subject, survey_id: surveyId });
       }
       return result([]);
     }
 
     if (sql.startsWith("SELECT s.provider, s.subject, s.handle, i.player_id FROM profile_settings s JOIN player_identities i")
-      && sql.endsWith("WHERE lower(s.handle) = $1 AND s.enabled")) {
+      && sql.endsWith("WHERE lower(s.handle) = $1 AND s.enabled AND NOT s.private")) {
       const [handle] = values;
       const rows = tables.profileSettings
-        .filter((row) => row.enabled && row.handle?.toLowerCase() === handle)
+        .filter((row) => row.enabled && !row.private && row.handle?.toLowerCase() === handle)
         .flatMap((row) => tables.identities.filter((identity) => sameAccount(identity, row.provider, row.subject))
           .map((identity) => ({ provider: row.provider, subject: row.subject, handle: row.handle, player_id: identity.player_id })));
       return result(rows);
