@@ -314,3 +314,15 @@ aceite próprio, pesquisas marcadas uma a uma, nome de perfil escolhido, perfil
 só pelo link. Estágio `stages/76_feed_profile/`. Em 26/11/2026 o estágio estava
 em construção, sem merge e sem publicação; publicar o perfil depende da
 revisão jurídica que o Stefan decidir.
+
+## Pesquisas novas de Política e Famosos — issue #357
+Em 26/11/2026 o Stefan validou as listas ("Sim, ficam"); em 01/12/2026
+pediu "Pesquisas novas" e autorizou o download das fotos; em 02/12/2026
+fechou a lista de Política, pôs o estágio em modo protótipo (sem conferência
+de licença na origem) e pediu cartas com borda e fundo coloridos, diferentes
+de carta para carta. Estágio `stages/78_novas_listas/CONTEXT.md`: duas
+pesquisas, `politica-2026-03` ("Política 2026", "De quem você gosta mais?") e
+`famosos-02` ("Famosos 2026", "Quem você mais curte?"), com 20 cartas de foto
+cada e sorteio de 16, no fim da ordem da capa. As quatro de antes não mudam.
+Em construção, sem merge e sem publicação.
+

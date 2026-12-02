@@ -73,8 +73,8 @@ test("a segunda pesquisa faz outra pergunta sobre as mesmas 20 cartas", () => {
 
 test("a terceira pesquisa é a de famosos, com 20 cartas de pessoas e sorteio de 16", () => {
   const celebrities = photoSurveyById("famosos-01");
-  assert.equal(PHOTO_SURVEYS.length, 4);
-  assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01"], "a ordem é a da capa");
+  assert.equal(PHOTO_SURVEYS.length, 6);
+  assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02"], "a ordem é a da capa; as duas do ICM 78 vêm no fim");
   assert.equal(PHOTO_SURVEYS[2], celebrities, "depois das duas de política e antes da de roupas");
   assert.equal(celebrities.subject, "Famosos");
   assert.equal(celebrities.question, "De quem você é mais fã?");
@@ -148,7 +148,7 @@ test("a quarta pesquisa é a demonstração de roupas, com 16 cartas que todo mu
 test("a definição diz se as cartas são pessoas: verdadeiro em política e famosos, falso em roupas", () => {
   assert.deepEqual(
     PHOTO_SURVEYS.map((survey) => [survey.id, survey.people]),
-    [["politica-2026-01", true], ["politica-2026-02", true], ["famosos-01", true], ["roupas-demo-01", false]],
+    [["politica-2026-01", true], ["politica-2026-02", true], ["famosos-01", true], ["roupas-demo-01", false], ["politica-2026-03", true], ["famosos-02", true]],
   );
   const base = { id: "teste-01", subject: "Teste", question: "Qual?", cardIds: ["a", "b", "c", "d"], drawSize: 4, groupSize: 4 };
   // Sem dizer nada, as cartas não são pessoas.
@@ -167,6 +167,35 @@ test("a definição diz se as cartas são pessoas: verdadeiro em política e fam
   assert.throws(() => definePhotoSurvey({ ...base, cardIds: ["a", "a", "b", "c"] }), /carta repetida/);
   assert.throws(() => definePhotoSurvey({ ...base, drawSize: 3 }), /não fecha em telas de 4/);
   assert.throws(() => definePhotoSurvey({ ...base, question: "" }), /falta o assunto ou a pergunta/);
+});
+
+test("as duas pesquisas do ICM 78 têm 20 cartas de pessoas, sorteio de 16 e telas de 4", () => {
+  const politics = photoSurveyById("politica-2026-03");
+  const celebrities = photoSurveyById("famosos-02");
+  assert.deepEqual([politics.subject, politics.question], ["Política 2026", "De quem você gosta mais?"]);
+  assert.deepEqual([celebrities.subject, celebrities.question], ["Famosos 2026", "Quem você mais curte?"]);
+  for (const survey of [politics, celebrities]) {
+    assert.equal(survey.cardIds.length, 20, survey.id);
+    assert.deepEqual([survey.drawSize, survey.groupSize, survey.people, survey.note], [16, 4, true, "Fotos de licença livre."], survey.id);
+    assert.deepEqual([survey.opensAt, survey.closesAt], [null, null], survey.id);
+    assert.ok(Object.isFrozen(survey) && Object.isFrozen(survey.cardIds), survey.id);
+    for (const generator of [seededRandomInt(78), (limit) => randomInt(limit)]) {
+      const shown = drawCards(survey, generator);
+      assert.equal(new Set(shown).size, 16, survey.id);
+      const groups = drawGroups(shown, survey.groupSize);
+      const pickIds = groups.map((group) => group[0]);
+      assert.equal(validateBracket(survey, shown, { pickIds, championId: pickIds[2] }).ok, true, survey.id);
+    }
+    assert.equal(totalPairCount(survey), 190, survey.id);
+  }
+  // O código leva o prefixo da pesquisa: nenhuma carta das novas está em outra pesquisa, nem a de quem já tinha carta.
+  assert.ok(politics.cardIds.every((id) => id.startsWith("p26-")));
+  assert.ok(celebrities.cardIds.every((id) => id.startsWith("f26-")));
+  for (const survey of [politics, celebrities]) {
+    for (const other of PHOTO_SURVEYS.filter((item) => item !== survey)) {
+      assert.ok(survey.cardIds.every((id) => !other.cardIds.includes(id)), `${survey.id} e ${other.id}`);
+    }
+  }
 });
 
 test("cada pesquisa tem código, assunto e pergunta próprios", () => {

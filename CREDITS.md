@@ -47,6 +47,12 @@ As cartas feitas de fotografia com licença CC BY-SA 4.0 (Juliette, Selton Mello
 
 A licença é a declarada na Wikimedia Commons. O que foi conferido na origem, e o que não foi, está no HANDOFF do estágio. A licença trata do direito de quem fez a fotografia, não do direito da pessoa retratada.
 
+## Cartas das pesquisas Política 2026 e Famosos 2026 — estágio 78
+
+As 40 cartas das pesquisas `politica-2026-03` e `famosos-02` ([ICM 78] #357) usam fotografias da Wikimedia Commons, baixadas em 01/12/2026 e 02/12/2026, com a licença que a Commons declarava nesse dia (CC BY, CC BY-SA, a marcação "Attribution" e domínio público). Por decisão do Stefan em 02/12/2026 (protótipo), a licença não foi conferida na origem. Autor, licença, página, hash e o crédito mostrado, com nota quando ele difere do campo da Commons, estão em `stages/78_novas_listas/output/sources.json` e no manifesto do estágio; os arquivos estão em `stages/78_novas_listas/output/sources/`. Cinco cartas de Famosos 2026 usam as mesmas fotos de cartas do estágio 74.
+
+A fotografia não é editada: é posicionada, recortada pela janela da moldura e redimensionada. A moldura é a do estágio 74, desenhada pelo mesmo roteiro, com borda e fundo coloridos que mudam de carta para carta pelo código da carta. O crédito legível está em `/creditos.html` e no pé da imagem do compartilhar.
+
 ## Independência
 
 O projeto não é afiliado a partidos, candidaturas, TSE, Wikimedia, OpenAI ou às pessoas retratadas. A presença de uma imagem no repositório não representa apoio, oposição nem aprovação para publicação.

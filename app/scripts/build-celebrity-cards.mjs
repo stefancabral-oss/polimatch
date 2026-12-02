@@ -1,4 +1,5 @@
-// Cartas da pesquisa de famosos e influenciadores (ICM 74, #348).
+// Cartas de foto: as da pesquisa de famosos e influenciadores (ICM 74, #348)
+// e as das pesquisas novas de Política e Famosos (ICM 78, #357).
 //
 // Cada carta é uma fotografia de licença livre, tirada da Wikimedia Commons,
 // dentro de uma moldura desenhada aqui, por código, igual para todas. A
@@ -7,18 +8,20 @@
 // IA. Este roteiro, que desenha a moldura e monta a carta, foi escrito por um
 // agente de IA (CREDITS.md, "Cartas de famosos — estágio 74").
 //
-// Entradas, as duas no repositório:
-//   stages/74_celebrity_survey/output/sources.json   quem aparece, de onde veio
-//                                                    cada foto, autor, licença
-//                                                    e o enquadramento
-//   stages/74_celebrity_survey/output/sources/       os arquivos como foram
-//                                                    baixados, sem alteração
+// Entradas, as duas no repositório, na pasta do estágio (PHOTO_STAGES):
+//   <estágio>/output/sources.json   quem aparece, de onde veio cada foto,
+//                                   autor, licença e o enquadramento
+//   <estágio>/output/sources/       os arquivos como foram baixados, sem
+//                                   alteração
 //
 // Saídas: o desenho de origem de cada carta (SVG, que aponta para a foto), os
 // dois tamanhos publicados (WebP), o catálogo do app, o manifesto do estágio
 // com o hash de cada arquivo, a página de créditos e a folha de conferência.
 //
-// Uso, a partir de app/:  node scripts/build-celebrity-cards.mjs
+// Uso, a partir de app/:  node scripts/build-celebrity-cards.mjs 78
+// O número é o do estágio (74 ou 78). O roteiro refaz só as cartas desse
+// estágio: no catálogo, troca as entradas da edição dele e mantém as dos
+// outros; a página de créditos é refeita com as fotos de todos.
 // Precisa do Chromium do Playwright e do `cwebp` no PATH. Os arquivos gravados
 // saíram do Chromium headless shell 1187 e do cwebp 1.6.0. O texto das cartas é
 // desenhado com a Helvetica Neue instalada no macOS; a fonte não vai para o
@@ -33,19 +36,21 @@ import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { CREDIT, FONT, HEIGHT, INK, NAME, STAGE, TEXT_WIDTH, WIDTH, cardSvg, creditLine, creditsPage, licenseAddress, placement } from "./celebrity-cards-lib.mjs";
+import { CREDIT, FONT, HEIGHT, INK, NAME, PHOTO_STAGES, TEXT_WIDTH, WIDTH, cardSvg, creditLine, creditSections, creditsPage, licenseAddress, placement, themesFor } from "./celebrity-cards-lib.mjs";
 
-const EDITION = "famosos-v1";
+const CONFIG = PHOTO_STAGES[process.argv[2]];
+if (!CONFIG) throw new Error(`diga o estágio: node scripts/build-celebrity-cards.mjs <${Object.keys(PHOTO_STAGES).join("|")}>`);
+const { stage: STAGE, edition: EDITION, dir: DIR, sheet: SHEET_PATH, what: WHAT, themed: THEMED = false } = CONFIG;
 const VERSION = "v01";
 
 const repo = (path) => fileURLToPath(new URL(`../../${path}`, import.meta.url));
 const SOURCES_JSON = repo(`${STAGE}/output/sources.json`);
 const SOURCES_DIR = repo(`${STAGE}/output/sources`);
 const MASTERS_DIR = repo(`${STAGE}/output/masters`);
-const PUBLIC_DIR = repo("app/public/chromas/famosos");
+const PUBLIC_DIR = repo(`app/public/chromas/${DIR}`);
 const CATALOG = repo("app/src/celebrity-cards.json");
 const MANIFEST = repo(`${STAGE}/output/manifest.json`);
-const SHEET = repo(`${STAGE}/references/cartas-famosos.jpg`);
+const SHEET = repo(`${STAGE}/${SHEET_PATH}`);
 const CREDITS_PAGE = repo("app/creditos.html");
 
 const MIME = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
@@ -67,7 +72,7 @@ mkdirSync(PUBLIC_DIR, { recursive: true });
 for (const name of readdirSync(MASTERS_DIR)) rmSync(join(MASTERS_DIR, name));
 for (const name of readdirSync(PUBLIC_DIR)) rmSync(join(PUBLIC_DIR, name));
 
-const work = mkdtempSync(join(tmpdir(), "famosos-"));
+const work = mkdtempSync(join(tmpdir(), `${DIR}-`));
 // CELEBRITY_CARDS_CHROMIUM aponta para outro Chromium quando o do Playwright
 // instalado não está na máquina.
 const browser = await chromium.launch(process.env.CELEBRITY_CARDS_CHROMIUM ? { executablePath: process.env.CELEBRITY_CARDS_CHROMIUM } : {});
@@ -97,6 +102,9 @@ const fitted = (text, { size, weight, spacing }, minimum = 1) => page.evaluate((
   return value;
 });
 
+// Estágio 78: borda e fundo coloridos, uma combinação por carta (assignThemes).
+const themes = THEMED ? themesFor(cards) : new Map();
+
 const catalog = [];
 const manifest = [];
 const rendered = [];
@@ -115,11 +123,12 @@ for (const card of cards) {
   };
 
   // O desenho de origem aponta para a foto pelo caminho; para desenhar, a foto entra embutida.
-  const svg = cardSvg(card, place, sizes, `../sources/${card.file}`);
+  const theme = themes.get(card.id) ?? null;
+  const svg = cardSvg(card, place, sizes, `../sources/${card.file}`, WHAT, theme);
   const masterPath = join(MASTERS_DIR, `${card.id}.svg`);
   writeFileSync(masterPath, svg);
   const masterSha256 = sha256(readFileSync(masterPath));
-  const drawable = cardSvg(card, place, sizes, dataUrl);
+  const drawable = cardSvg(card, place, sizes, dataUrl, WHAT, theme);
   rendered.push(drawable);
 
   await page.setContent(`<!doctype html><html><body style="margin:0;background:${INK}">${drawable}</body></html>`);
@@ -134,7 +143,7 @@ for (const card of cards) {
   const variants = [[WIDTH, HEIGHT], [WIDTH / 2, HEIGHT / 2]].map(([variantWidth, variantHeight]) => {
     const file = `${base}-${variantWidth}.webp`;
     execFileSync("cwebp", ["-quiet", "-q", "88", "-m", "6", "-sharp_yuv", "-resize", String(variantWidth), String(variantHeight), png, "-o", join(PUBLIC_DIR, file)]);
-    return { src: `/chromas/famosos/${file}`, width: variantWidth, height: variantHeight, sha256: sha256(readFileSync(join(PUBLIC_DIR, file))) };
+    return { src: `/chromas/${DIR}/${file}`, width: variantWidth, height: variantHeight, sha256: sha256(readFileSync(join(PUBLIC_DIR, file))) };
   }).sort((left, right) => left.width - right.width);
 
   catalog.push({
@@ -173,6 +182,7 @@ for (const card of cards) {
     crop: card.crop,
     placement: place,
     textSizes: sizes,
+    ...(theme ? { theme } : {}),
     aiEdited: false,
     tool: TOOL,
     variants,
@@ -183,7 +193,7 @@ for (const card of cards) {
 const columns = 5;
 await page.setViewportSize({ width: 24 + columns * (265 + 24), height: 400 });
 await page.setContent(`<!doctype html><html><body style="margin:0;padding:24px;background:#f3f4f6;display:grid;grid-template-columns:repeat(${columns},265px);gap:24px;justify-content:center">
-  ${rendered.map((svg, index) => `<div style="width:265px;height:371px;border-radius:10px;overflow:hidden;box-shadow:0 8px 20px rgba(16,24,40,.14)"><div style="width:${WIDTH}px;height:${HEIGHT}px;transform:scale(.25);transform-origin:0 0">${svg.replace(/id="(window|panel)"/g, `id="$1-${index}"`).replace(/url\(#(window|panel)\)/g, `url(#$1-${index})`)}</div></div>`).join("\n  ")}
+  ${rendered.map((svg, index) => `<div style="width:265px;height:371px;border-radius:10px;overflow:hidden;box-shadow:0 8px 20px rgba(16,24,40,.14)"><div style="width:${WIDTH}px;height:${HEIGHT}px;transform:scale(.25);transform-origin:0 0">${svg.replace(/id="(window|panel|border)"/g, `id="$1-${index}"`).replace(/url\(#(window|panel|border)\)/g, `url(#$1-${index})`)}</div></div>`).join("\n  ")}
 </body></html>`);
 await page.waitForFunction(() => [...document.querySelectorAll("image")].every((image) => image.getBBox().width > 0));
 await page.waitForTimeout(400);
@@ -192,7 +202,14 @@ await page.screenshot({ path: SHEET, type: "jpeg", quality: 84, fullPage: true }
 await browser.close();
 rmSync(work, { recursive: true, force: true });
 
-writeFileSync(CATALOG, `${JSON.stringify(catalog, null, 2)}\n`);
+// O catálogo guarda as cartas de todos os estágios, na ordem dos estágios.
+// Uma carta de edição fora de PHOTO_STAGES some daqui: toda edição nova
+// entra em PHOTO_STAGES antes de rodar este script.
+const previous = JSON.parse(readFileSync(CATALOG, "utf8"));
+const editions = Object.values(PHOTO_STAGES).map((item) => item.edition);
+const merged = editions.flatMap((edition) => (edition === EDITION ? catalog : previous.filter((card) => card.edition === edition)));
+writeFileSync(CATALOG, `${JSON.stringify(merged, null, 2)}\n`);
 writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-writeFileSync(CREDITS_PAGE, creditsPage(cards));
+const allSources = Object.values(PHOTO_STAGES).flatMap((item) => JSON.parse(readFileSync(repo(`${item.stage}/output/sources.json`), "utf8")));
+writeFileSync(CREDITS_PAGE, creditsPage(creditSections(allSources)));
 console.log(`${catalog.length} cartas geradas em ${PUBLIC_DIR}`);
