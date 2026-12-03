@@ -124,6 +124,15 @@
   margin-top: 22px;
 }
 
+/* A seção das pesquisas do PoliMatch, depois dos posts sociais. */
+.sp-site-feed {
+  margin-top: 28px;
+}
+
+.sp-site-title {
+  font-size: 24px;
+}
+
 .sp-note {
   margin: 8px 0;
   font-size: 13px;
@@ -742,6 +751,16 @@
 .sp-post-body small {
   font-size: 12px;
   color: var(--ps-muted);
+}
+
+/* Os links do post seguem o resto do feed: o nome em tinta, a ação na cor
+   do "Começar ›" das pesquisas do PoliMatch. */
+.sp-post a {
+  color: inherit;
+}
+
+.sp-post .sp-post-go {
+  color: var(--ps-green);
 }
 
 .sp-post-go {

@@ -47,6 +47,7 @@ import {
   followButton,
   formatCount,
   insightsCopy,
+  pointsText,
   lockedProfileMarkup,
   privateIcon,
   profileHeaderMarkup,
@@ -695,7 +696,7 @@ export function createSocialPages(host) {
     const removed = view.status === "removed";
     const pinned = pinnedIds.includes(view.id);
     const created = justCreated === view.id;
-    const ranking = copy.ranking.map((row, index) => `<li><span class="sp-rank-photo"><img data-photo="${escapeText(row.cardId)}" alt=""></span><span class="sp-rank-text"><small>${index + 1}º lugar</small><b>${formatCount(row.points)} pontos</b></span></li>`).join("");
+    const ranking = copy.ranking.map((row, index) => `<li><span class="sp-rank-photo"><img data-photo="${escapeText(row.cardId)}" alt=""></span><span class="sp-rank-text"><small>${index + 1}º lugar</small><b>${pointsText(row.points)}</b></span></li>`).join("");
     const actions = removed
       ? ""
       : confirmDelete

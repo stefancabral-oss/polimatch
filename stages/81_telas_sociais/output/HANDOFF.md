@@ -62,6 +62,14 @@ Base: `main` em `1c9ba86`. As duas issues foram feitas juntas neste estágio
     fotos são soltas, mesmo antes do primeiro toque.
 16. O envio da foto manda os bytes lidos do Blob (o WebKit não deixa o teste
     ver um Blob como corpo).
+17. Quando há post social no topo do Início, o feed começa nele; o título
+    da página ("Início") fica só para o leitor de tela, e "Suas pesquisas"
+    vira o cabeçalho da seção "Pesquisas do PoliMatch". Sem post no topo, o
+    Início fica como antes.
+18. A grade do perfil é só a imagem, como no Instagram; o título fica no
+    rótulo do link (e aparece só quando a peça não tem imagem).
+19. No post do feed, o nome fica na cor do texto e "Responder ›" na mesma
+    cor do "Começar ›" das pesquisas do PoliMatch.
 
 ## Revisão independente
 

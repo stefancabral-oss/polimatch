@@ -16,6 +16,7 @@ import {
   feedPostMarkup,
   followButton,
   insightsCopy,
+  pointsText,
   profileTiles,
   relativeTime,
   socialRefusal,
@@ -150,6 +151,9 @@ test("perfil: a grade traz as fixadas no topo, depois as criadas e as do site; a
   const created = tileMarkup(tiles.find((tile) => tile.id === "c1"));
   assert.match(created, /<img data-photo="p1" alt=""/);
   assert.doesNotMatch(created, / src=/, "a foto criada não leva src: vem pelo Blob");
+  assert.doesNotMatch(created, /sp-tile-title/, "a peça é só a imagem, como no Instagram");
+  assert.match(created, /aria-label="Nova"/, "o título fica no rótulo do link");
+  assert.match(tileMarkup({ ...tiles.find((tile) => tile.id === "c1"), coverPhotoId: "" }), /<span class="sp-tile-title">Nova<\/span>/, "sem imagem, o título aparece");
   assert.match(tileMarkup(tiles[0], { pinMode: true }), /<button class="sp-tile" type="button" data-social="pin-toggle" data-id="[^"]+" aria-pressed="true" aria-label="Desafixar/);
   assert.equal(canPinMore({ pinned: ["a", "b"] }), true);
   assert.equal(canPinMore({ pinned: ["a", "b", "c"] }), false);
@@ -218,6 +222,7 @@ test("insights: com menos de 5 pessoas, só os números e o aviso; depois, o ran
   assert.equal(many.ranking.length, 2);
   assert.match(many.rankedNote, /primeiras 5 pessoas/);
   assert.equal(insightsCopy({ people: 2, rankedPeople: 0, ranking: [{ cardId: "p1" }] }).ranking.length, 0, "sem bloco de 5, nenhum ranking aparece");
+  assert.deepEqual([0, 1, 2, 1500].map(pointsText), ["0 pontos", "1 ponto", "2 pontos", "1.500 pontos"]);
 });
 
 test("recusas do servidor viram texto para a pessoa", () => {

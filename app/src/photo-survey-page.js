@@ -1725,13 +1725,21 @@ function renderFeed({ pending = false, retry = false, focus = false } = {}) {
   // meio; "Você está em dia"; as pesquisas do PoliMatch; e, por fim, as
   // indicações que sobraram. Sem o feed social, só as pesquisas do PoliMatch.
   const parts = pending || retry ? { head: "", caughtUp: "", tail: "", hasPosts: false } : social.feedParts();
+  const siteFeed = entries.length ? `<div class="ps-feed">${entries.map(feedCard).join("")}</div>` : "";
+  // Com posts sociais no topo o feed começa neles, como no Instagram; o cabeçalho
+  // "Suas pesquisas" vai para a seção das pesquisas do PoliMatch, para o post
+  // de outra pessoa não parecer uma delas. O título da página fica para o
+  // leitor de tela.
+  const top = parts.head
+    ? `<h1 class="sp-sr" id="ps-title" tabindex="-1" aria-describedby="ps-step">Início</h1>${noticeMarkup()}${offlineMarkup()}
+      ${parts.head}${parts.caughtUp}
+      <section class="sp-site-feed" aria-labelledby="sp-site-title"><p class="ps-kicker">Pesquisas do PoliMatch</p><h2 class="ps-title sp-site-title" id="sp-site-title">Suas pesquisas</h2><p class="ps-hint">${escapeText(hint)}</p>${siteFeed}</section>`
+    : `${heading("Pesquisas", "Suas pesquisas", hint)}${siteFeed}`;
   shell({
     step: "Pesquisas",
     mainClass: "ps-main--entry ps-main--feed",
     focus,
-    body: `${heading("Pesquisas", "Suas pesquisas", hint)}
-      ${parts.head}${parts.caughtUp}
-      ${entries.length ? `${parts.hasPosts ? '<p class="sp-label sp-feed-label">Pesquisas do PoliMatch</p>' : ""}<div class="ps-feed">${entries.map(feedCard).join("")}</div>` : ""}
+    body: `${top}
       ${parts.tail}
       ${retry ? '<div class="ps-cta"><button class="ps-btn" id="ps-action" data-action="init" type="button">Tentar de novo</button></div>' : ""}
       <div class="ps-home">${upcomingSectionMarkup()}</div>`,

@@ -18,6 +18,9 @@ export const escapeText = (value = "") => String(value).replace(
 const NUMBER = new Intl.NumberFormat("pt-BR");
 export const formatCount = (value) => (Number.isInteger(value) && value >= 0 ? NUMBER.format(value) : "–");
 
+/** Os pontos de uma foto no ranking: "1 ponto", "0 pontos", "2 pontos". */
+export const pointsText = (value) => `${formatCount(value)} ${value === 1 ? "ponto" : "pontos"}`;
+
 /** Há quanto tempo, curto, como no Instagram: "agora", "5 min", "3 h", "2 d", "4 sem". */
 export function relativeTime(iso, now = new Date()) {
   const then = Date.parse(iso);
@@ -123,7 +126,9 @@ export function tileMarkup(tile, { art = () => null, pinMode = false } = {}) {
   const badge = tile.pinned ? `<span class="sp-pin" title="Fixada">${PIN_ICON}<span class="sp-sr">Fixada.</span></span>` : "";
   const removed = tile.removed ? '<span class="sp-tile-flag">Fora do ar</span>' : "";
   const label = `${tile.title}${tile.kind === "site" && tile.subject ? ` (${tile.subject})` : ""}`;
-  const inner = `${media}${badge}${removed}<span class="sp-tile-title">${escapeText(tile.title)}</span>`;
+  // Como no Instagram, a peça é só a imagem; o título fica no rótulo do link.
+  // Sem imagem, o título aparece no lugar dela.
+  const inner = media ? `${media}${badge}${removed}` : `${badge}${removed}<span class="sp-tile-title">${escapeText(tile.title)}</span>`;
   if (pinMode) {
     return `<button class="sp-tile" type="button" data-social="pin-toggle" data-id="${escapeText(tile.id)}" aria-pressed="${tile.pinned}" aria-label="${escapeText(`${tile.pinned ? "Desafixar" : "Fixar"}: ${label}`)}">${inner}</button>`;
   }

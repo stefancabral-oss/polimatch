@@ -552,7 +552,19 @@ try {
     await waitStep(page, "Pesquisas");
     await page.locator(".sp-post").first().waitFor();
     const order = await page.locator(".sp-post, .sp-caughtup, .ps-feed, .sp-feed-label").evaluateAll((nodes) => nodes.map((node) => node.dataset.kind || node.className.split(" ")[0]));
-    assert.deepEqual(order.slice(0, 3), ["following", "sp-caughtup", "sp-label"], `ordem: ${order.join(", ")}`);
+    assert.deepEqual(order.slice(0, 3), ["following", "sp-caughtup", "ps-feed"], `ordem: ${order.join(", ")}`);
+    // Com posts, o feed começa neles; "Suas pesquisas" vira o cabeçalho das pesquisas do PoliMatch.
+    assert.equal(await page.locator("#ps-title").innerText(), "Início");
+    const titleBox = await page.locator("#ps-title").boundingBox();
+    assert.ok(!titleBox || (titleBox.width <= 1 && titleBox.height <= 1), "o título da página fica para o leitor de tela");
+    const firstPost = await page.locator(".sp-post").first().boundingBox();
+    const siteTitle = await page.locator(".sp-site-feed h2").boundingBox();
+    assert.equal(await page.locator(".sp-site-feed h2").innerText(), "Suas pesquisas");
+    assert.equal(await page.locator(".sp-site-feed .ps-kicker").textContent(), "Pesquisas do PoliMatch");
+    assert.ok(siteTitle.y > firstPost.y + firstPost.height, "o cabeçalho das pesquisas do site vem depois do post");
+    // Os links do post não ficam com o azul do navegador.
+    const colors = await page.locator(".sp-post").first().evaluate((post) => [getComputedStyle(post.querySelector(".sp-post-who b")).color, getComputedStyle(post.querySelector(".sp-post-go")).color]);
+    for (const color of colors) assert.notEqual(color, "rgb(0, 0, 238)", "link azul do navegador");
     assert.ok(order.indexOf("ps-feed") > order.indexOf("sp-caughtup"), "as pesquisas do site vêm depois de Você está em dia");
     assert.ok(order.lastIndexOf("suggested") > order.indexOf("ps-feed"), "as sugestões que sobram vêm depois");
     const post = page.locator(`.sp-post[data-created="${anaSurvey.id}"]`);
@@ -573,6 +585,14 @@ try {
     await waitStep(other, "Pesquisas");
     await other.locator(".sp-post").first().waitFor();
     assert.equal(await other.locator(".sp-caughtup").count(), 0);
+    // Sem post social no topo (só o patrocinado no fim), o feed é o de antes, com "Suas pesquisas" no topo.
+    const { server: quiet, bia: quietKey } = world();
+    quiet.surveys.clear();
+    const plain = await open(await newContext(quiet, { key: quietKey }));
+    await waitStep(plain, "Pesquisas");
+    await plain.locator(".ps-feed").waitFor();
+    assert.equal(await plain.locator("#ps-title").innerText(), "Suas pesquisas");
+    assert.equal(await plain.locator(".sp-site-feed").count(), 0);
   });
 
   await scenario("pesquisa criada de outra pessoa: abre do feed sem recarregar, joga pelo mesmo voto com as fotos pelo Blob, mostra o resultado e solta as fotos ao sair", async () => {
@@ -777,6 +797,8 @@ try {
     const widths = await page.locator(".sp-grid .sp-tile").evaluateAll((tiles) => tiles.map((tile) => Math.round(tile.getBoundingClientRect().width - tile.getBoundingClientRect().height)));
     assert.ok(widths.every((delta) => Math.abs(delta) <= 1), "peças quadradas");
     await photosLoaded(page, ".sp-grid img[data-photo]");
+    assert.equal(await page.locator(".sp-grid .sp-tile-title").count(), 0, "a grade é só a imagem, como no Instagram");
+    assert.equal(await page.locator(`.sp-grid a.sp-tile[href="./?c=${newer.id}"]`).getAttribute("aria-label"), "Mais nova");
     // Aba Criadas: só as criadas.
     await page.locator('[data-social="tab"][data-tab="criadas"]').click();
     assert.equal(await page.locator('[data-social="tab"][data-tab="criadas"]').getAttribute("aria-selected"), "true");
