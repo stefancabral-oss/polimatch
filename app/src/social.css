@@ -1,0 +1,946 @@
+/* Telas sociais (ICM 81, #360, e ICM 79, #359; decisão 0010). Mínimas, como
+   os apps mais usados: branco, texto escuro, linhas finas, um botão escuro
+   para a ação principal. Tudo cabe em 360 px de largura. */
+
+.sp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sp-main {
+  padding-bottom: 24px;
+}
+
+.sp-main a {
+  color: inherit;
+}
+
+/* Foto de perfil: a do Google, ou a inicial num círculo. */
+.sp-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--sp-avatar, 32px);
+  height: var(--sp-avatar, 32px);
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--ps-soft);
+  color: var(--ps-ink);
+  font-weight: 700;
+  font-size: calc(var(--sp-avatar, 32px) * 0.42);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+}
+
+.sp-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sp-avatar--brand {
+  background: var(--ps-ink);
+  color: #fff;
+}
+
+.sp-avatar--empty {
+  color: var(--ps-muted);
+}
+
+/* Botões pequenos, como os do Instagram: cinza claro; o principal, escuro. */
+.sp-actions {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+.sp-actions--end {
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.sp-btn {
+  appearance: none;
+  flex: 1;
+  min-height: 36px;
+  min-width: 0;
+  display: inline-grid;
+  place-items: center;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ps-soft);
+  color: var(--ps-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sp-btn--primary {
+  background: var(--ps-ink);
+  color: #fff;
+}
+
+.sp-btn--danger {
+  background: #b42318;
+  color: #fff;
+}
+
+.sp-btn--small {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 14px;
+  font-size: 13px;
+}
+
+.sp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sp-btn:focus-visible,
+.sp-tile:focus-visible,
+.sp-tab:focus-visible {
+  outline: 3px solid var(--ps-ink);
+  outline-offset: 2px;
+}
+
+.sp-label {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ps-muted);
+}
+
+.sp-feed-label {
+  margin-top: 22px;
+}
+
+/* A seção das pesquisas do PoliMatch, depois dos posts sociais. */
+.sp-site-feed {
+  margin-top: 28px;
+}
+
+.sp-site-title {
+  font-size: 24px;
+}
+
+.sp-note {
+  margin: 8px 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ps-muted);
+}
+
+.sp-note a,
+.sp-callout a,
+.sp-empty a {
+  font-weight: 600;
+  color: var(--ps-ink);
+}
+
+.sp-empty {
+  margin: 24px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ps-muted);
+  text-align: center;
+}
+
+.sp-callout {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ps-soft);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.sp-callout--quiet {
+  color: var(--ps-muted);
+}
+
+.sp-more {
+  display: flex;
+  justify-content: center;
+  margin: 16px 0;
+}
+
+.sp-section {
+  margin: 24px 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* Perfil ----------------------------------------------------------------- */
+
+.sp-handle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 12px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.sp-handle:focus {
+  outline: none;
+}
+
+.sp-lock {
+  display: inline-flex;
+  margin-left: 4px;
+  color: var(--ps-muted);
+  vertical-align: -2px;
+}
+
+.sp-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.sp-stats,
+.sp-insights {
+  flex: 1;
+  display: flex;
+  justify-content: space-around;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sp-stat {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sp-stat b {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-stat small {
+  font-size: 12px;
+  color: var(--ps-ink);
+  white-space: nowrap;
+}
+
+.sp-insights {
+  margin: 4px 0 12px;
+  padding: 14px 8px;
+  border: 1px solid var(--ps-line);
+  border-radius: 14px;
+}
+
+.sp-follows-you {
+  display: inline-block;
+  margin: 10px 0 0;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--ps-soft);
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.sp-tabs {
+  display: flex;
+  margin: 16px -16px 0;
+  border-top: 1px solid var(--ps-line);
+}
+
+.sp-tab {
+  appearance: none;
+  flex: 1;
+  min-height: 44px;
+  border: 0;
+  border-top: 2px solid transparent;
+  margin-top: -1px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ps-muted);
+  cursor: pointer;
+}
+
+.sp-tab[aria-selected="true"] {
+  border-top-color: var(--ps-ink);
+  color: var(--ps-ink);
+}
+
+.sp-pinbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--ps-muted);
+}
+
+.sp-pinbar .ps-link {
+  margin-left: auto;
+}
+
+/* A grade de 3 colunas, quadrada, encostada nas bordas como no Instagram. */
+.sp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 -16px;
+}
+
+.sp-grid--photos {
+  margin: 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.sp-tile {
+  appearance: none;
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--ps-soft);
+  color: #fff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sp-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+
+.sp-tile-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 6px 5px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.62));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sp-pin {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+
+.sp-tile-flag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.sp-grid.is-pinning .sp-tile[aria-pressed="false"] img {
+  opacity: 0.55;
+}
+
+.sp-grid.is-pinning .sp-tile[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 3px var(--ps-ink);
+}
+
+.sp-locked {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 28px 0;
+  color: var(--ps-muted);
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.sp-locked svg {
+  width: 40px;
+  height: 40px;
+  padding: 10px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  box-sizing: content-box;
+}
+
+.sp-locked b {
+  color: var(--ps-ink);
+}
+
+/* Buscar e listas de pessoas -------------------------------------------- */
+
+.sp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  padding: 0 12px;
+  min-height: 42px;
+  border-radius: 12px;
+  background: var(--ps-soft);
+  color: var(--ps-muted);
+}
+
+.sp-search input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ps-ink);
+  outline: none;
+}
+
+.sp-search:focus-within {
+  box-shadow: 0 0 0 2px var(--ps-ink);
+}
+
+.sp-people,
+.sp-activities {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sp-person,
+.sp-activity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+}
+
+.sp-person > a,
+.sp-activity > a,
+.sp-activity-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  text-decoration: none;
+}
+
+.sp-person-text {
+  display: grid;
+  min-width: 0;
+}
+
+.sp-person-text b {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-person-text small,
+.sp-activity-text small {
+  font-size: 13px;
+  color: var(--ps-muted);
+}
+
+.sp-activity-text {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.sp-pair {
+  display: flex;
+  gap: 6px;
+}
+
+/* Criar ------------------------------------------------------------------ */
+
+.sp-create .ps-field input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--ps-line);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+
+.sp-create .ps-field small {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.sp-picks {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+
+.sp-pick {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ps-soft);
+}
+
+.sp-pick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sp-pick-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  font-size: 11px;
+  text-align: center;
+  color: var(--ps-muted);
+}
+
+.sp-pick[data-status="failed"] {
+  outline: 2px solid #b42318;
+  outline-offset: -2px;
+}
+
+.sp-pick-ok {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 11px;
+}
+
+.sp-pick-remove {
+  appearance: none;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 0;
+}
+
+.sp-pick-remove::before {
+  content: "×";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.sp-pick--add label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  border: 1.5px dashed #c4c7cc;
+  border-radius: 10px;
+  color: var(--ps-ink);
+  cursor: pointer;
+}
+
+.sp-pick--add label span {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.sp-pick--add label small {
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.sp-pick--add label[aria-disabled="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.sp-pick--add:focus-within label {
+  outline: 3px solid var(--ps-ink);
+  outline-offset: -3px;
+}
+
+/* O campo de arquivo fica fora da vista: a etiqueta "+" abre a galeria. */
+.sp-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sp-progress {
+  margin: 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sp-create-go {
+  margin-top: 16px;
+}
+
+/* Feed ------------------------------------------------------------------- */
+
+.sp-posts {
+  display: grid;
+  gap: 18px;
+  margin-top: 8px;
+}
+
+.sp-post {
+  margin: 0 -16px;
+  border-bottom: 1px solid var(--ps-line);
+  padding-bottom: 12px;
+}
+
+.sp-post-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px 8px;
+}
+
+.sp-post-owner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.sp-post-who {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.sp-post-who b {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-post-who small {
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.sp-post-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  background: var(--ps-soft);
+  overflow: hidden;
+}
+
+.sp-post-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sp-post-media--fan {
+  aspect-ratio: auto;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.sp-post-media--fan .ps-card {
+  width: 30%;
+  flex: none;
+}
+
+.sp-post-count {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sp-post-body {
+  display: grid;
+  gap: 2px;
+  padding: 10px 16px 0;
+}
+
+.sp-post-body b {
+  font-size: 15px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.sp-post-body small {
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+/* Os links do post seguem o resto do feed: o nome em tinta, a ação na cor
+   do "Começar ›" das pesquisas do PoliMatch. */
+.sp-post a {
+  color: inherit;
+}
+
+.sp-post .sp-post-go {
+  color: var(--ps-green);
+}
+
+.sp-post-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sp-caughtup {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 20px 0 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.sp-check {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 2px solid var(--ps-ink);
+  border-radius: 50%;
+}
+
+.sp-caughtup b {
+  font-size: 16px;
+}
+
+.sp-caughtup small {
+  font-size: 13px;
+  color: var(--ps-muted);
+}
+
+/* Pesquisa criada: quem criou, sobre a entrada. */
+.sp-byline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.sp-byline a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.sp-report-link,
+.sp-danger-link {
+  font-size: 13px;
+  color: var(--ps-muted);
+}
+
+.sp-danger-link {
+  color: #b42318;
+}
+
+/* Insights --------------------------------------------------------------- */
+
+.sp-rank {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.sp-rank li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sp-rank-photo {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ps-soft);
+}
+
+.sp-rank-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sp-rank-text {
+  display: grid;
+}
+
+.sp-rank-text small {
+  font-size: 12px;
+  color: var(--ps-muted);
+}
+
+.sp-confirm {
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px solid var(--ps-line);
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.sp-confirm p {
+  margin: 0 0 4px;
+}
+
+/* Folha de denúncia ------------------------------------------------------ */
+
+.sp-sheet {
+  width: min(100% - 24px, 420px);
+  max-height: calc(100dvh - 48px);
+  margin: auto auto max(12px, env(safe-area-inset-bottom));
+  padding: 18px 16px 16px;
+  border: 0;
+  border-radius: 18px;
+  color: #111418;
+  background: #fff;
+  font-family: inherit;
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+.sp-sheet::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.sp-sheet h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.sp-sheet p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #4b5563;
+}
+
+.sp-sheet-list {
+  display: grid;
+  margin: 0 0 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.sp-sheet-list button {
+  appearance: none;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fff;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  color: #111418;
+  cursor: pointer;
+}
+
+.sp-sheet-list button:last-child {
+  border-bottom: 0;
+}
+
+.sp-sheet .sp-btn {
+  width: 100%;
+}

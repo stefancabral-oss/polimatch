@@ -140,28 +140,33 @@ test("o menu tem um botão de fechar e o botão que abre diz o que faz", () => {
   assert.match(menuButtonMarkup(), /^<button class="pm-menu-btn" type="button" data-action="menu" aria-haspopup="dialog" aria-label="Abrir menu">/);
 });
 
-test("Meu perfil aparece no menu só com conta Google, logo depois de Início", () => {
+test("Meu perfil e Editar perfil aparecem no menu só com conta Google, logo depois de Início (ICM 79)", () => {
   for (const account of ["none", "anonymous"]) {
-    assert.doesNotMatch(menuMarkup({ account, googleReady: true }), /meu-perfil\.html|Meu perfil/, account);
+    assert.doesNotMatch(menuMarkup({ account, googleReady: true }), /meu-perfil\.html|Meu perfil|v=perfil/, account);
   }
   const markup = menuMarkup({ account: "google" });
-  assert.match(markup, /<a class="pm-item" href="\.\/"><span>Início<\/span><i aria-hidden="true">›<\/i><\/a>\s*<a class="pm-item" href="\.\/meu-perfil\.html"><span>Meu perfil<\/span><i aria-hidden="true">›<\/i><\/a>/);
-  assert.equal(markup.match(/class="pm-item"/g).length, PHOTO_SURVEYS.length + 4);
+  assert.match(markup, /<a class="pm-item" href="\.\/"><span>Início<\/span><i aria-hidden="true">›<\/i><\/a>\s*<a class="pm-item" href="\.\/\?v=perfil"><span>Meu perfil<\/span><i aria-hidden="true">›<\/i><\/a><a class="pm-item" href="\.\/meu-perfil\.html"><span>Editar perfil<\/span>/);
+  assert.equal(markup.match(/class="pm-item"/g).length, PHOTO_SURVEYS.length + 5);
   const marked = [...menuMarkup({ account: "google", current: "profile" }).matchAll(/href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
-  assert.deepEqual(marked, ["./meu-perfil.html"]);
+  assert.deepEqual(marked, ["./?v=perfil"]);
 });
 
-test("o rodapé só existe com conta Google, com Início e Perfil, e marca a página atual (ICM 77)", () => {
+test("o rodapé só existe com conta Google, com os cinco botões do Instagram, e marca a página atual (ICM 79 e 81)", () => {
   for (const account of ["none", "anonymous"]) assert.equal(tabBarMarkup({ account, current: "home" }), "", account);
-  const links = (markup) => [...markup.matchAll(/<a class="pm-tab" href="([^"]+)"( aria-current="page")?>(<svg[^]*?<\/svg>)<span>([^<]+)<\/span><\/a>/g)]
+  const links = (markup) => [...markup.matchAll(/<a class="pm-tab(?: pm-tab--create)?" href="([^"]+)"( aria-current="page")?>(<svg[^]*?<\/svg>)<span>([^<]+)<\/span><\/a>/g)]
     .map(([, href, current, icon, text]) => ({ href, current: Boolean(current), icon: icon.includes('aria-hidden="true"'), text }));
   assert.deepEqual(links(tabBarMarkup({ account: "google", current: "home" })), [
     { href: "./", current: true, icon: true, text: "Início" },
-    { href: "./meu-perfil.html", current: false, icon: true, text: "Perfil" },
+    { href: "./?v=buscar", current: false, icon: true, text: "Buscar" },
+    { href: "./?v=criar", current: false, icon: true, text: "Criar" },
+    { href: "./?v=atividade", current: false, icon: true, text: "Atividade" },
+    { href: "./?v=perfil", current: false, icon: true, text: "Perfil" },
   ]);
-  assert.deepEqual(links(tabBarMarkup({ account: "google", current: "profile" })).map((link) => link.current), [false, true]);
+  for (const [current, index] of [["search", 1], ["create", 2], ["activity", 3], ["profile", 4]]) {
+    assert.deepEqual(links(tabBarMarkup({ account: "google", current })).map((link) => link.current), [0, 1, 2, 3, 4].map((at) => at === index), current);
+  }
   for (const current of ["how", "credits", "public-profile", PHOTO_SURVEYS[0].id, ""]) {
-    assert.doesNotMatch(tabBarMarkup({ account: "google", current }), /aria-current/, `${current}: nem Início nem Perfil é a página atual`);
+    assert.doesNotMatch(tabBarMarkup({ account: "google", current }), /aria-current/, `${current}: nenhum botão é a página atual`);
   }
 });
 

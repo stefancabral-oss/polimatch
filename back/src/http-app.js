@@ -752,6 +752,8 @@ export function createHttpApp({
     if (!isPhotoSurveyNext(next)) throw photoSurveyRefusal("pedido de sorteio inválido", "PHOTO_SURVEY_DRAW_INVALID", "next");
     return ok(await store.createdSurveyDraw(recoveryKey, param(req, "surveyId"), { now: clock(), ...(next === undefined ? {} : { next }) }));
   }));
+  // O resultado da pessoa na pesquisa criada (ICM 81, #360): só leitura.
+  app.get("/api/social/surveys/:surveyId/result", social(async (req, recoveryKey) => ok(await store.createdSurveyResult(recoveryKey, param(req, "surveyId")))));
   app.post("/api/social/surveys/:surveyId/response", social(async (req, recoveryKey) => {
     const { answerId, pickIds, championId, round } = req.body || {};
     if (!isPhotoSurveyRound(round)) throw photoSurveyRefusal("resposta não corresponde ao sorteio", "PHOTO_SURVEY_RESPONSE_INVALID", "round");

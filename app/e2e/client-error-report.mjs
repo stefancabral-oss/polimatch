@@ -4,7 +4,7 @@
 // "Créditos das fotos", "Meu perfil" e o perfil público). Desde a ICM 77
 // (#356) também com conta Google: o feed com o rodapé e, depois de abrir uma
 // pesquisa sem recarregar, a página da pesquisa; o relato leva só o caminho,
-// sem o `?p=` nem a sessão.
+// sem o `?p=` nem a sessão. Desde a ICM 81 (#360), também a tela Buscar.
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { PHOTO_SURVEYS, publicPhotoSurvey } from "../../shared/photo-survey.js";
@@ -32,6 +32,9 @@ const pages = [
   { file: "", path: "/", ready: ".ps-feed-card", account: true },
   { file: "", path: "/", ready: ".ps-feed-card", account: true, open: SURVEY.id },
   { file: "meu-perfil.html", path: "/meu-perfil.html", ready: "#pf-state", account: true },
+  // As telas sociais (ICM 81, #360): Buscar, com a API sem as rotas sociais; o
+  // relato leva só o caminho, sem o `?v=`.
+  { file: "?v=buscar", path: "/", ready: "#sp-search", account: true },
 ];
 
 const PROFILE = { enabled: false, handle: null, consentVersion: null, consentedAt: null, surveys: [], firstPlaces: [], canEnable: true };
@@ -59,7 +62,7 @@ try {
 
     await page.goto(new URL(target.file, appUrl).href, { waitUntil: "domcontentloaded" });
     await page.locator(target.ready).first().waitFor();
-    if (target.account) assert.equal(await page.locator("nav.pm-tabbar a").count(), 2, `${target.path}: o rodapé de quem entrou`);
+    if (target.account) assert.equal(await page.locator("nav.pm-tabbar a").count(), 5, `${target.path}: o rodapé de quem entrou`);
     if (target.open) {
       await page.evaluate(() => { window.__mesmaPagina = true; });
       await page.locator(`.ps-feed-card[data-survey="${target.open}"]`).click();
@@ -93,6 +96,7 @@ try {
       assert.equal(body.includes("pm2_"), false, `${target.path}: chave do jogador no relato`);
       assert.equal(body.includes("pms_"), false, `${target.path}: sessão da conta no relato`);
       assert.equal(body.includes("?p="), false, `${target.path}: endereço da pesquisa no relato`);
+      assert.equal(body.includes("?v="), false, `${target.path}: endereço da tela social no relato`);
       assert.equal(body.includes("?v=1"), false, `${target.path}: query string no relato`);
       const report = JSON.parse(body);
       assert.deepEqual(Object.keys(report), REPORT_KEYS);

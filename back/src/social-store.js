@@ -853,6 +853,16 @@ export function socialStore({
     },
 
     /**
+     * O resultado da própria pessoa na pesquisa criada (ICM 81, #360): o mesmo
+     * de `GET /api/photo-surveys/:id/result`, só com as escolhas dela. As
+     * recusas são as do sorteio (sessão, cadastro, quem vê, quem criou).
+     */
+    async createdSurveyResult(recoveryKey, surveyId) {
+      const { row, engine } = await createdSurveyEngine(surveyId);
+      return engine.photoSurveyResult(recoveryKey, row.id);
+    },
+
+    /**
      * Insights de quem criou (escolha 4): pessoas, rodadas e ranking somado em
      * blocos de 5 pessoas. Cada pessoa é a identidade (jogador mais os
      * incorporados a ele), e em cada rodada vale a resposta mais antiga.
