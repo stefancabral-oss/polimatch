@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 import { PROFILE_CONSENT_VERSION } from "../../shared/profile.js";
 import {
@@ -12,6 +13,8 @@ import {
   feedHref,
   handleFromSearch,
   handleLockedOutcome,
+  ownProfileCards,
+  profileGridMarkup,
   profileLink,
   profileRefusal,
   profileState,
@@ -170,4 +173,45 @@ test("o endereço do cartão do feed: Ver meu resultado pede o resultado; os out
     ["Ver meu resultado", `./?p=${FOURTH}&ver=resultado`],
   ]);
   assert.equal(feedHref({ id: FIRST, label: "Começar", firstCardId: "" }), `./?p=${FIRST}`);
+});
+
+test("Meu perfil mostra as pesquisas marcadas e respondidas, na ordem do site (ICM 77)", () => {
+  const profile = profileState({ firstPlaces: [{ surveyId: THIRD, cardId: "c3" }, { surveyId: FIRST, cardId: "c1" }] });
+  assert.deepEqual(ownProfileCards(profile, [THIRD, SECOND, FIRST]).map((card) => [card.surveyId, card.cardId]), [[FIRST, "c1"], [THIRD, "c3"]], "a marcada sem resposta não aparece");
+  assert.deepEqual(ownProfileCards(profile, [FOURTH]), [], "a respondida sem marca não aparece");
+  assert.deepEqual(ownProfileCards(profile, new Set([FIRST])).map((card) => card.subject), [PHOTO_SURVEYS[0].subject]);
+  assert.deepEqual(ownProfileCards(null, [FIRST]), []);
+});
+
+test("a grade do perfil é a mesma marcação no perfil público e em Meu perfil, com o texto escapado (ICM 77)", () => {
+  const art = () => ({ name: "A <b>", src: "/a.webp", srcset: "/a.webp 1x", width: 530, height: 742 });
+  assert.equal(profileGridMarkup([], art), "");
+  const markup = profileGridMarkup([{ surveyId: FIRST, cardId: "x", subject: "Política & <i>" }], art);
+  assert.match(markup, /^<ul class="ps-profile-grid"><li><span class="ps-card" role="img" aria-label="A &lt;b&gt;"><img src="\/a\.webp"/);
+  assert.match(markup, /<small>Política &amp; &lt;i&gt;<\/small><\/li><\/ul>$/);
+  const publicPage = readFileSync(new URL("./public-profile-page.js", import.meta.url), "utf8");
+  const myPage = readFileSync(new URL("./my-profile-page.js", import.meta.url), "utf8");
+  assert.match(publicPage, /profileGridMarkup\(/);
+  assert.match(myPage, /profileGridMarkup\(/);
+  assert.doesNotMatch(myPage, /Ver como os outros veem/, "sai o botão de ver como os outros veem");
+});
+
+test("Como funciona diz que a escolha da final registra a rodada (ICM 77)", () => {
+  const page = readFileSync(new URL("../como-funciona.html", import.meta.url), "utf8");
+  assert.match(page, /<li><b>3<\/b><span>São quatro telas e uma final; a escolha da final registra a rodada\.<\/span><\/li>/);
+  assert.match(page, /<li><b>4<\/b><span>Dá para voltar e trocar até a final\.<\/span><\/li>/);
+  assert.doesNotMatch(page, /confirma/);
+});
+
+test("pesquisa concluída pela pessoa: no feed fica Concluída e só leva ao resultado", async () => {
+  const { feedEntries, profileState, feedHref } = await import("./profile-view.js");
+  const { PHOTO_SURVEYS } = await import("../../shared/photo-survey.js");
+  const [a, b] = PHOTO_SURVEYS;
+  const profile = profileState({ firstPlaces: [{ surveyId: a.id, cardId: a.cardIds[0], done: true }, { surveyId: b.id, cardId: b.cardIds[0], done: false }] });
+  assert.deepEqual([...profile.done], [a.id]);
+  const entries = feedEntries([{ id: a.id, status: "open" }, { id: b.id, status: "open" }], { firstPlaces: profile.firstPlaces, doneIds: profile.done, pendingIds: [a.id] });
+  assert.equal(entries[0].status, "done");
+  assert.equal(entries[0].label, "Ver meu resultado");
+  assert.match(feedHref(entries[0]), /ver=resultado/);
+  assert.equal(entries[1].status, "open");
 });

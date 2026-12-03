@@ -222,3 +222,177 @@
   line-height: 1.4;
   color: #374151;
 }
+
+/* Rodapé com botões rápidos (ICM 77, #356): "Início" e "Perfil", só para quem
+   entrou com Google. Fica preso ao pé da janela, por cima da área segura do
+   celular. A altura dele sai da altura útil das telas (`--ps-view`), e o
+   `body` ganha o mesmo espaço embaixo: nenhum botão fica atrás do rodapé. */
+body.pm-has-tabbar {
+  --pm-tabbar-h: calc(58px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: var(--pm-tabbar-h);
+}
+
+body.pm-has-tabbar .ps-shell {
+  --ps-view: calc(100vh - var(--pm-tabbar-h));
+}
+
+@supports (height: 100dvh) {
+  body.pm-has-tabbar .ps-shell {
+    --ps-view: calc(100dvh - var(--pm-tabbar-h));
+  }
+}
+
+/* Os botões presos ao pé da tela param em cima do rodapé, não atrás dele, e
+   a folga da área segura fica com o rodapé. */
+body.pm-has-tabbar .ps-stack {
+  bottom: var(--pm-tabbar-h);
+  padding-bottom: 14px;
+}
+
+body.pm-has-tabbar .ps-foot {
+  padding-bottom: 6px;
+}
+
+/* A tela de voto perde a altura do rodapé: o cabeçalho e as margens encolhem
+   um pouco, para as quatro cartas continuarem grandes. `--ps-chrome` é o que
+   não é carta, como em photo-survey.css, já com essas medidas. */
+body.pm-has-tabbar .ps-shell {
+  --ps-chrome: 230px;
+}
+
+/* Com aviso (uma falha no envio da final, por exemplo), as cartas encolhem o
+   que for preciso para "Tentar de novo" ficar à vista acima do rodapé. */
+body.pm-has-tabbar .ps-main:has(.ps-notice:not([hidden])) {
+  --ps-chrome: 340px;
+}
+
+body.pm-has-tabbar .ps-main:has(.ps-notice:not([hidden])) .ps-grid {
+  max-width: max(160px, calc((var(--ps-view) - var(--ps-chrome) - 12px) * 0.7143 + 12px));
+}
+
+@media (min-height: 601px) {
+  body.pm-has-tabbar .ps-shell {
+    padding-top: max(12px, env(safe-area-inset-top));
+  }
+
+  body.pm-has-tabbar .ps-bar {
+    margin: 10px 0 14px;
+  }
+
+  body.pm-has-tabbar .ps-grid {
+    margin-top: 12px;
+  }
+}
+
+@media (max-height: 600px) {
+  body.pm-has-tabbar .ps-shell {
+    --ps-chrome: 188px;
+  }
+
+  body.pm-has-tabbar .ps-main:has(.ps-notice:not([hidden])) {
+    --ps-chrome: 300px;
+  }
+
+  body.pm-has-tabbar .ps-main:has(.ps-notice:not([hidden])) .ps-grid {
+    max-width: max(140px, calc((var(--ps-view) - var(--ps-chrome) - 12px) * 0.7143 + 12px));
+  }
+}
+
+body.pm-has-tabbar .ps-main--entry {
+  padding-bottom: 14px;
+}
+
+.pm-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  height: var(--pm-tabbar-h, 58px);
+  padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom, 0px) max(8px, env(safe-area-inset-left));
+  border-top: 1px solid #e5e7eb;
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.pm-tabbar[hidden] {
+  display: none;
+}
+
+.pm-tab {
+  flex: 1;
+  max-width: 220px;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: #6b7280;
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pm-tab svg {
+  display: block;
+  flex: none;
+}
+
+.pm-tab[aria-current="page"] {
+  color: #111418;
+}
+
+.pm-tab[aria-current="page"] svg {
+  color: #08805a;
+}
+
+.pm-tab:focus-visible {
+  outline: 3px solid #111418;
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+
+/* Janela muito baixa (celular deitado): o rodapé sai e a tela de voto fica
+   com a altura toda. O menu e a marca continuam levando ao início. */
+@media (max-height: 500px) {
+  body.pm-has-tabbar {
+    --pm-tabbar-h: 0px;
+    padding-bottom: 0;
+  }
+
+  .pm-tabbar {
+    display: none;
+  }
+}
+
+/* "Como funciona" com o rodapé, em tela baixa: os espaços encolhem mais um
+   pouco, para a lista, a nota e o botão continuarem cabendo sem rolar também
+   com uma fonte de sistema mais larga. */
+@media (max-height: 700px) {
+  body.pm-has-tabbar .ps-shell[data-view="how"] .ps-main--entry {
+    padding-top: 4px;
+    padding-bottom: 0;
+  }
+
+  body.pm-has-tabbar .ps-shell[data-view="how"] .ps-list {
+    gap: 4px;
+  }
+
+  body.pm-has-tabbar .ps-shell[data-view="how"] .pm-note {
+    padding: 10px 14px;
+  }
+
+  body.pm-has-tabbar .ps-shell[data-view="how"] .ps-stack {
+    padding: 10px 0 6px;
+  }
+}

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
-import { UPCOMING_SURVEYS, accountKind, menuButtonMarkup, menuMarkup, upcomingMarkup, upcomingSectionMarkup } from "./site-menu.js";
+import { UPCOMING_SURVEYS, accountKind, menuButtonMarkup, menuMarkup, tabBarMarkup, upcomingMarkup, upcomingSectionMarkup } from "./site-menu.js";
 
 test("o tipo de conta sai do prefixo da chave guardada no aparelho", () => {
   assert.equal(accountKind("pms_sessaoGoogle"), "google");
@@ -149,4 +149,29 @@ test("Meu perfil aparece no menu só com conta Google, logo depois de Início", 
   assert.equal(markup.match(/class="pm-item"/g).length, PHOTO_SURVEYS.length + 4);
   const marked = [...menuMarkup({ account: "google", current: "profile" }).matchAll(/href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
   assert.deepEqual(marked, ["./meu-perfil.html"]);
+});
+
+test("o rodapé só existe com conta Google, com Início e Perfil, e marca a página atual (ICM 77)", () => {
+  for (const account of ["none", "anonymous"]) assert.equal(tabBarMarkup({ account, current: "home" }), "", account);
+  const links = (markup) => [...markup.matchAll(/<a class="pm-tab" href="([^"]+)"( aria-current="page")?>(<svg[^]*?<\/svg>)<span>([^<]+)<\/span><\/a>/g)]
+    .map(([, href, current, icon, text]) => ({ href, current: Boolean(current), icon: icon.includes('aria-hidden="true"'), text }));
+  assert.deepEqual(links(tabBarMarkup({ account: "google", current: "home" })), [
+    { href: "./", current: true, icon: true, text: "Início" },
+    { href: "./meu-perfil.html", current: false, icon: true, text: "Perfil" },
+  ]);
+  assert.deepEqual(links(tabBarMarkup({ account: "google", current: "profile" })).map((link) => link.current), [false, true]);
+  for (const current of ["how", "credits", "public-profile", PHOTO_SURVEYS[0].id, ""]) {
+    assert.doesNotMatch(tabBarMarkup({ account: "google", current }), /aria-current/, `${current}: nem Início nem Perfil é a página atual`);
+  }
+});
+
+test("o rodapé é montado pelo menu, num nav com rótulo, e dá espaço embaixo das telas (ICM 77)", () => {
+  const source = readFileSync(new URL("./site-menu.js", import.meta.url), "utf8");
+  assert.match(source, /nav\.setAttribute\("aria-label", "Atalhos"\)/);
+  assert.match(source, /classList\.toggle\("pm-has-tabbar"/);
+  const css = readFileSync(new URL("./site-menu.css", import.meta.url), "utf8");
+  assert.match(css, /env\(safe-area-inset-bottom/);
+  assert.match(css, /body\.pm-has-tabbar \{[^}]*padding-bottom: var\(--pm-tabbar-h\)/);
+  assert.match(css, /body\.pm-has-tabbar \.ps-stack \{[^}]*bottom: var\(--pm-tabbar-h\)/, "os botões presos ao pé param em cima do rodapé");
+  assert.match(css, /\.pm-tab \{[^}]*min-height: 48px/, "botões de toque com pelo menos 44 px");
 });

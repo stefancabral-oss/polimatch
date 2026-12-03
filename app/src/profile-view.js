@@ -5,6 +5,11 @@
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 import { isValidHandle, normalizeHandle } from "../../shared/profile.js";
 
+const escapeText = (value = "") => String(value).replace(
+  /[&<>"']/g,
+  (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character],
+);
+
 export const PROFILE_ORIGIN = "https://polimatch.com.br";
 
 /** O endereço público do perfil, que a pessoa copia. */
@@ -26,9 +31,12 @@ const knownSurvey = (id) => PHOTO_SURVEYS.some((survey) => survey.id === id);
 export function profileState(raw, known = () => true) {
   const surveys = Array.isArray(raw?.surveys) ? raw.surveys.filter((id) => typeof id === "string" && knownSurvey(id)) : [];
   const firstPlaces = new Map();
+  // As pesquisas que a pessoa concluiu: viu todos os confrontos.
+  const done = new Set();
   for (const entry of Array.isArray(raw?.firstPlaces) ? raw.firstPlaces : []) {
     if (knownSurvey(entry?.surveyId) && typeof entry.cardId === "string" && known(entry.cardId) && !firstPlaces.has(entry.surveyId)) {
       firstPlaces.set(entry.surveyId, entry.cardId);
+      if (entry.done === true) done.add(entry.surveyId);
     }
   }
   return {
@@ -37,6 +45,7 @@ export function profileState(raw, known = () => true) {
     consentVersion: typeof raw?.consentVersion === "string" ? raw.consentVersion : "",
     surveys: [...new Set(surveys)],
     firstPlaces,
+    done,
     canEnable: raw?.canEnable === true,
   };
 }
@@ -49,9 +58,13 @@ export function profileState(raw, known = () => true) {
  * "Continuar" para quem tem escolha pela metade neste aparelho numa pesquisa
  * aberta, "Ver meu resultado" para quem respondeu, e "Começar" para o resto.
  */
-export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], pendingIds = [] } = {}) {
+export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], pendingIds = [], doneIds = new Set() } = {}) {
   return (Array.isArray(views) ? views : [])
     .map((view) => {
+      // Concluída para a pessoa (viu todos os confrontos): só o resultado.
+      if (view.status === "open" && doneIds.has(view.id) && firstPlaces.get(view.id)) {
+        return { id: view.id, status: "done", label: "Ver meu resultado", firstCardId: firstPlaces.get(view.id) };
+      }
       const open = view.status === "open";
       const firstCardId = firstPlaces.get(view.id) || "";
       const answered = Boolean(firstCardId) || answeredIds.includes(view.id);
@@ -155,4 +168,33 @@ export function publicProfileCards(raw, known = () => true) {
     });
   }
   return cards;
+}
+
+/**
+ * As cartas do próprio perfil, em "Meu perfil" (ICM 77, #356): as pesquisas
+ * de `surveyIds` que a pessoa já respondeu, na ordem do site, com a primeira
+ * colocada dela. É o que o perfil público mostra quando `surveyIds` são as
+ * marcações gravadas e o perfil está ligado. O assunto e a pergunta saem da
+ * definição da pesquisa no app.
+ */
+export function ownProfileCards(profile, surveyIds, surveys = PHOTO_SURVEYS) {
+  const marked = new Set(surveyIds);
+  const firstPlaces = profile?.firstPlaces instanceof Map ? profile.firstPlaces : new Map();
+  return surveys
+    .filter((survey) => marked.has(survey.id) && firstPlaces.has(survey.id))
+    .map((survey) => ({ surveyId: survey.id, cardId: firstPlaces.get(survey.id), subject: survey.subject, question: survey.question }));
+}
+
+/**
+ * A grade de cartas do perfil, a mesma no perfil público e em "Meu perfil":
+ * uma carta por pesquisa, com o assunto embaixo. `art` devolve a arte de uma
+ * carta (`name`, `src`, `srcset`, `width`, `height`). Sem carta, texto vazio.
+ */
+export function profileGridMarkup(cards, art) {
+  if (!cards.length) return "";
+  const item = (card) => {
+    const image = art(card.cardId);
+    return `<li><span class="ps-card" role="img" aria-label="${escapeText(image.name)}"><img src="${escapeText(image.src)}" srcset="${escapeText(image.srcset)}" sizes="(max-width: 440px) 30vw, 132px" width="${image.width}" height="${image.height}" alt="" decoding="async" draggable="false"></span><small>${escapeText(card.subject)}</small></li>`;
+  };
+  return `<ul class="ps-profile-grid">${cards.map(item).join("")}</ul>`;
 }

@@ -82,10 +82,52 @@ export function menuMarkup({ account = "none", googleReady = false, busy = false
     ${accountMarkup({ account, googleReady, busy, error })}`;
 }
 
+// Rodapé com botões rápidos (ICM 77, #356, decisão 0009): "Início" (o feed) e
+// "Perfil" ("Meu perfil"), só para quem entrou com Google.
+const HOME_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>';
+const PROFILE_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>';
+
+/**
+ * A marcação do rodapé. Só sai com conta Google; sem ela, texto vazio.
+ * `current` é o mesmo do menu: "home" marca "Início" (o feed) e "profile"
+ * marca "Perfil" com `aria-current="page"`. Nas outras páginas (uma pesquisa,
+ * "Como funciona", créditos, o perfil de outra pessoa) nenhum dos dois é a
+ * página atual.
+ */
+export function tabBarMarkup({ account = "none", current = "" } = {}) {
+  if (account !== "google") return "";
+  const here = (page) => (current === page ? ' aria-current="page"' : "");
+  return `<a class="pm-tab" href="./"${here("home")}>${HOME_ICON}<span>Início</span></a><a class="pm-tab" href="./meu-perfil.html"${here("profile")}>${PROFILE_ICON}<span>Perfil</span></a>`;
+}
+
+/**
+ * Monta o rodapé fixo e devolve como atualizá-lo. A classe `pm-has-tabbar` no
+ * `body` dá às telas o espaço de baixo, para o rodapé não cobrir botão. O
+ * rodapé acompanha a conta: entrar, sair e a outra aba.
+ */
+function mountTabBar(currentPage) {
+  const nav = document.createElement("nav");
+  nav.className = "pm-tabbar";
+  nav.setAttribute("aria-label", "Atalhos");
+  document.body.append(nav);
+  function refresh() {
+    const markup = tabBarMarkup({ account: accountKind(readKey()), current: currentPage() });
+    if (nav.innerHTML !== markup) nav.innerHTML = markup;
+    nav.hidden = !markup;
+    document.body.classList.toggle("pm-has-tabbar", Boolean(markup));
+  }
+  refresh();
+  window.addEventListener("storage", (event) => {
+    if (event.key === IDENTITY_KEY || event.key === null) refresh();
+  });
+  return refresh;
+}
+
 /**
  * Monta o menu dentro de `host` e devolve como abri-lo. `onIdentityChange` é
  * chamada depois de a pessoa entrar ou sair, com a chave do aparelho já
- * atualizada.
+ * atualizada. Desde a ICM 77 (#356) o menu monta também o rodapé de quem
+ * entrou com Google.
  */
 export function mountSiteMenu({ host = document.body, current = "", onIdentityChange = () => {} } = {}) {
   // `current` pode ser um valor ou uma função: a página da pesquisa troca de
@@ -99,6 +141,7 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
   host.append(dialog);
   const state = { busy: false, error: "" };
   let opener = null;
+  const refreshTabBar = mountTabBar(currentPage);
   // Sem `showModal` (Safari antes do 15.4) o painel abre pelo atributo: perde
   // o foco preso, mas continua sendo a saída de quem precisa entrar na conta.
   const modal = typeof dialog.showModal === "function" && typeof dialog.close === "function";
@@ -145,6 +188,7 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
     }
     state.busy = false;
     render();
+    refreshTabBar();
     onIdentityChange();
   }
 
@@ -172,6 +216,7 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
     if (readKey() === key) safeStorage.remove(IDENTITY_KEY);
     state.busy = false;
     render();
+    refreshTabBar();
     onIdentityChange();
   }
 
@@ -225,5 +270,7 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
     if ((event.key === IDENTITY_KEY || event.key === null) && isOpen() && !state.busy) render();
   });
 
-  return { open, close };
+  // `refresh` refaz o rodapé: a página da pesquisa troca de visão sem
+  // recarregar, e a marcação de "Início" acompanha.
+  return { open, close, refresh: refreshTabBar };
 }

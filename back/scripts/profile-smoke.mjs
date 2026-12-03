@@ -113,7 +113,7 @@ try {
 
   // --- Resultado: só leitura, mesmas recusas do sorteio ---
   let before = await allRows();
-  assert.deepEqual(await store.photoSurveyResult(ana.token, POLITICS.id), { surveyId: POLITICS.id, answeredRounds: 0, ranking: [] });
+  assert.deepEqual(await store.photoSurveyResult(ana.token, POLITICS.id), { surveyId: POLITICS.id, answeredRounds: 0, seenAll: false, ranking: [] });
   await rejectsWith(store.photoSurveyResult(carla.token, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
   await rejectsWith(store.photoSurveyResult(visitor.recoveryKey, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
   await rejectsWith(store.photoSurveyResult(ana.token, "nao-existe"), 404, "PHOTO_SURVEY_NOT_FOUND");
@@ -127,7 +127,7 @@ try {
   assert.equal((await store.photoSurveyDraw(ana.token, POLITICS.id, { next: true })).round, 4);
   before = await allRows();
   const result = await store.photoSurveyResult(ana.token, POLITICS.id);
-  assert.deepEqual(result, { surveyId: POLITICS.id, answeredRounds: 3, ranking: expectedRanking(POLITICS, anaPolitics) });
+  assert.deepEqual(result, { surveyId: POLITICS.id, answeredRounds: 3, seenAll: false, ranking: expectedRanking(POLITICS, anaPolitics) });
   assert.deepEqual(await allRows(), before);
 
   // --- Meu perfil: nasce desligado e ler não cria linha ---
@@ -135,9 +135,9 @@ try {
   assert.deepEqual(fresh, {
     enabled: false, handle: null, consentVersion: null, consentedAt: null, surveys: [],
     firstPlaces: [
-      { surveyId: POLITICS.id, cardId: result.ranking[0].cardId },
-      { surveyId: POLITICS_TWO.id, cardId: (await store.photoSurveyResult(ana.token, POLITICS_TWO.id)).ranking[0].cardId },
-      { surveyId: CLOTHES.id, cardId: expectedRanking(CLOTHES, anaClothes)[0].cardId },
+      { surveyId: POLITICS.id, cardId: result.ranking[0].cardId, done: false },
+      { surveyId: POLITICS_TWO.id, cardId: (await store.photoSurveyResult(ana.token, POLITICS_TWO.id)).ranking[0].cardId, done: false },
+      { surveyId: CLOTHES.id, cardId: expectedRanking(CLOTHES, anaClothes)[0].cardId, done: false },
     ],
     canEnable: true,
   });

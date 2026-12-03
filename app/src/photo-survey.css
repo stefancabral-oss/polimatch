@@ -1108,23 +1108,25 @@ select.ps-input {
   margin-top: 8px;
 }
 
-/* Feed: um cartão por pesquisa, um embaixo do outro. */
+/* Feed: um cartão grande por pesquisa, um embaixo do outro, como num feed de
+   fotos (ICM 77, #356). Em cima, o leque com três cartas da pesquisa; com a
+   primeira colocada da pessoa, ela vai na frente. Embaixo, o texto. */
 .ps-feed {
   display: grid;
-  gap: 12px;
+  gap: 16px;
   margin-top: 20px;
 }
 
 .ps-feed-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px;
+  display: grid;
   border: 1px solid var(--ps-line);
-  border-radius: 16px;
+  border-radius: 18px;
+  overflow: hidden;
   color: var(--ps-ink);
   text-decoration: none;
+  background: #fff;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .ps-feed-card:active {
@@ -1136,17 +1138,46 @@ select.ps-input {
   outline-offset: 3px;
 }
 
-.ps-feed-card > .ps-card {
-  flex: none;
-  width: 76px;
+.ps-feed-media {
+  --ps-feed-w: clamp(84px, 27vw, 112px);
+  position: relative;
+  display: block;
+  height: calc(var(--ps-feed-w) * 1.4 + 36px);
+  background: var(--ps-soft);
+}
+
+.ps-feed-media .ps-card {
+  position: absolute;
+  top: 20px;
+  left: 50%;
+  width: var(--ps-feed-w);
+  margin-left: calc(var(--ps-feed-w) / -2);
   border-radius: 8px;
 }
 
+.ps-feed-media .ps-card:nth-child(1) {
+  transform: translateX(-52%) rotate(-7deg);
+}
+
+.ps-feed-media .ps-card:nth-child(2) {
+  transform: translateX(52%) rotate(7deg);
+}
+
+.ps-feed-media .ps-card:nth-child(3) {
+  transform: translateY(-6px);
+}
+
+/* A primeira colocada da pessoa, na frente, ganha o contorno verde da escolha. */
+.ps-feed-media.has-first .ps-feed-lead {
+  outline: 3px solid var(--ps-green);
+  outline-offset: 2px;
+}
+
 .ps-feed-text {
-  flex: 1;
   min-width: 0;
   display: grid;
   gap: 4px;
+  padding: 14px 16px 16px;
 }
 
 .ps-feed-text small {
@@ -1164,9 +1195,10 @@ select.ps-input {
 }
 
 .ps-feed-text b {
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.25;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .ps-feed-first {
@@ -1181,7 +1213,7 @@ select.ps-input {
 }
 
 .ps-feed-go {
-  margin-top: 2px;
+  margin-top: 4px;
   font-size: 15px;
   font-weight: 700;
   color: var(--ps-green);
@@ -1192,18 +1224,25 @@ select.ps-input {
 }
 
 @media (max-width: 340px) {
-  .ps-feed-card {
-    gap: 10px;
-    padding: 10px;
-  }
-
-  .ps-feed-card > .ps-card {
-    width: 60px;
+  .ps-feed-text {
+    padding: 12px 14px 14px;
   }
 
   .ps-feed-text b {
-    font-size: 16px;
+    font-size: 17px;
   }
+}
+
+/* A final depois do toque (ICM 77, #356): a escolhida marcada enquanto a
+   rodada é registrada; numa falha, "Tentar de novo" fica no pé, à direita. */
+.ps-retry {
+  margin-left: auto;
+  padding: 12px 0 12px 12px;
+  color: var(--ps-green);
+}
+
+.ps-main--sending .ps-foot .ps-muted {
+  margin-left: auto;
 }
 
 /* Meu perfil e perfil público ---------------------------------------------- */
@@ -1430,4 +1469,60 @@ select.ps-input {
 .ps-field .ps-handle-care {
   color: var(--ps-ink);
   font-weight: 600;
+}
+
+/* "← Voltar" travado enquanto não se sabe se a rodada chegou. */
+.ps-link:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Meu perfil como o próprio perfil (ICM 77, #356): o nome, ligado ou
+   desligado, a grade que o público vê e, embaixo, os ajustes. */
+.ps-me-state {
+  margin: 2px 0 8px;
+}
+
+.ps-me-state .pm-tag {
+  display: inline-block;
+}
+
+.ps-me {
+  margin-top: 4px;
+}
+
+.ps-me .ps-profile-grid {
+  margin-top: 16px;
+}
+
+.ps-me-preview {
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--ps-soft);
+  color: #374151;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ps-me-empty {
+  margin: 16px 0 0;
+}
+
+.ps-me-title {
+  margin: 30px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--ps-line);
+  font-size: 13px;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ps-muted);
+  font-weight: 600;
+}
+
+.ps-me-title + .ps-link-box,
+.ps-me-title + .ps-profile-form {
+  margin-top: 14px;
 }

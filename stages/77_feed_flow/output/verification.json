@@ -1,0 +1,47 @@
+{
+  "checkedAt": "2026-12-02",
+  "issue": 356,
+  "stage": "77_feed_flow",
+  "base": "main em 40380e3",
+  "instruction": "Stefan, 27/11/2026, pedido transcrito na decisão 0009: votar sem a tela de confirmar, feed como o do Instagram com troca rápida, meu perfil como ele é, botões no rodapé. Acréscimo de 02/12/2026: rodadas sem contagem à vista, votação misturada (liga/desliga), votos no resultado prévio, pesquisa concluída para a pessoa.",
+  "agentChoices": {
+    "ruleAndData": [
+      1,
+      2,
+      3,
+      8,
+      9
+    ],
+    "design": [
+      4,
+      5,
+      6,
+      7,
+      10
+    ],
+    "where": "docs/decisions/0009-voto-sem-confirmacao-feed-e-perfil-como-instagram.md"
+  },
+  "serverChanged": "só leitura: seenAll no resultado da pessoa e done no perfil próprio; sem tabela nova",
+  "local": {
+    "test:shared": "143 ok, 0 falhas",
+    "app unit": "279 ok, 0 falhas",
+    "back unit": "354 ok, 0 falhas",
+    "e2e photo-survey": {
+      "chromium": "44 cenários ok",
+      "webkit": "44 cenários ok"
+    },
+    "e2e site-shell": {
+      "chromium": "65 cenários ok",
+      "webkit": "65 cenários ok"
+    },
+    "e2e client-error-report": {
+      "chromium": "ok, 8 páginas",
+      "webkit": "ok, 8 páginas"
+    }
+  },
+  "notChecked": [
+    "CI do GitHub (ver o PR)",
+    "celular de verdade",
+    "produção: nada publicado"
+  ]
+}
