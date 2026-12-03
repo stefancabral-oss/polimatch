@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { drawCards, drawGroups, personalRanking, validateBracket } from "./photo-survey.js";
+import {
+  CREATED_SURVEY_MAX_PHOTOS,
+  FEED_HOURS_PER_DOUBLING,
+  INSIGHTS_PEOPLE_BLOCK,
+  buildFeed,
+  createdPhotoSurvey,
+  createdSurveyDrawSize,
+  feedScore,
+  insightsSummary,
+  normalizeSearch,
+  orderFollowing,
+  sniffImageType,
+  validateCreatedSurvey,
+} from "./social.js";
+
+const uuid = (index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+const photos = (count) => Array.from({ length: count }, (_, index) => uuid(index + 1));
+const NOW = new Date("2026-12-02T12:00:00.000Z");
+const hoursAgo = (hours) => new Date(NOW.getTime() - hours * 3600 * 1000).toISOString();
+
+test("o tipo da foto sai dos primeiros bytes", () => {
+  assert.equal(sniffImageType(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+  assert.equal(sniffImageType(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), "image/png");
+  assert.equal(sniffImageType(new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ")), "image/webp");
+  assert.equal(sniffImageType(new TextEncoder().encode("GIF89a.......")), null);
+  assert.equal(sniffImageType(new TextEncoder().encode("<svg xmlns=")), null);
+  assert.equal(sniffImageType(new TextEncoder().encode("RIFF\0\0\0\0WAVE")), null);
+  assert.equal(sniffImageType(Uint8Array.from([0xff, 0xd8])), null);
+  assert.equal(sniffImageType(null), null);
+});
+
+test("pesquisa criada: título de 1 a 80 e de 4 a 20 fotos sem repetir", () => {
+  assert.deepEqual(validateCreatedSurvey({ title: "  Qual   look? ", photoIds: photos(4) }), { ok: true, value: { title: "Qual look?", photoIds: photos(4) } });
+  assert.deepEqual(validateCreatedSurvey({ title: "x", photoIds: photos(4).map((id) => id.toUpperCase()) }).value.photoIds, photos(4));
+  assert.equal(validateCreatedSurvey({ title: "a".repeat(80), photoIds: photos(20) }).ok, true);
+  for (const [input, reason] of [
+    [{ title: "", photoIds: photos(4) }, "title"],
+    [{ title: "   ", photoIds: photos(4) }, "title"],
+    [{ title: "a".repeat(81), photoIds: photos(4) }, "title"],
+    [{ title: "linha\nnova", photoIds: photos(4) }, "title"],
+    [{ title: 3, photoIds: photos(4) }, "title"],
+    [{ title: "ok", photoIds: photos(3) }, "photo-count"],
+    [{ title: "ok", photoIds: photos(CREATED_SURVEY_MAX_PHOTOS + 1) }, "photo-count"],
+    [{ title: "ok", photoIds: [...photos(3), uuid(1)] }, "photos"],
+    [{ title: "ok", photoIds: [...photos(3), "nao-e-uuid"] }, "photos"],
+    [{ title: "ok", photoIds: "x" }, "photos"],
+    [{}, "title"],
+  ]) {
+    assert.deepEqual(validateCreatedSurvey(input), { ok: false, reason }, JSON.stringify(input));
+  }
+});
+
+test("o sorteio da criada é o total arredondado para baixo a múltiplo de 4", () => {
+  assert.deepEqual([4, 5, 7, 8, 11, 12, 19, 20].map(createdSurveyDrawSize), [4, 4, 4, 8, 8, 12, 16, 20]);
+  for (let count = 4; count <= 20; count += 1) {
+    const survey = createdPhotoSurvey({ id: uuid(99), title: "Qual?", photoIds: photos(count) });
+    assert.equal(survey.groupSize, 4);
+    assert.equal(survey.drawSize, createdSurveyDrawSize(count));
+    assert.equal(survey.question, "Qual?");
+    assert.deepEqual([...survey.cardIds], [...photos(count)].sort());
+    // O sorteio e a validação são os do site.
+    let seed = count;
+    const shown = drawCards(survey, (limit) => (seed += 7) % limit);
+    assert.equal(shown.length, survey.drawSize);
+    const picks = drawGroups(shown, 4).map((group) => group[0]);
+    assert.equal(validateBracket(survey, shown, { pickIds: picks, championId: picks.at(-1) }).ok, true);
+  }
+});
+
+test("nota do feed: mais nova sobe; cada vez que as respostas de 24 h dobram vale 6 horas", () => {
+  assert.equal(feedScore({ createdAt: hoursAgo(10) }, NOW), 10);
+  assert.equal(feedScore({ createdAt: hoursAgo(10), responses24h: 1 }, NOW), 10 - FEED_HOURS_PER_DOUBLING);
+  assert.equal(feedScore({ createdAt: hoursAgo(10), responses24h: 3 }, NOW), 10 - 2 * FEED_HOURS_PER_DOUBLING);
+  assert.equal(feedScore({ createdAt: new Date(NOW.getTime() + 3600e3).toISOString() }, NOW), 0, "relógio adiantado não passa na frente");
+  const ordered = orderFollowing([
+    { id: "a", createdAt: hoursAgo(1), responses24h: 0 },
+    { id: "b", createdAt: hoursAgo(10), responses24h: 7 },
+    { id: "c", createdAt: hoursAgo(5), responses24h: 0 },
+    { id: "d", createdAt: hoursAgo(5), responses24h: 0 },
+    { id: "e", createdAt: hoursAgo(30), responses24h: 1 },
+  ], NOW);
+  // b: 10 - 18 = -8; a: 1; c e d: 5 (empate, id); e: 24.
+  assert.deepEqual(ordered.map((survey) => survey.id), ["b", "a", "c", "d", "e"]);
+});
+
+const followingList = (count) => Array.from({ length: count }, (_, index) => ({ id: `f${index + 1}`, createdAt: hoursAgo(index + 1), responses24h: 0 }));
+const named = (prefix, count) => Array.from({ length: count }, (_, index) => ({ id: `${prefix}${index + 1}` }));
+const labels = (items) => items.map((item) => (item.kind === "caughtUp" ? "--" : item.survey.id));
+
+test("feed: seguidos, uma indicação a cada 4, um patrocinado a cada 8, em dia e as indicações", () => {
+  const feed = buildFeed({ following: followingList(9), suggested: named("s", 4), sponsored: named("p", 3), now: NOW });
+  assert.deepEqual(labels(feed), [
+    "f1", "f2", "f3", "f4", "s1", "f5", "f6", "f7", "f8", "s2", "p1", "f9",
+    "--", "s3", "s4",
+  ]);
+  assert.deepEqual([...new Set(feed.map((item) => item.kind))], ["following", "suggested", "sponsored", "caughtUp"]);
+});
+
+test("feed: sem quem seguir, em dia no topo e as indicações com patrocinado a cada 8", () => {
+  const feed = buildFeed({ following: [], suggested: named("s", 17), sponsored: named("p", 2), now: NOW });
+  assert.deepEqual(labels(feed), ["--", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "p1", "s9", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "p2", "s17"]);
+});
+
+test("feed curto: o primeiro patrocinado vai no fim; cada item aparece uma vez", () => {
+  assert.deepEqual(labels(buildFeed({ following: followingList(2), suggested: named("s", 1), sponsored: named("p", 2), now: NOW })), ["f1", "f2", "--", "s1", "p1"]);
+  assert.deepEqual(labels(buildFeed({ now: NOW })), ["--"]);
+  const long = buildFeed({ following: followingList(40), suggested: named("s", 3), sponsored: named("p", 2), now: NOW });
+  const ids = long.filter((item) => item.kind !== "caughtUp").map((item) => item.survey.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(long.filter((item) => item.kind === "sponsored").length, 2);
+  assert.equal(long.filter((item) => item.kind === "suggested").length, 3);
+});
+
+test("insights: pessoas e rodadas sempre; ranking somado só em blocos de 5 pessoas", () => {
+  const survey = createdPhotoSurvey({ id: uuid(50), title: "Qual?", photoIds: photos(8) });
+  const [a, b, c, d, e, f, g, h] = survey.cardIds;
+  let clock = 0;
+  const round = (pickIds, championId) => ({ respondedAt: ++clock, pickIds, championId });
+  const person = (...rounds) => ({ first: rounds[0].respondedAt, rounds });
+  const people = [
+    person(round([a, e], a), round([b, f], b)),
+    person(round([a, f], f)),
+    person(round([c, e], c)),
+    person(round([a, g], a)),
+    person(round([d, h], h), round([a, e], e)),
+    person(round([b, h], b)),
+    person(round([c, g], g)),
+  ];
+  assert.deepEqual(insightsSummary(survey, people.slice(0, 4)), { people: 4, rounds: 5, rankedPeople: 0, ranking: [] });
+  const summary = insightsSummary(survey, people);
+  assert.equal(INSIGHTS_PEOPLE_BLOCK, 5);
+  assert.deepEqual([summary.people, summary.rounds, summary.rankedPeople], [7, 9, 5]);
+  assert.equal(summary.ranking[0].cardId, a);
+  assert.deepEqual(Object.keys(summary).sort(), ["people", "rankedPeople", "ranking", "rounds"]);
+  for (const entry of summary.ranking) assert.deepEqual(Object.keys(entry), ["cardId", "points", "finalWins", "screenWins"]);
+  assert.deepEqual(insightsSummary(survey, []), { people: 0, rounds: 0, rankedPeople: 0, ranking: [] });
+
+  // O bloco congela quando fecha: uma rodada nova de quem já está no ranking
+  // muda a contagem de rodadas e não muda o ranking.
+  const later = people.map((entry) => ({ ...entry, rounds: [...entry.rounds] }));
+  later[1].rounds.push(round([h, g], h), round([h, f], h));
+  const again = insightsSummary(survey, later);
+  assert.equal(again.rounds, summary.rounds + 2);
+  assert.deepEqual(again.ranking, summary.ranking);
+  // Rodada da 5ª pessoa respondida depois da primeira dela também fica de fora.
+  assert.deepEqual(summary.ranking, personalRanking(survey, [...people.slice(0, 4).flatMap((entry) => entry.rounds), people[4].rounds[0]]));
+});
+
+test("busca: o que um nome de perfil aceita, sem @", () => {
+  assert.equal(normalizeSearch(" @Ana_1 "), "ana_1");
+  assert.equal(normalizeSearch("a"), "a");
+  for (const bad of ["", "   ", "ana%", "a b", "x".repeat(21), "ána", undefined, 7]) assert.equal(normalizeSearch(bad), null, String(bad));
+});

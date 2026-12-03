@@ -1,0 +1,77 @@
+{
+  "checkedAt": "2026-12-02",
+  "issue": 358,
+  "stage": "80_servidor_social",
+  "base": "main em 40380e3",
+  "decision": "docs/decisions/0010-prototipo-social-como-instagram.md",
+  "agentChoices": {
+    "fromDecision": [1, 2, 3, 4, 5, 6, 7],
+    "newInThisStage": "output/HANDOFF.md, seção 'Escolhas novas do agente'"
+  },
+  "database": {
+    "migration": "2026-12-02-social-v1",
+    "newTables": ["social_follows", "created_surveys", "social_photos", "social_reports", "social_events"],
+    "existingTablesChanged": [
+      "profile_settings: coluna private boolean NOT NULL DEFAULT false",
+      "profile_surveys: colunas pinned boolean NOT NULL DEFAULT false e pinned_at timestamptz, gatilho de até 3 fixadas"
+    ]
+  },
+  "routes": [
+    "POST /api/social/follows/:handle",
+    "DELETE /api/social/follows/:handle",
+    "GET /api/social/requests",
+    "POST /api/social/requests/:handle/accept",
+    "POST /api/social/requests/:handle/decline",
+    "PUT /api/social/privacy",
+    "GET /api/social/me",
+    "GET /api/social/profiles/:handle",
+    "GET /api/social/search",
+    "GET /api/social/suggestions",
+    "PUT /api/social/pins/:surveyId",
+    "DELETE /api/social/pins/:surveyId",
+    "POST /api/social/photos",
+    "GET /api/social/photos/:photoId",
+    "POST /api/social/surveys",
+    "GET /api/social/surveys/:surveyId",
+    "DELETE /api/social/surveys/:surveyId",
+    "POST /api/social/surveys/:surveyId/report",
+    "GET /api/social/surveys/:surveyId/insights",
+    "POST /api/social/surveys/:surveyId/draw",
+    "POST /api/social/surveys/:surveyId/response",
+    "GET /api/feed",
+    "GET /api/social/activity"
+  ],
+  "existingRoutesChanged": [
+    "GET /api/profiles/:handle: perfil privado responde 404, igual a desligado",
+    "PUT /api/me/profile: trocar marcações guarda o alfinete das que continuam e as linhas das criadas fixadas"
+  ],
+  "tests": {
+    "ranBy": "o agente que escreve o handoff, em 02/12/2026, em macOS",
+    "shared": "152 de 152",
+    "back": "364 de 364",
+    "app": "265 de 265",
+    "editorialVerify": "passou",
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, só TCP",
+      "passed": [
+        "test:integration",
+        "ordered-choices-smoke",
+        "presidential-duels-smoke",
+        "test:abuse",
+        "game-progress-smoke",
+        "test:resilience",
+        "test:photo-survey",
+        "test:registration",
+        "test:profile",
+        "test:social (banco novo e repetido no mesmo banco)"
+      ]
+    }
+  },
+  "independentReview": {
+    "by": "subagente só de leitura",
+    "fixed": ["insights por diferença entre leituras", "perfil privado no perfil público da ICM 76", "sessão antes de ler a foto", "limite diário de fotos e limpeza geral", "alfinetes que não valem", "filtro de respondidas antes do limite do feed", "aviso de seguir repetido", "pedidos e números só de perfis ligados", "número de pesquisas em perfil fechado", "foto sem cache", "tirar do ar em transação"],
+    "deferred": ["limite por rede no envio de foto", "cursor por (created_at, id) no feed e na atividade"]
+  },
+  "ci": "ver o PR",
+  "humanGate": "merge e publicação pedem o sim do Stefan"
+}

@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 7, vinculada às issues #170, #179, #282, #324, #336, #350 e #354.
+Status: política normativa da API do PoliMatch, versão 8, vinculada às issues #170, #179, #282, #324, #336, #350, #354 e #358.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -109,6 +109,20 @@ A versão 7 acrescenta o resultado da pessoa e o perfil público ([ICM 76] #354,
 - Nenhuma rota devolve soma de respostas nem contagem de outras pessoas. O [gate de publicação agregada](../legal/AGGREGATE_PUBLICATION_GATE.md) continua valendo.
 - As quatro rotas seguem `PHOTO_SURVEYS_ENABLED`, como as rotas da pesquisa.
 - O smoke `back/scripts/profile-smoke.mjs` prova estas regras num PostgreSQL de verdade.
+
+## Parte social (versão 8)
+
+A versão 8 acrescenta a parte social do protótipo ([ICM 80] #358, decisão 0010). Ela não muda nenhum número das seções acima nem as regras das pesquisas do site. Por decisão do Stefan, o site é protótipo e a revisão jurídica fica para depois; os pontos abaixo que mudam o que a versão 7 dizia estão marcados.
+
+- Todas as rotas sociais (`/api/social/*` e `GET /api/feed`) pedem sessão, seguem `PHOTO_SURVEYS_ENABLED` e respondem sem cache, também nas recusas. Seguir, aceitar pedido e fixar pedem cadastro com CPF e perfil ligado (HTTP 403, `SOCIAL_PROFILE_REQUIRED`). Enviar foto, criar e responder pesquisa criada pedem cadastro com CPF (HTTP 403, `CPF_REGISTRATION_REQUIRED`). Deixar de seguir, recusar pedido e apagar a própria pesquisa pedem só a conta Google.
+- **Perfil privado.** Perfil público ganha seguidor na hora; privado recebe pedido. Sem aceite, só o cabeçalho (nome de perfil, foto do Google e os números de seguidores e seguindo) aparece. O perfil público da versão 7 (`GET /api/profiles/:handle`) passa a responder 404 para perfil privado, igual a desligado.
+- **Muda a versão 7:** o perfil social mostra a foto da conta Google e os números de seguidores, seguindo e pesquisas (desenho 8 da decisão 0010). A busca, as sugestões, o feed e a atividade mostram nome de perfil e foto. Nada disso mostra nome da conta, CPF, faixa de idade, gênero ou estado.
+- **Pesquisa criada.** De 4 a 20 fotos, cada uma de até 2 MB, só JPEG, PNG ou WebP. O tipo declarado precisa bater com o tipo lido nos primeiros bytes (HTTP 415, `SOCIAL_PHOTO_TYPE_INVALID`); acima de 2 MB, HTTP 413. A sessão e o cadastro são conferidos antes de o corpo ser lido. Limites por conta: 40 fotos esperando pesquisa, 120 fotos em 24 horas e 20 pesquisas em 24 horas (HTTP 429). Foto sem pesquisa sai depois de 24 horas. A foto é servida com o tipo gravado, `nosniff`, `sandbox` e sem cache.
+- **Responder a criada** usa o sorteio, as rodadas, a validação da chave, o recibo único e a imutabilidade das pesquisas do site, nas mesmas tabelas, com o id da pesquisa criada. Só responde quem vê a pesquisa: perfil de quem criou ligado e, se privado, seguido. Quem criou não responde a própria (HTTP 403, `SOCIAL_ANSWER_OWN`). As respostas não consomem cota nem tocam ranking e Elo.
+- **Muda a versão 7: insights com soma.** Quem criou vê quantas pessoas responderam, quantas rodadas e o ranking somado da pesquisa dela. O ranking só conta pessoas em blocos de 5, pela ordem da primeira resposta, e cada bloco é congelado quando fecha: entram só as rodadas respondidas até a primeira resposta da quinta pessoa do bloco. Com menos de 5 pessoas, o ranking vem vazio. Uma rodada nova de quem já está no ranking muda a contagem de rodadas e não muda o ranking, então duas leituras seguidas não isolam a escolha de uma pessoa. Ninguém além de quem criou vê essa soma. As pesquisas do site continuam sem soma, e o [gate de publicação agregada](../legal/AGGREGATE_PUBLICATION_GATE.md) continua valendo para elas.
+- A atividade de quem criou diz quem respondeu (nome de perfil, se o perfil estiver ligado), nunca o que respondeu.
+- Denúncia: uma por conta e pesquisa. A equipe tira do ar pelo script `back/scripts/social-takedown.mjs`, sem rota na API. Apagar remove as fotos do banco; as respostas imutáveis ficam.
+- O smoke `back/scripts/social-smoke.mjs` prova estas regras num PostgreSQL de verdade.
 
 ## Origem e proxy
 

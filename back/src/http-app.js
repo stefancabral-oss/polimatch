@@ -15,6 +15,7 @@ import { DAILY_SESSION_RULESET } from "./daily-session.js";
 import { cpfPseudonym } from "./registration-store.js";
 import { isPhotoSurveyNext, isPhotoSurveyRound } from "./photo-survey-store.js";
 import { validateRegistration } from "../../shared/registration.js";
+import { SOCIAL_PHOTO_MAX_BYTES, SOCIAL_PHOTO_TYPES } from "../../shared/social.js";
 import { isTransientDatabaseError } from "./database-resilience.js";
 import { CLIENT_ERROR_MAX_BYTES, createClientErrorLimiter, normalizeClientErrorReport } from "./client-error-report.js";
 import { createLogger } from "./logger.js";
@@ -676,6 +677,116 @@ export function createHttpApp({
       sendError(req, res, error);
     }
   });
+
+  // Parte social (ICM 80, #358, decisão 0010). Todas as rotas pedem sessão,
+  // seguem PHOTO_SURVEYS_ENABLED como o perfil e respondem sem cache, com a
+  // recusa também sem cache. Do corpo só passam os campos do contrato.
+  const social = (handler) => async (req, res) => {
+    if (!requirePhotoSurveys(req, res)) return;
+    try {
+      const recoveryKey = requiredRecoveryKey(req);
+      const { status = 200, body } = await handler(req, recoveryKey);
+      noStore(res).status(status).json(body);
+    } catch (error) {
+      noStore(res);
+      sendError(req, res, error);
+    }
+  };
+  const ok = (body) => ({ body });
+  const param = (req, name) => String(req.params[name]);
+  const queryText = (value) => (typeof value === "string" ? value : undefined);
+
+  app.post("/api/social/follows/:handle", social(async (req, recoveryKey) => ok(await store.follow({ recoveryKey, handle: param(req, "handle"), now: clock() }))));
+  app.delete("/api/social/follows/:handle", social(async (req, recoveryKey) => ok(await store.unfollow({ recoveryKey, handle: param(req, "handle") }))));
+  app.get("/api/social/requests", social(async (_req, recoveryKey) => ok(await store.followRequests(recoveryKey))));
+  app.post("/api/social/requests/:handle/accept", social(async (req, recoveryKey) => ok(await store.answerFollowRequest({ recoveryKey, handle: param(req, "handle"), accept: true, now: clock() }))));
+  app.post("/api/social/requests/:handle/decline", social(async (req, recoveryKey) => ok(await store.answerFollowRequest({ recoveryKey, handle: param(req, "handle"), accept: false, now: clock() }))));
+  app.put("/api/social/privacy", social(async (req, recoveryKey) => ok(await store.setPrivacy({ recoveryKey, private: req.body?.private, now: clock() }))));
+
+  app.get("/api/social/me", social(async (_req, recoveryKey) => ok(await store.mySocialProfile(recoveryKey))));
+  app.get("/api/social/profiles/:handle", social(async (req, recoveryKey) => ok(await store.socialProfile(recoveryKey, param(req, "handle")))));
+  app.get("/api/social/search", social(async (req, recoveryKey) => ok(await store.searchProfiles(recoveryKey, queryText(req.query.q)))));
+  app.get("/api/social/suggestions", social(async (_req, recoveryKey) => ok(await store.followSuggestions(recoveryKey))));
+  app.put("/api/social/pins/:surveyId", social(async (req, recoveryKey) => ok(await store.pinSurvey({ recoveryKey, surveyId: param(req, "surveyId"), now: clock() }))));
+  app.delete("/api/social/pins/:surveyId", social(async (req, recoveryKey) => ok(await store.unpinSurvey({ recoveryKey, surveyId: param(req, "surveyId") }))));
+
+  // A foto chega crua, com o tipo no Content-Type, até 2 MB. Acima disso o
+  // leitor recusa com 413 sem ler o resto. O tipo também é conferido pelos
+  // primeiros bytes no store.
+  // Antes de ler o corpo: recurso ligado, sessão válida e cadastro com CPF.
+  // Sem isso, nem a foto é lida.
+  const beforePhotoBody = async (req, res, next) => {
+    if (!requirePhotoSurveys(req, res)) return;
+    try {
+      await store.checkUploader(requiredRecoveryKey(req));
+      next();
+    } catch (error) {
+      noStore(res);
+      res.set("Connection", "close");
+      sendError(req, res, error);
+    }
+  };
+  app.post("/api/social/photos", beforePhotoBody, express.raw({
+    type: SOCIAL_PHOTO_TYPES,
+    limit: SOCIAL_PHOTO_MAX_BYTES,
+    inflate: false,
+  }), social(async (req, recoveryKey) => ({
+    status: 201,
+    body: await store.uploadPhoto({
+      recoveryKey,
+      type: req.get("content-type"),
+      bytes: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+      now: clock(),
+    }),
+  })));
+  app.post("/api/social/surveys", social(async (req, recoveryKey) => ({
+    status: 201,
+    body: await store.createSurvey({ recoveryKey, title: req.body?.title, photoIds: req.body?.photoIds, now: clock() }),
+  })));
+  app.get("/api/social/surveys/:surveyId", social(async (req, recoveryKey) => ok(await store.createdSurvey(recoveryKey, param(req, "surveyId")))));
+  app.delete("/api/social/surveys/:surveyId", social(async (req, recoveryKey) => ok(await store.deleteSurvey({ recoveryKey, surveyId: param(req, "surveyId"), now: clock() }))));
+  app.post("/api/social/surveys/:surveyId/report", social(async (req, recoveryKey) => ok(await store.reportSurvey({ recoveryKey, surveyId: param(req, "surveyId"), reason: req.body?.reason, now: clock() }))));
+  app.get("/api/social/surveys/:surveyId/insights", social(async (req, recoveryKey) => ok(await store.surveyInsights(recoveryKey, param(req, "surveyId")))));
+  app.post("/api/social/surveys/:surveyId/draw", social(async (req, recoveryKey) => {
+    const { next } = req.body || {};
+    if (!isPhotoSurveyNext(next)) throw photoSurveyRefusal("pedido de sorteio inválido", "PHOTO_SURVEY_DRAW_INVALID", "next");
+    return ok(await store.createdSurveyDraw(recoveryKey, param(req, "surveyId"), { now: clock(), ...(next === undefined ? {} : { next }) }));
+  }));
+  app.post("/api/social/surveys/:surveyId/response", social(async (req, recoveryKey) => {
+    const { answerId, pickIds, championId, round } = req.body || {};
+    if (!isPhotoSurveyRound(round)) throw photoSurveyRefusal("resposta não corresponde ao sorteio", "PHOTO_SURVEY_RESPONSE_INVALID", "round");
+    return ok(await store.createdSurveyRespond({
+      recoveryKey, surveyId: param(req, "surveyId"), answerId, pickIds, championId, ...(round === undefined ? {} : { round }), now: clock(),
+    }));
+  }));
+
+  // A foto sai com o tipo gravado, sem o navegador adivinhar o tipo e sem
+  // rodar nada.
+  app.get("/api/social/photos/:photoId", async (req, res) => {
+    if (!requirePhotoSurveys(req, res)) return;
+    try {
+      const photo = await store.socialPhoto(requiredRecoveryKey(req), param(req, "photoId"));
+      res.set({
+        "Content-Type": photo.type,
+        // Sem cache: quem vê a foto muda com seguir, deixar de seguir e tirar do ar.
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-site",
+      });
+      res.status(200).end(photo.bytes);
+    } catch (error) {
+      noStore(res);
+      sendError(req, res, error);
+    }
+  });
+
+  app.get("/api/feed", social(async (req, recoveryKey) => ok(await store.feed(recoveryKey, {
+    cursor: queryText(req.query.cursor),
+    limit: queryText(req.query.limit),
+    now: clock(),
+  }))));
+  app.get("/api/social/activity", social(async (req, recoveryKey) => ok(await store.activity(recoveryKey, { before: queryText(req.query.before) }))));
 
   // Cadastro com CPF (ICM 71, #336). O número do CPF não passa desta rota:
   // ela confere o pedido com as regras de shared/ e entrega ao store só o
