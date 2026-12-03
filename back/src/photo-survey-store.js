@@ -4,6 +4,7 @@ import {
   drawCards,
   drawGroups,
   drawRound,
+  overallResult,
   personalRanking,
   photoSurveyById,
   publicPhotoSurvey,
@@ -32,8 +33,9 @@ import { requireCpfRegistration } from "./registration-store.js";
 //   photo_survey_round_responses e seguem a mesma regra de identidade: são
 //   procuradas no jogador e nos ligados a ele, e a rodada nova é gravada no
 //   nome do jogador ativo.
-// - Nenhuma rota soma respostas. O progresso e a última rodada respondida
-//   devolvidos são os da própria pessoa.
+// - O progresso e a última rodada respondida devolvidos são os da própria
+//   pessoa. A única soma de respostas é o resultado geral (ICM 82, #362), e só
+//   com a pesquisa fechada.
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -231,6 +233,37 @@ export async function personResult(client, survey, playerId) {
   return { answeredRounds: answered.length, seenAll, ranking: personalRanking(survey, answered) };
 }
 
+// As pessoas que responderam a pesquisa, na ordem da primeira resposta, cada
+// uma com as rodadas respondidas. Cada pessoa é a identidade: o jogador mais
+// os incorporados a ele no login Google; em cada rodada vale a resposta mais
+// antiga. `first` e `respondedAt` em ms. Usado pelo resultado geral (ICM 82)
+// e pelos insights de quem criou (ICM 80). Só lê.
+// Com `until`, vale a foto daquele instante: só respostas e ligações de
+// jogadores anteriores a ele. O resultado geral passa o fechamento, para que
+// uma ligação feita depois não mude quem entra na soma (duas leituras
+// subtraídas não isolam ninguém).
+export async function surveyPeople(client, surveyId, until = null) {
+  const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id
+      FROM photo_survey_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
+      WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
+    UNION ALL
+    SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id
+      FROM photo_survey_round_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
+      WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
+    ORDER BY responded_at, answer_id`, [surveyId, until ? new Date(until).toISOString() : null]);
+  const people = new Map();
+  for (const answer of answers.rows) {
+    const respondedAt = new Date(answer.responded_at).getTime();
+    if (!people.has(answer.person)) people.set(answer.person, { first: respondedAt, rounds: new Map() });
+    const person = people.get(answer.person);
+    const round = Number(answer.round);
+    // A ordem da consulta põe primeiro a resposta mais antiga de cada rodada.
+    if (!person.rounds.has(round)) person.rounds.set(round, { respondedAt, pickIds: answer.pick_ids, championId: answer.champion_id });
+  }
+  // A ordem de inserção do Map é a da primeira resposta de cada pessoa.
+  return [...people.values()].map((person) => ({ first: person.first, rounds: [...person.rounds.values()] }));
+}
+
 export function photoSurveyStore({
   pool,
   findPlayer,
@@ -316,12 +349,19 @@ export function photoSurveyStore({
 
     // Resultado da pessoa (ICM 76, #354). As mesmas recusas do sorteio
     // (sessão, cadastro, pesquisa inexistente) e nenhuma gravação: com a
-    // pesquisa fechada o resultado continua legível. Nada de outras pessoas.
-    async photoSurveyResult(recoveryKey, surveyId) {
+    // pesquisa fechada o resultado continua legível.
+    // Resultado final (ICM 82, #362): `status` é o da janela da pesquisa e,
+    // só com ela fechada, `overall` traz a soma de todas as pessoas
+    // (overallResult: uma pessoa, um peso, em blocos de 5), sem nenhuma
+    // escolha de uma pessoa. Aberta ou ainda por abrir, `overall` não existe.
+    async photoSurveyResult(recoveryKey, surveyId, { now } = {}) {
       const survey = requiredSurvey(surveyId);
+      const { status } = publicPhotoSurvey(survey, instant(now));
       return transaction(recoveryKey, async (client, player) => ({
         surveyId: survey.id,
+        status,
         ...(await personResult(client, survey, player.id)),
+        ...(status === "closed" ? { overall: overallResult(survey, await surveyPeople(client, survey.id, survey.closesAt)) } : {}),
       }));
     },
 

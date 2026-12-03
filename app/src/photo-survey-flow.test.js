@@ -37,6 +37,11 @@ import {
   surveyIdFromSearch,
   resultRequested,
   inPageSearch,
+  finalTabOnOpen,
+  isFinalResult,
+  overallSummary,
+  pointsText,
+  votesText,
 } from "./photo-survey-flow.js";
 
 const PHOTO_SURVEY_ID = "politica-2026-01";
@@ -780,4 +785,54 @@ test("o resultado prévio conta os votos da pessoa: por carta e no total, inclui
   const one = resultSummary({ answeredRounds: 1, ranking: [{ cardId: "a", finalWins: 0, screenWins: 1 }] }, NO_ROUNDS);
   assert.equal(one.votesLine, "1 voto seu até agora.");
   assert.equal(resultSummary({ ranking: [{ cardId: "a", screenWins: -2, finalWins: "x" }] }, NO_ROUNDS).totalVotes, 0);
+});
+
+// Resultado final (ICM 82, #362).
+
+test("resultado final: a tela é a final quando o servidor diz fechada; sem dizer, vale a pesquisa", () => {
+  assert.equal(isFinalResult({ status: "closed" }, "open"), true);
+  assert.equal(isFinalResult({ status: "open" }, "closed"), false, "vale o que o resultado diz");
+  assert.equal(isFinalResult({}, "closed"), true, "servidor de antes: vale a pesquisa lida");
+  assert.equal(isFinalResult(null, "closed"), true);
+  assert.equal(isFinalResult(null, "open"), false);
+  assert.equal(isFinalResult({ status: "scheduled" }, "closed"), false);
+});
+
+test("resultado final: votos e pontos por extenso, com vírgula e uma casa só quando precisa", () => {
+  assert.equal(votesText(1), "1 voto");
+  assert.equal(votesText(12), "12 votos");
+  assert.equal(pointsText(1), "1 ponto");
+  assert.equal(pointsText(4), "4 pontos");
+  assert.equal(pointsText(12.4), "12,4 pontos");
+  assert.equal(pointsText(2.25), "2,3 pontos");
+  assert.equal(pointsText(0.96), "1 ponto");
+  assert.equal(pointsText(-3), "0 pontos");
+  assert.equal(pointsText(Number.NaN), "0 pontos");
+});
+
+test("resultado final: o geral com até cinco cartas conhecidas, votos, pontos e as linhas de pessoas", () => {
+  const ranking = ["a", "retirada", "b", "a", "c", "d", "e", "f"].map((cardId, index) => ({ cardId, points: 20 - index, votes: 30 - index }));
+  const summary = overallSummary({ overall: { people: 7, rankedPeople: 5, votes: 75, ranking } }, (id) => id !== "retirada");
+  assert.equal(summary.first, "a");
+  assert.deepEqual(summary.ranking.map((entry) => entry.cardId), ["a", "b", "c", "d", "e"]);
+  assert.deepEqual(summary.ranking[1], { cardId: "b", points: 18, votes: 28 });
+  assert.equal(summary.votesLine, "75 votos no total.");
+  assert.equal(summary.peopleLine, "Somado de 5 das 7 pessoas que responderam: o geral conta pessoas em blocos de 5.");
+  const exact = overallSummary({ overall: { people: 10, rankedPeople: 10, votes: 1, ranking: [{ cardId: "a", points: 7, votes: 1 }] } });
+  assert.equal(exact.peopleLine, "Somado de 10 pessoas.");
+  assert.equal(exact.votesLine, "1 voto no total.");
+  assert.equal(finalTabOnOpen(exact), "geral");
+});
+
+test("resultado final: geral vazio, ausente ou torto", () => {
+  const empty = overallSummary({ overall: { people: 3, rankedPeople: 0, votes: 0, ranking: [] } });
+  assert.deepEqual(empty, { first: "", ranking: [], people: 3, rankedPeople: 0, votes: 0, votesLine: "", peopleLine: "" });
+  assert.equal(finalTabOnOpen(empty), "voce", "sem geral para mostrar, abre o da pessoa");
+  assert.equal(overallSummary({}), null);
+  assert.equal(overallSummary(null), null);
+  assert.equal(overallSummary({ overall: { ranking: "x" } }), null);
+  assert.equal(finalTabOnOpen(null), "voce");
+  const crooked = overallSummary({ overall: { people: -1, rankedPeople: 9, votes: 1.5, ranking: [{ cardId: "a", points: "7", votes: -2 }, { cardId: 3 }] } });
+  assert.deepEqual(crooked.ranking, [{ cardId: "a", points: 0, votes: 0 }]);
+  assert.deepEqual([crooked.people, crooked.rankedPeople, crooked.votes, crooked.peopleLine], [0, 0, 0, ""]);
 });

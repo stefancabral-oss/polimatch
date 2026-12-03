@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { PHOTO_SURVEYS, photoSurveyById } from "../../shared/photo-survey.js";
+import { PHOTO_SURVEYS, overallResult, photoSurveyById } from "../../shared/photo-survey.js";
 import { PROFILE_CONSENT_VERSION } from "../../shared/profile.js";
 import { createPhotoSurveyMemoryDb } from "../test-support/photo-survey-memory-db.js";
 import { createHttpApp } from "./http-app.js";
@@ -92,11 +92,11 @@ const enable = (store, player, extra = {}) => store.updateProfile({
 test("resultado sem rodada respondida: zero rodadas e ranking vazio, mesmo com rodada aberta, sem gravar nada", async () => {
   const { db, store } = setup();
   const ana = db.addPlayer();
-  assert.deepEqual(await store.photoSurveyResult(ana.key, POLITICS.id), { surveyId: POLITICS.id, answeredRounds: 0, seenAll: false, ranking: [] });
+  assert.deepEqual(await store.photoSurveyResult(ana.key, POLITICS.id), { surveyId: POLITICS.id, status: "open", answeredRounds: 0, seenAll: false, ranking: [] });
   await store.photoSurveyDraw(ana.key, POLITICS.id);
   const mark = db.statements.length;
   const counts = db.counts();
-  assert.deepEqual(await store.photoSurveyResult(ana.key, POLITICS.id), { surveyId: POLITICS.id, answeredRounds: 0, seenAll: false, ranking: [] });
+  assert.deepEqual(await store.photoSurveyResult(ana.key, POLITICS.id), { surveyId: POLITICS.id, status: "open", answeredRounds: 0, seenAll: false, ranking: [] });
   assert.deepEqual(db.counts(), counts);
   assert.deepEqual(writes(db, mark), [], "o resultado só lê");
 });
@@ -109,7 +109,7 @@ test("resultado com rodadas conhecidas bate com a regra de pontos; a rodada aber
   assert.equal((await store.photoSurveyDraw(ana.key, POLITICS.id, { next: true })).round, 4);
   const mark = db.statements.length;
   const result = await store.photoSurveyResult(ana.key, POLITICS.id);
-  assert.deepEqual(Object.keys(result), ["surveyId", "answeredRounds", "seenAll", "ranking"]);
+  assert.deepEqual(Object.keys(result), ["surveyId", "status", "answeredRounds", "seenAll", "ranking"], "aberta, nada do geral");
   assert.equal(result.answeredRounds, 3);
   assert.deepEqual(result.ranking, expectedRanking(POLITICS, answers));
   assert.ok(result.ranking.every((entry) => entry.points >= 1));
@@ -118,7 +118,7 @@ test("resultado com rodadas conhecidas bate com a regra de pontos; a rodada aber
   assert.equal(result.ranking.reduce((sum, entry) => sum + entry.finalWins, 0), 3);
   assert.deepEqual(writes(db, mark), []);
   // O resultado de uma pesquisa não mistura as outras.
-  assert.deepEqual(await store.photoSurveyResult(ana.key, CLOTHES.id), { surveyId: CLOTHES.id, answeredRounds: 0, seenAll: false, ranking: [] });
+  assert.deepEqual(await store.photoSurveyResult(ana.key, CLOTHES.id), { surveyId: CLOTHES.id, status: "open", answeredRounds: 0, seenAll: false, ranking: [] });
 });
 
 test("resultado segue a identidade da decisão 0007: as rodadas do anônimo incorporado contam", async () => {
@@ -143,12 +143,70 @@ test("resultado tem as recusas do sorteio e continua legível com a pesquisa fec
   await rejectsWith(store.photoSurveyResult(bruno.key, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
   const visitor = db.addPlayer({ registered: false, account: false });
   await rejectsWith(store.photoSurveyResult(visitor.key, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
-  // Pesquisa fechada: sem sorteio novo, mas o resultado responde.
-  assert.deepEqual(await store.photoSurveyResult(ana.key, CLOSED.id), { surveyId: CLOSED.id, answeredRounds: 0, seenAll: false, ranking: [] });
+  // Pesquisa fechada: sem sorteio novo, mas o resultado responde, com o geral
+  // vazio (ninguém respondeu).
+  assert.deepEqual(await store.photoSurveyResult(ana.key, CLOSED.id), {
+    surveyId: CLOSED.id, status: "closed", answeredRounds: 0, seenAll: false, ranking: [],
+    overall: { people: 0, rankedPeople: 0, votes: 0, ranking: [] },
+  });
   // Conta que perde o cadastro deixa de ler o próprio resultado, como o sorteio.
   await play(store, ana, POLITICS.id, 1);
   db.unregister(ana);
   await rejectsWith(store.photoSurveyResult(ana.key, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
+});
+
+// --- Resultado final (ICM 82, #362) ---
+
+test("resultado final: aberta não traz o geral; fechada traz a soma de todos, em blocos de 5, sem escolha de ninguém", async () => {
+  const WINDOW = Object.freeze({ ...POLITICS, id: "teste-janela", closesAt: "2026-11-27T03:00:00.000Z" });
+  const { db, clock, store } = setup({ surveys: [...PHOTO_SURVEYS, WINDOW] });
+  // Seis pessoas, uma resposta depois da outra. A terceira é um anônimo
+  // incorporado a uma conta que seguiu jogando: conta como uma pessoa só.
+  const people = [];
+  let tick = 0;
+  const later = () => { tick += 1; clock.now = new Date(NOW.getTime() + tick * 1000); };
+  for (let index = 0; index < 6; index += 1) {
+    const player = db.addPlayer();
+    later();
+    const answers = await play(store, player, WINDOW.id, index === 0 ? 3 : 1, { offset: index });
+    people.push({ player, answers });
+  }
+  const account = db.addPlayer();
+  db.link(people[2].player, account);
+  later();
+  people[2].answers.push(...await play(store, account, WINDOW.id, 1, { offset: 3 }));
+
+  const open = await store.photoSurveyResult(people[1].player.key, WINDOW.id);
+  assert.equal(open.status, "open");
+  assert.equal("overall" in open, false, "aberta: nada do geral sai do servidor");
+
+  clock.now = new Date(WINDOW.closesAt);
+  const mark = db.statements.length;
+  const closed = await store.photoSurveyResult(people[1].player.key, WINDOW.id);
+  assert.deepEqual(writes(db, mark), [], "o resultado final só lê");
+  assert.equal(closed.status, "closed");
+  // O da pessoa continua o dela.
+  assert.deepEqual(closed.ranking, expectedRanking(WINDOW, people[1].answers));
+  assert.deepEqual(Object.keys(closed.overall), ["people", "rankedPeople", "votes", "ranking"]);
+  assert.deepEqual([closed.overall.people, closed.overall.rankedPeople], [6, 5]);
+  // As cinco primeiras pessoas: a do meio com as rodadas do anônimo e da conta.
+  const counted = people.slice(0, 5).map(({ answers }) => answers);
+  assert.equal(closed.overall.votes, counted.flat().length * 5);
+  // Uma pessoa, um peso: cada uma põe 7 pontos.
+  assert.ok(Math.abs(closed.overall.ranking.reduce((sum, entry) => sum + entry.points, 0) - 35) < 0.5);
+  const expected = overallResult(WINDOW, counted.map((answers) => ({ rounds: answers })));
+  assert.deepEqual(closed.overall.ranking, expected.ranking);
+  for (const entry of closed.overall.ranking) assert.deepEqual(Object.keys(entry), ["cardId", "points", "votes"]);
+  const text = JSON.stringify(closed.overall);
+  for (const { player } of people) {
+    assert.ok(!text.includes(player.id) && !text.includes(player.key), "nenhum jogador no geral");
+  }
+  // Quem não respondeu, com cadastro, também vê o geral; sem cadastro, a recusa de sempre.
+  const stranger = db.addPlayer();
+  const strangerView = await store.photoSurveyResult(stranger.key, WINDOW.id);
+  assert.deepEqual([strangerView.answeredRounds, strangerView.ranking], [0, []]);
+  assert.deepEqual(strangerView.overall, closed.overall);
+  await rejectsWith(store.photoSurveyResult(db.addPlayer({ registered: false }).key, WINDOW.id), 403, "CPF_REGISTRATION_REQUIRED");
 });
 
 // --- Conferência do corpo do PUT, sem banco ---
@@ -438,6 +496,19 @@ test("as quatro rotas seguem PHOTO_SURVEYS_ENABLED e nada chega ao store desliga
   assert.deepEqual(calls, []);
 });
 
+test("pela rota: o resultado recebe o relógio do servidor, que decide se a pesquisa fechou (ICM 82)", async () => {
+  const calls = [];
+  await withApp({
+    photoSurveyResult: async (...args) => { calls.push(args); return { surveyId: "x" }; },
+  }, { PHOTO_SURVEYS_ENABLED: "true" }, async (base) => {
+    const response = await call(`${base}/api/photo-surveys/politica-2026-01/result`, { key: "pms_x" });
+    assert.deepEqual([response.status, response.cache], [200, "no-store"]);
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 2), ["pms_x", "politica-2026-01"]);
+  assert.deepEqual(calls[0][2], { now: NOW });
+});
+
 test("pelas rotas: sessão exigida, corpo do PUT só com os quatro campos, respostas e recusas sem cache", async () => {
   const { db, store } = setup();
   const ana = db.addPlayer();
@@ -453,7 +524,7 @@ test("pelas rotas: sessão exigida, corpo do PUT só com os quatro campos, respo
 
     const result = await call(`${base}/api/photo-surveys/${POLITICS.id}/result`, { key: ana.key });
     assert.deepEqual([result.status, result.cache], [200, "no-store"]);
-    assert.deepEqual(result.body, { surveyId: POLITICS.id, answeredRounds: 2, seenAll: false, ranking: expectedRanking(POLITICS, answers) });
+    assert.deepEqual(result.body, { surveyId: POLITICS.id, status: "open", answeredRounds: 2, seenAll: false, ranking: expectedRanking(POLITICS, answers) });
     const missing = await call(`${base}/api/photo-surveys/nao-existe/result`, { key: ana.key });
     assert.deepEqual([missing.status, missing.body.code, missing.cache], [404, "PHOTO_SURVEY_NOT_FOUND", "no-store"]);
     const noRegistration = db.addPlayer({ registered: false });

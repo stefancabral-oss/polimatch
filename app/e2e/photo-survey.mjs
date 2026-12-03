@@ -62,6 +62,14 @@
  *  27. Dois aparelhos na rodada 2: vale a primeira resposta da rodada.
  *  28. Segunda aba na rodada 2: acompanha as escolhas sem pedir sorteio de
  *      novo, e mostra o resultado quando a outra confirma.
+ *
+ * Resultado final (ICM 82, #362). O servidor simulado manda `status` e, só
+ * com a pesquisa fechada, o geral (`server.overall` faz as outras pessoas).
+ *  29. Encerrada: as abas "Geral" e "Você", com votos e pontos, as setas,
+ *      nada gravado e tudo cabendo em 360×640; com menos de 5 pessoas, o
+ *      geral não sai e a tela abre no "Você".
+ *  30. Quem não respondeu vê o geral pela tela de encerrada, sem sorteio;
+ *      conta sem cadastro lê o motivo; quem não entrou lê que precisa entrar.
  */
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
@@ -254,8 +262,12 @@ function createServer() {
     if (action === "result" && method === "GET") {
       if (server.failResult.length) return failure(server.failResult.shift());
       const answered = server.roundsOf(key).filter((entry) => entry.response);
+      // Como o servidor da ICM 82 (#362): `status` sempre e, só fechada, o
+      // geral; `server.overall` simula as outras pessoas.
       return send(200, {
         surveyId: SURVEY.id,
+        status: server.status,
+        ...(server.status === "closed" ? { overall: server.overall || { people: answered.length ? 1 : 0, rankedPeople: 0, votes: 0, ranking: [] } } : {}),
         answeredRounds: answered.length,
         seenAll: answered.length > 0 && server.seenPairs(key) >= 190,
         ranking: personalRanking(SURVEY, answered.map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: entry.response.championId }))),
@@ -450,6 +462,11 @@ const nextRoundOpens = (page, round) => step(page, `Rodada ${round} · Tela 1 de
 /** O resultado da pessoa na tela, já lido do servidor. */
 async function resultShown(page) {
   await step(page, "Resultado");
+  await page.waitForFunction(() => !/Carregando/.test(document.querySelector(".ps-hint")?.textContent || ""), null, { timeout: 15000 });
+}
+/** O resultado final (ICM 82, #362), com a pesquisa encerrada, já lido do servidor. */
+async function finalShown(page) {
+  await step(page, "Resultado final");
   await page.waitForFunction(() => !/Carregando/.test(document.querySelector(".ps-hint")?.textContent || ""), null, { timeout: 15000 });
 }
 async function openResultView(page) {
@@ -1026,8 +1043,8 @@ try {
     const closed = createServer();
     closed.status = "closed";
     const page = await openSurvey(await newContext(closed, { signedOut: true }));
-    await step(page, "Fechada");
-    assert.equal(await title(page), "Esta pesquisa está fechada.");
+    await step(page, "Encerrada");
+    assert.equal(await title(page), "Esta pesquisa foi encerrada.");
     assert.equal(await page.locator("#ps-action, .ps-grid").count(), 0);
     assert.equal(closed.requests.filter((request) => request.method === "POST").length, 0);
 
@@ -1044,12 +1061,12 @@ try {
     const picks = await playScreens(mid, server.groupsFor(await storedKey(mid)), [0, 1, 2, 3]);
     server.status = "closed";
     await tap(mid, picks[0]);
-    await step(mid, "Fechada");
+    await step(mid, "Encerrada");
     assert.equal(server.responses.size, 0);
     assert.match(await mid.locator("#ps-notice:not([hidden])").innerText(), /Sua escolha não foi registrada/, "quem confirmou depois do fechamento lê que a escolha não foi registrada");
     // Quem tinha sorteio e volta depois do fechamento vê que fechou, e que nada foi registrado.
     await mid.reload({ waitUntil: "domcontentloaded" });
-    await step(mid, "Fechada");
+    await step(mid, "Encerrada");
     assert.match(await mid.locator("#ps-notice:not([hidden])").innerText(), /Sua escolha não foi registrada/);
     // Quem chega de novo não tinha escolha nenhuma: sem aviso.
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
@@ -1060,7 +1077,7 @@ try {
     await actionButton(idle).and(idle.locator(":not([disabled])")).waitFor();
     late.status = "closed";
     await begin(idle);
-    await step(idle, "Fechada");
+    await step(idle, "Encerrada");
     assert.equal(await storedKey(idle), null);
     assert.equal(await idle.locator("#ps-google, #ps-register").count(), 0, "ninguém é chamado a entrar numa pesquisa que fechou");
 
@@ -1076,7 +1093,7 @@ try {
     kept.status = "closed";
     const returning = await openSurvey(await newContext(kept, { storedKey: keptKey }));
     // Com a pesquisa fechada, a rodada 2 emitida e não respondida não vale: o resultado mostra a rodada 1.
-    await resultShown(returning);
+    await finalShown(returning);
     assert.equal(await returning.locator('[data-action="continue"]').count(), 0, "fechada, não há como continuar votando");
     assert.equal(await title(returning), nameOf.get(keptPicks[2]));
     assert.equal(kept.responses.size, 1);
@@ -1085,26 +1102,26 @@ try {
     // fechada, sem ler que nada foi registrado, e pode conferir de novo.
     kept.failDraw.push(503);
     const unsure = await openSurvey(await newContext(kept, { storedKey: keptKey }));
-    await step(unsure, "Fechada");
+    await step(unsure, "Encerrada");
     const unsureNotice = unsure.locator("#ps-notice:not([hidden])");
     assert.match(await unsureNotice.innerText(), /Não conseguimos conferir/);
     assert.doesNotMatch(await unsureNotice.innerText(), /Nenhuma escolha foi registrada/, "quem respondeu não lê que nada foi registrado");
     assert.equal(await unsure.locator("#ps-action").count(), 0, "fechada não volta para a entrada");
     await unsureNotice.locator('[data-action="init"]').click();
-    await resultShown(unsure);
+    await finalShown(unsure);
     assert.equal(await title(unsure), nameOf.get(keptPicks[2]));
 
     // Fechada, com uma identidade que nunca abriu a pesquisa: vê fechada, e nenhum sorteio nasce.
     const stranger = keyFor("nunca");
     const never = await openSurvey(await newContext(kept, { storedKey: stranger }));
-    await step(never, "Fechada");
+    await step(never, "Encerrada");
     assert.equal(await never.locator("#ps-notice:not([hidden])").count(), 0);
     assert.equal(kept.draws.has(stranger), false, "fechada, abrir a página não emite sorteio");
 
     // Fechada, com a sessão recusada: vê fechada, não um pedido para recuperar a sessão.
     kept.revoked.add(stranger);
     const revoked = await openSurvey(await newContext(kept, { storedKey: stranger }));
-    await step(revoked, "Fechada");
+    await step(revoked, "Encerrada");
     assert.equal(await revoked.locator("#ps-notice:not([hidden])").count(), 0);
     assert.equal(await revoked.locator("#ps-action").count(), 0);
   });
@@ -1956,7 +1973,7 @@ try {
     const { page, key, first } = await answerFirstRound(server, await newContext(server), [3, 3, 3, 3], 0);
     server.status = "closed";
     await page.reload({ waitUntil: "domcontentloaded" });
-    await resultShown(page);
+    await finalShown(page);
     assert.equal(await title(page), nameOf.get(first.championId));
     assert.equal(await continueButton(page).count(), 0);
     assert.deepEqual(await doneActions(page), ["Compartilhar (principal)", "Próxima pesquisa"]);
@@ -1976,7 +1993,7 @@ try {
     await step(latePage, "Tela 1 de 4");
     const lateKey = await storedKey(latePage);
     const lateFirst = await playRound(latePage, late.groupsFor(lateKey), [0, 1, 0, 1], 1);
-    await resultShown(latePage);
+    await finalShown(latePage);
     assert.equal(await latePage.locator("#ps-notice").innerText(), "Esta pesquisa fechou. Não dá para jogar outra rodada.");
     assert.equal(await title(latePage), nameOf.get(lateFirst.championId));
     assert.equal(await continueButton(latePage).count(), 0);
@@ -1989,13 +2006,13 @@ try {
     const picks = await playScreens(third.page, mid.groupsFor(third.key, 2), [0, 0, 0, 0], 0, "Rodada 2 · ");
     mid.status = "closed";
     await tap(third.page, picks[2]);
-    await resultShown(third.page);
+    await finalShown(third.page);
     assert.equal(await third.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de a sua escolha chegar. A escolha desta rodada não foi registrada.");
     assert.equal(await title(third.page), nameOf.get(third.first.championId), "o resultado é o da rodada que vale");
     assert.equal(await continueButton(third.page).count(), 0);
     assert.equal(mid.roundsOf(third.key)[1].response, null, "a rodada 2 não foi gravada");
     await third.page.reload({ waitUntil: "domcontentloaded" });
-    await resultShown(third.page);
+    await finalShown(third.page);
     assert.equal(await third.page.locator("#ps-notice:not([hidden])").count(), 0);
     assert.equal(await third.page.locator(".ps-grid, [data-action=confirm], #ps-action").count(), 0);
 
@@ -2007,7 +2024,7 @@ try {
     await step(fourth.page, "Rodada 2 · Tela 2 de 4");
     gone.status = "closed";
     await fourth.page.reload({ waitUntil: "domcontentloaded" });
-    await resultShown(fourth.page);
+    await finalShown(fourth.page);
     assert.equal(await fourth.page.locator("#ps-notice:not([hidden])").innerText(), "A pesquisa fechou antes de você terminar a rodada nova. A escolha dela não foi registrada.");
     assert.equal(await title(fourth.page), nameOf.get(fourth.first.championId));
     assert.equal(await continueButton(fourth.page).count(), 0);
@@ -2076,6 +2093,119 @@ try {
     assert.ok(server.bodies("/draw").slice(draws).filter((body) => body.next).length === 1, "só a aba que confirmou pede a rodada seguinte");
     assert.equal(server.count("POST", "/response"), 2);
     assert.equal(server.roundsOf(key).length, 3);
+  });
+
+  await scenario("resultado final: geral e você numa pesquisa encerrada, com votos e pontos, em 360×640", async () => {
+    const server = createServer();
+    const { page, key, first } = await answerFirstRound(server, await newContext(server), [1, 2, 3, 0], 2);
+    const responses = server.count("POST", "/response");
+    // Doze pessoas responderam; o geral soma as dez primeiras (blocos de 5).
+    const top = SURVEY.cardIds.filter((id) => id !== first.championId).slice(0, 5);
+    server.overall = {
+      people: 12,
+      rankedPeople: 10,
+      votes: 260,
+      ranking: top.map((cardId, index) => ({ cardId, points: [21.5, 14, 9.3, 7, 1][index], votes: [64, 40, 31, 20, 1][index] })),
+    };
+    server.status = "closed";
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await finalShown(page);
+    const selected = () => page.locator('.ps-tab[aria-selected="true"]').innerText();
+    assert.equal(await selected(), "Geral", "com geral para mostrar, a aba Geral abre primeiro");
+    assert.equal(await page.locator('[role="tablist"] [role="tab"]').count(), 2);
+    assert.equal(await title(page), nameOf.get(top[0]));
+    assert.equal(await kickerText(page), "POLÍTICA · RESULTADO GERAL");
+    assert.equal(await hint(page), "Primeira colocada no geral · 64 votos · 21,5 pontos. 260 votos no total. Somado de 10 das 12 pessoas que responderam: o geral conta pessoas em blocos de 5. Cada pessoa pesa igual, jogue quantas rodadas jogar.");
+    assert.deepEqual(await rankNames(page), top.slice(1).map((id) => nameOf.get(id)));
+    assert.deepEqual(await page.locator(".ps-rank small").allInnerTexts(), ["2º lugar · 40 votos · 14 pontos", "3º lugar · 31 votos · 9,3 pontos", "4º lugar · 20 votos · 7 pontos", "5º lugar · 1 voto · 1 ponto"]);
+    assert.equal(await page.locator('[data-action="share"]').count(), 0, "o geral não tem compartilhar: só o resultado da pessoa");
+    assert.equal(await continueButton(page).count(), 0);
+
+    // Você: a escolha da própria pessoa, com os votos dela.
+    await page.locator('.ps-tab[data-tab="voce"]').click();
+    assert.equal(await selected(), "Você");
+    assert.equal(await title(page), nameOf.get(first.championId));
+    assert.equal(await kickerText(page), "POLÍTICA · SEU RESULTADO");
+    assert.equal(await hint(page), "Sua primeira colocada · 2 votos. 5 votos seus. 1 rodada respondida.");
+    assert.deepEqual(await rankNames(page), expectedRanking(server, key).slice(1, 5).map((id) => nameOf.get(id)));
+    await page.locator('[data-action="share"]:not([disabled])').waitFor();
+    // As setas trocam de aba, como numa lista de abas.
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await selected(), "Geral");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.tab), "geral");
+    await page.keyboard.press("End");
+    assert.equal(await selected(), "Você");
+    assert.equal(server.count("POST", "/response"), responses, "ver o resultado final não grava nada");
+
+    // Cabe em 360×640: sem rolagem lateral, abas e botões à vista e na largura.
+    await page.setViewportSize({ width: 360, height: 640 });
+    for (const tab of ["geral", "voce"]) {
+      await page.locator(`.ps-tab[data-tab="${tab}"]`).click();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${tab}: rolagem lateral`);
+      const tabs = await page.locator(".ps-tabs").boundingBox();
+      assert.ok(tabs.y >= 0 && tabs.x >= 0 && tabs.x + tabs.width <= 360.5, `${tab}: as abas cabem`);
+      for (const box of await page.locator(".ps-tab").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.height >= 44, `${tab}: aba baixa demais para o toque (${box.height})`);
+      }
+      for (const box of await page.locator(".ps-stack .ps-btn").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))) {
+        assert.ok(box.x >= 0 && box.x + box.width <= 360.5 && box.height >= 44, `${tab}: botão fora da largura ou baixo demais`);
+      }
+      const hero = await page.locator(".ps-hero .ps-card").boundingBox();
+      assert.ok(hero.x >= 0 && hero.x + hero.width <= 360.5, `${tab}: a primeira colocada cortada`);
+    }
+
+    // Com menos de 5 pessoas o geral não sai: a tela abre no "Você" e explica.
+    server.overall = { people: 3, rankedPeople: 0, votes: 0, ranking: [] };
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await finalShown(page);
+    assert.equal(await selected(), "Você");
+    await page.locator('.ps-tab[data-tab="geral"]').click();
+    assert.equal(await title(page), "Ainda sem resultado geral");
+    assert.equal(await hint(page), "Responderam 3 pessoas. O geral só aparece com 5 pessoas ou mais, para não revelar a escolha de ninguém.");
+    assert.equal(await page.locator(".ps-hero, .ps-rank").count(), 0);
+
+    // Gente somada, mas só cartas que este app não conhece: indisponível, sem
+    // dizer que faltam pessoas.
+    server.overall = { people: 7, rankedPeople: 5, votes: 35, ranking: [{ cardId: "carta-que-nao-existe", points: 35, votes: 35 }] };
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await finalShown(page);
+    await page.locator('.ps-tab[data-tab="geral"]').click();
+    assert.equal(await title(page), "Geral indisponível");
+  });
+
+  await scenario("resultado final: quem não respondeu vê o geral pela tela de encerrada; sem cadastro ou sem conta, não", async () => {
+    const server = createServer();
+    server.status = "closed";
+    server.overall = { people: 5, rankedPeople: 5, votes: 25, ranking: [{ cardId: SURVEY.cardIds[4], points: 35, votes: 25 }] };
+    const stranger = keyFor("encerrada");
+    const page = await openSurvey(await newContext(server, { storedKey: stranger }));
+    await step(page, "Encerrada");
+    assert.equal(await title(page), "Esta pesquisa foi encerrada.");
+    await page.locator('[data-action="final"]').click();
+    await finalShown(page);
+    assert.equal(await title(page), nameOf.get(SURVEY.cardIds[4]));
+    assert.equal(await page.locator(".ps-rank").count(), 0, "uma carta só: sem lista");
+    await page.locator('.ps-tab[data-tab="voce"]').click();
+    assert.equal(await title(page), "Você não respondeu");
+    assert.equal(await page.locator('[data-action="share"]').count(), 0);
+    assert.equal(server.draws.has(stranger), false, "ver o resultado final não emite sorteio");
+
+    // Conta sem cadastro: a tela de encerrada, com o motivo.
+    const unregistered = keyFor("semcadastro");
+    server.unregistered.add(unregistered);
+    const refused = await openSurvey(await newContext(server, { storedKey: unregistered }));
+    await step(refused, "Encerrada");
+    await refused.locator('[data-action="final"]').click();
+    await refused.locator("#ps-notice:not([hidden])", { hasText: "O resultado final aparece para quem fez o cadastro com CPF." }).waitFor();
+    assert.equal(await refused.locator("#ps-step").textContent(), "Encerrada");
+    assert.equal(await refused.locator('[data-action="final"]').count(), 0, "sem cadastro, o botão não repete a recusa");
+
+    // Sem conta: só o convite para entrar, sem botão.
+    const outside = await openSurvey(await newContext(server, { signedOut: true }));
+    await step(outside, "Encerrada");
+    assert.equal(await hint(outside), "Ela não recebe mais respostas. Entre com Google para ver o resultado final.");
+    assert.equal(await outside.locator('[data-action="final"]').count(), 0);
+    assert.equal(server.count("GET", "/result") >= 2, true);
   });
 
   assert.ok(results.length > 0, `nenhum cenário tem "${only}" no nome`);

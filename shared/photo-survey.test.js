@@ -677,3 +677,68 @@ test("resultado da pessoa: carta que saiu da pesquisa e campeã fora das escolhi
   ]);
   assert.deepEqual(ranking.map(({ cardId, points }) => [cardId, points]), [["a", 2], ["b", 2], ["c", 1], ["d", 1]]);
 });
+
+// Resultado geral (ICM 82, #362).
+const round = (pickIds, championId) => ({ pickIds, championId });
+const OVERALL_SURVEY = { cardIds: ["a", "b", "c", "d", "e", "f", "g", "h"] };
+
+test("resultado geral: com menos de 5 pessoas o ranking sai vazio, sem votos", async () => {
+  const { overallResult, OVERALL_PEOPLE_BLOCK } = await import("./photo-survey.js");
+  assert.equal(OVERALL_PEOPLE_BLOCK, 5);
+  const four = Array.from({ length: 4 }, () => ({ rounds: [round(["a", "b", "c", "d"], "a")] }));
+  assert.deepEqual(overallResult(OVERALL_SURVEY, four), { people: 4, rankedPeople: 0, votes: 0, ranking: [] });
+  assert.deepEqual(overallResult(OVERALL_SURVEY, []), { people: 0, rankedPeople: 0, votes: 0, ranking: [] });
+  assert.deepEqual(overallResult(OVERALL_SURVEY, undefined), { people: 0, rankedPeople: 0, votes: 0, ranking: [] });
+  // Pessoa sem rodada respondida não conta nem como pessoa.
+  const withEmpty = [...four, { rounds: [] }, null];
+  assert.deepEqual(overallResult(OVERALL_SURVEY, withEmpty).people, 4);
+});
+
+test("resultado geral: uma pessoa, um peso, e os votos contados sem peso", async () => {
+  const { overallResult } = await import("./photo-survey.js");
+  // A primeira pessoa joga três rodadas, sempre com "e" campeã; as outras
+  // quatro jogam uma rodada cada, com "a" campeã.
+  const heavy = { rounds: [0, 1, 2].map(() => round(["e", "f", "g", "h"], "e")) };
+  const others = Array.from({ length: 4 }, () => ({ rounds: [round(["a", "b", "c", "d"], "a")] }));
+  const result = overallResult(OVERALL_SURVEY, [heavy, ...others]);
+  assert.equal(result.people, 5);
+  assert.equal(result.rankedPeople, 5);
+  // Cinco votos por rodada: quatro telas e a final.
+  assert.equal(result.votes, 7 * 5);
+  assert.deepEqual(result.ranking.map(({ cardId, points, votes }) => [cardId, points, votes]), [
+    ["a", 16, 8],
+    // "e" tem 4 pontos, como b, c e d, apesar das três rodadas; desempata pelos votos.
+    ["e", 4, 6],
+    ["b", 4, 4],
+    ["c", 4, 4],
+    ["d", 4, 4],
+    ["f", 1, 3],
+    ["g", 1, 3],
+    ["h", 1, 3],
+  ]);
+  // Cada pessoa põe 7 pontos no total.
+  assert.equal(result.ranking.reduce((sum, entry) => sum + entry.points, 0), 35);
+});
+
+test("resultado geral: pontos com uma casa e só as pessoas dos blocos de 5, pela ordem da primeira resposta", async () => {
+  const { overallResult } = await import("./photo-survey.js");
+  const split = { rounds: [round(["a", "b", "c", "d"], "a"), round(["a", "e", "f", "g"], "e")] };
+  const four = Array.from({ length: 4 }, () => ({ rounds: [round(["h", "b", "c", "d"], "h")] }));
+  // Duas pessoas a mais, depois do bloco: não entram.
+  const late = Array.from({ length: 2 }, () => ({ rounds: [round(["g", "f", "e", "a"], "g")] }));
+  const result = overallResult(OVERALL_SURVEY, [split, ...four, ...late]);
+  assert.deepEqual([result.people, result.rankedPeople, result.votes], [7, 5, 6 * 5]);
+  const points = Object.fromEntries(result.ranking.map(({ cardId, points: value }) => [cardId, value]));
+  // "a": 1 + 3 + 1 pontos em 2 rodadas = 2,5; "h": 4 de cada uma das quatro.
+  assert.deepEqual(points, { h: 16, b: 4.5, c: 4.5, d: 4.5, a: 2.5, e: 2, f: 0.5, g: 0.5 });
+  assert.equal(result.ranking[0].cardId, "h");
+  // b, c e d empatam em pontos e votos: decide a ordem das cartas.
+  assert.deepEqual(result.ranking.slice(1, 4).map((entry) => entry.cardId), ["b", "c", "d"]);
+  // Com as 7 a soma é a mesma até a décima pessoa: só muda em blocos de 5.
+  const nine = overallResult(OVERALL_SURVEY, [split, ...four, ...late, ...late]);
+  assert.deepEqual(nine.ranking, result.ranking);
+  // Carta que saiu da pesquisa não entra.
+  const gone = overallResult({ cardIds: ["a", "b", "c"] }, Array.from({ length: 5 }, () => ({ rounds: [round(["a", "b", "c", "saiu"], "saiu")] })));
+  assert.deepEqual(gone.ranking.map(({ cardId, points: value, votes }) => [cardId, value, votes]), [["a", 5, 5], ["b", 5, 5], ["c", 5, 5]]);
+  assert.equal(gone.votes, 15);
+});

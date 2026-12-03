@@ -95,10 +95,12 @@ export function profileTiles(profile, tab = "pesquisas") {
       kind: "site",
       title: String(entry.question || ""),
       subject: String(entry.subject || ""),
-      href: socialHref.survey(entry.surveyId),
+      // Encerrada (ICM 82, #362): a peça leva ao resultado final, com o geral.
+      href: entry.status === "closed" ? `${socialHref.survey(entry.surveyId)}&ver=resultado` : socialHref.survey(entry.surveyId),
       cardId: typeof entry.cardId === "string" ? entry.cardId : "",
       pinned: entry.pinned === true,
       removed: false,
+      closed: entry.status === "closed",
     }));
   const all = [...created, ...answered];
   const order = Array.isArray(profile?.pinned) ? profile.pinned : [];
@@ -124,8 +126,8 @@ export function tileMarkup(tile, { art = () => null, pinMode = false } = {}) {
     ? (tile.coverPhotoId ? photoImg(tile.coverPhotoId) : "")
     : card ? `<img src="${escapeText(card.src)}" srcset="${escapeText(card.srcset || "")}" sizes="33vw" alt="" decoding="async" draggable="false">` : "";
   const badge = tile.pinned ? `<span class="sp-pin" title="Fixada">${PIN_ICON}<span class="sp-sr">Fixada.</span></span>` : "";
-  const removed = tile.removed ? '<span class="sp-tile-flag">Fora do ar</span>' : "";
-  const label = `${tile.title}${tile.kind === "site" && tile.subject ? ` (${tile.subject})` : ""}`;
+  const removed = tile.removed ? '<span class="sp-tile-flag">Fora do ar</span>' : tile.closed ? '<span class="sp-tile-flag">Encerrada</span>' : "";
+  const label = `${tile.title}${tile.kind === "site" && tile.subject ? ` (${tile.subject})` : ""}${tile.closed ? ", encerrada" : ""}`;
   // Como no Instagram, a peça é só a imagem; o título fica no rótulo do link.
   // Sem imagem, o título aparece no lugar dela.
   const inner = media ? `${media}${badge}${removed}` : `${badge}${removed}<span class="sp-tile-title">${escapeText(tile.title)}</span>`;

@@ -465,3 +465,70 @@ export function resultSummary(result, state, known = () => true) {
     seenLine: seen,
   };
 }
+
+// Resultado final (ICM 82, #362) -------------------------------------------
+
+/**
+ * A tela de resultado é a final quando a pesquisa está fechada: vale o que o
+ * servidor disse no resultado (`result.status`) e, sem isso (um servidor de
+ * antes desta etapa), o estado da pesquisa lida pela página.
+ */
+export function isFinalResult(result, surveyStatus) {
+  const status = typeof result?.status === "string" ? result.status : surveyStatus;
+  return status === "closed";
+}
+
+/** "1 voto", "12 votos". */
+export const votesText = (count) => plural(count, "voto", "votos");
+
+/** "1 ponto", "4 pontos", "12,4 pontos": uma casa, com vírgula, só quando precisa. */
+export function pointsText(points) {
+  const value = Number.isFinite(points) && points >= 0 ? Math.round(points * 10) / 10 : 0;
+  const text = Number.isInteger(value) ? String(value) : value.toFixed(1).replace(".", ",");
+  return `${text} ${value === 1 ? "ponto" : "pontos"}`;
+}
+
+/**
+ * O resultado geral na tela, a partir de `overall` do servidor: até cinco
+ * cartas, cada uma com votos e pontos, e as linhas de votos e de pessoas.
+ * Carta que o app não conhece não entra. Sem `overall`, ou torto, devolve
+ * null: a tela diz que o geral não está disponível. Com o ranking vazio
+ * (menos de 5 pessoas), `first` é "" e `people` diz quantas responderam.
+ */
+export function overallSummary(result, known = () => true) {
+  const overall = result?.overall;
+  if (!overall || typeof overall !== "object" || !Array.isArray(overall.ranking)) return null;
+  const ranking = [];
+  for (const entry of overall.ranking) {
+    const id = entry?.cardId;
+    if (typeof id !== "string" || !known(id) || ranking.some((item) => item.cardId === id)) continue;
+    ranking.push({
+      cardId: id,
+      votes: isCount(entry.votes) ? entry.votes : 0,
+      points: Number.isFinite(entry.points) && entry.points >= 0 ? entry.points : 0,
+    });
+    if (ranking.length === RANK_SIZE) break;
+  }
+  const people = isCount(overall.people) ? overall.people : 0;
+  const rankedPeople = isCount(overall.rankedPeople) ? Math.min(overall.rankedPeople, people) : 0;
+  const votes = isCount(overall.votes) ? overall.votes : 0;
+  const peopleLine = !rankedPeople
+    ? ""
+    : people > rankedPeople
+      ? `Somado de ${rankedPeople} das ${people} pessoas que responderam: o geral conta pessoas em blocos de 5.`
+      : `Somado de ${plural(rankedPeople, "pessoa", "pessoas")}.`;
+  return {
+    first: ranking[0]?.cardId || "",
+    ranking,
+    people,
+    rankedPeople,
+    votes,
+    votesLine: votes ? `${votesText(votes)} no total.` : "",
+    peopleLine,
+  };
+}
+
+/** A aba que abre no resultado final: "geral" quando há geral para mostrar, senão "voce". */
+export function finalTabOnOpen(overall) {
+  return overall?.first ? "geral" : "voce";
+}

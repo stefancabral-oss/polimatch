@@ -1534,3 +1534,52 @@ select.ps-input {
 .ps-me-title + .ps-profile-form {
   margin-top: 14px;
 }
+
+/* Resultado final (ICM 82, #362): duas abas, "Geral" e "Você", num controle
+   segmentado discreto, nas cores neutras da tela. */
+.ps-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 2px 0 14px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ps-soft);
+}
+
+.ps-tab {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ps-muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ps-tab[aria-selected="true"] {
+  background: #fff;
+  color: var(--ps-ink);
+  box-shadow: 0 1px 3px rgba(17, 20, 24, 0.12);
+}
+
+.ps-tab:focus-visible {
+  outline: 2px solid var(--ps-ink);
+  outline-offset: 2px;
+}
+
+.ps-final-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+@media (max-height: 720px) {
+  .ps-tabs {
+    margin-bottom: 10px;
+  }
+}

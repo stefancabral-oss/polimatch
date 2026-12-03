@@ -21,6 +21,9 @@ export function handleFromSearch(search) {
   return isValidHandle(handle) ? handle : "";
 }
 
+/** O rótulo do cartão de uma pesquisa encerrada (ICM 82, #362). */
+export const FINAL_LABEL = "Ver resultado final";
+
 const knownSurvey = (id) => PHOTO_SURVEYS.some((survey) => survey.id === id);
 
 /**
@@ -52,11 +55,12 @@ export function profileState(raw, known = () => true) {
 
 /**
  * Os cartões do feed, na ordem de `views` (a de PHOTO_SURVEYS). Entram as
- * pesquisas abertas e as que a pessoa já respondeu, mesmo fechadas: o
- * resultado dela continua lá. `firstPlaces` (Map) vem do servidor;
+ * pesquisas abertas e as encerradas. `firstPlaces` (Map) vem do servidor;
  * `answeredIds` e `pendingIds` são o que este aparelho sabe. O rótulo é
  * "Continuar" para quem tem escolha pela metade neste aparelho numa pesquisa
  * aberta, "Ver meu resultado" para quem respondeu, e "Começar" para o resto.
+ * Desde a ICM 82 (#362) a encerrada entra para todos com "Ver resultado
+ * final": o resultado geral e o da pessoa, quando ela respondeu.
  */
 export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], pendingIds = [], doneIds = new Set() } = {}) {
   return (Array.isArray(views) ? views : [])
@@ -67,6 +71,7 @@ export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], 
       }
       const open = view.status === "open";
       const firstCardId = firstPlaces.get(view.id) || "";
+      if (view.status === "closed") return { id: view.id, status: "closed", label: FINAL_LABEL, firstCardId };
       const answered = Boolean(firstCardId) || answeredIds.includes(view.id);
       const pending = open && pendingIds.includes(view.id);
       const label = pending ? "Continuar" : answered ? "Ver meu resultado" : open ? "Começar" : "";
@@ -84,6 +89,7 @@ export function feedEntries(views, { firstPlaces = new Map(), answeredIds = [], 
  */
 export function feedHref(entry) {
   const base = `./?p=${encodeURIComponent(entry.id)}`;
+  if (entry.label === FINAL_LABEL) return `${base}&ver=resultado`;
   return entry.label === "Ver meu resultado" && entry.firstCardId ? `${base}&ver=resultado` : base;
 }
 

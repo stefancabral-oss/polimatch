@@ -619,12 +619,13 @@ export function createHttpApp({
   });
 
   // Resultado da pessoa (ICM 76, #354): só leitura, com as mesmas recusas do
-  // sorteio. Devolve as escolhas da própria pessoa, nunca uma soma.
+  // sorteio. Devolve as escolhas da própria pessoa e, só com a pesquisa
+  // fechada, o resultado geral somado (ICM 82, #362), sem escolha de ninguém.
   app.get("/api/photo-surveys/:surveyId/result", async (req, res) => {
     if (!requirePhotoSurveys(req, res)) return;
     try {
       const recoveryKey = requiredRecoveryKey(req);
-      noStore(res).json(await store.photoSurveyResult(recoveryKey, String(req.params.surveyId)));
+      noStore(res).json(await store.photoSurveyResult(recoveryKey, String(req.params.surveyId), { now: clock() }));
     } catch (error) {
       // A recusa também não vai para cache: ela depende da sessão.
       noStore(res);

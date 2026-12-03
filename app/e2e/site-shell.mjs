@@ -125,6 +125,11 @@
  *  45. Sem cadastro, leva ao cadastro; sem conta, pede para entrar, e o menu
  *      só mostra "Meu perfil" com conta.
  *  46. As duas páginas cabem na largura em 390, 360 e 320 px.
+ *
+ * Resultado final (ICM 82, #362):
+ *  47. No feed, a encerrada leva ao resultado final sem recarregar: a aba
+ *      "Geral" com a soma de todos e a "Você" com a escolha da pessoa; voltar
+ *      traz o feed.
  */
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
@@ -395,7 +400,15 @@ function createServer() {
     if (!server.registered.has(key)) return send(403, { error: "cadastro com CPF obrigatório para responder", code: "CPF_REGISTRATION_REQUIRED" });
     if (action === "result") {
       if (method !== "GET") return send(404, { error: "rota não simulada" });
-      return send(200, { surveyId: survey.id, answeredRounds: roundsOf(key, survey).filter((entry) => entry.response).length, ranking: rankingOf(key, survey) });
+      // Como o servidor da ICM 82 (#362): `status` sempre e, só fechada, o geral.
+      const status = view(survey).status;
+      return send(200, {
+        surveyId: survey.id,
+        status,
+        answeredRounds: roundsOf(key, survey).filter((entry) => entry.response).length,
+        ranking: rankingOf(key, survey),
+        ...(status === "closed" ? { overall: server.overall || { people: 0, rankedPeople: 0, votes: 0, ranking: [] } } : {}),
+      });
     }
     const status = view(survey).status;
     const rounds = roundsOf(key, survey);
@@ -585,6 +598,11 @@ async function answer(page, position = 0) {
 // Resultado e feed (ICM 76, #354).
 const resultShown = async (page) => {
   await waitStep(page, "Resultado");
+  await page.waitForFunction(() => !/Carregando/.test(document.querySelector(".ps-hint")?.textContent || ""), null, { timeout: 15000 });
+};
+/** O resultado final (ICM 82, #362), com a pesquisa encerrada, já lido do servidor. */
+const finalShown = async (page) => {
+  await waitStep(page, "Resultado final");
   await page.waitForFunction(() => !/Carregando/.test(document.querySelector(".ps-hint")?.textContent || ""), null, { timeout: 15000 });
 };
 const waitStepText = (page) => page.locator("#ps-step").evaluate((element) => element.textContent);
@@ -977,7 +995,7 @@ try {
     await entryReady(page);
     server.status = "closed";
     await page.locator("#ps-action").click();
-    await page.locator("#ps-title", { hasText: "Esta pesquisa está fechada." }).waitFor();
+    await page.locator("#ps-title", { hasText: "Esta pesquisa foi encerrada." }).waitFor();
     assert.equal(await page.locator("#ps-register, #ps-google").count(), 0, "ninguém faz cadastro para uma pesquisa que fechou");
     assert.equal(server.count("POST", "/api/registration"), 0);
   });
@@ -1473,19 +1491,19 @@ try {
     server.status = "closed";
     server.answered(GOOGLE_KEY);
     const page = await open(await newContext(server), surveyUrl(SURVEY));
-    await page.locator("#ps-title", { hasText: "Esta pesquisa está fechada." }).waitFor();
+    await page.locator("#ps-title", { hasText: "Esta pesquisa foi encerrada." }).waitFor();
     assert.equal(await page.getByRole("link", { name: "Ver pesquisas" }).getAttribute("href"), "./");
     await openMenu(page);
     await signIn(page);
     await page.keyboard.press("Escape");
-    await resultShown(page);
+    await finalShown(page);
     assert.equal(await page.locator('[data-action="continue"]').count(), 0, "fechada, não há como continuar votando");
     // E sair, com a pesquisa fechada, volta para a tela de fechada, sem "Começar".
     await openMenu(page);
     await page.locator('dialog.pm-menu[open] [data-menu="signout"]').click();
     await page.locator("dialog.pm-menu[open] #e2e-google").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("#ps-title", { hasText: "Esta pesquisa está fechada." }).waitFor();
+    await page.locator("#ps-title", { hasText: "Esta pesquisa foi encerrada." }).waitFor();
     assert.equal(await page.locator("#ps-action").count(), 0);
   });
 
@@ -1609,12 +1627,12 @@ try {
     await entryReady(page);
     server.status = "closed";
     await page.locator("#ps-action").click();
-    await page.locator("#ps-title", { hasText: "Esta pesquisa está fechada." }).waitFor();
+    await page.locator("#ps-title", { hasText: "Esta pesquisa foi encerrada." }).waitFor();
     await openMenu(page);
     await page.locator('dialog.pm-menu[open] [data-menu="signout"]').click();
     await page.locator("dialog.pm-menu[open] #e2e-google").waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("#ps-title", { hasText: "Esta pesquisa está fechada." }).waitFor();
+    await page.locator("#ps-title", { hasText: "Esta pesquisa foi encerrada." }).waitFor();
     await page.waitForTimeout(400);
     assert.equal(await page.locator("#ps-action").count(), 0, "com a pesquisa fechada não há entrada para oferecer");
     assert.doesNotMatch(await page.locator(".ps-main").innerText(), /Toque em Começar/);
@@ -2027,7 +2045,7 @@ try {
     assert.deepEqual(server.writes().filter((entry) => !entry.endsWith("/draw")), [], "nada é gravado");
   });
 
-  await scenario("feed: a pesquisa fechada sem resposta sai, a respondida fica, e a leitura que falha pede para tentar de novo", async () => {
+  await scenario("feed: as encerradas ficam com o resultado final, respondidas ou não, e a leitura que falha pede para tentar de novo", async () => {
     const server = createServer();
     server.closed.add(SECOND.id);
     server.closed.add(CLOTHES.id);
@@ -2035,21 +2053,25 @@ try {
     const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }));
     await feedReady(page);
     const cards = await feedCards(page);
+    // Encerrada (ICM 82): fica no feed para todos, com o resultado final.
     assert.deepEqual(cards.map(({ id, go, tag }) => [id, go, tag]), [
       [SURVEY.id, "Começar", "Aberta"],
+      [SECOND.id, "Ver resultado final", "Encerrada"],
       [CELEBRITIES.id, "Começar", "Aberta"],
-      [CLOTHES.id, "Ver meu resultado", "Fechada"],
+      [CLOTHES.id, "Ver resultado final", "Encerrada"],
       [POLITICS_2026.id, "Começar", "Aberta"],
       [CELEBRITIES_2026.id, "Começar", "Aberta"],
     ]);
-    assert.ok(cards[2].first, "a respondida mostra a primeira colocada, mesmo fechada");
+    assert.ok(cards[3].first, "a respondida mostra a primeira colocada, mesmo encerrada");
+    assert.ok(!cards[1].first, "a encerrada sem resposta não tem primeira colocada");
+    assert.equal(await page.locator(`.ps-feed-card[data-survey="${SECOND.id}"]`).getAttribute("href"), `./?p=${SECOND.id}&ver=resultado`);
     assert.deepEqual(server.writes(), [], "fechada ou aberta, o feed não grava nada");
 
     // Sem o perfil, o feed sai assim mesmo, sem a primeira colocada.
     server.failProfile.push(500);
     await page.reload({ waitUntil: "domcontentloaded" });
     await feedReady(page);
-    assert.deepEqual((await feedCards(page)).map(({ id }) => id), [SURVEY.id, CELEBRITIES.id, POLITICS_2026.id, CELEBRITIES_2026.id]);
+    assert.deepEqual((await feedCards(page)).map(({ id }) => id), [SURVEY.id, SECOND.id, CELEBRITIES.id, CLOTHES.id, POLITICS_2026.id, CELEBRITIES_2026.id]);
 
     // As pesquisas não carregam: o aviso e o botão de tentar de novo.
     let down = true;
@@ -2061,8 +2083,33 @@ try {
     down = false;
     await page.locator("#ps-action").click();
     await feedReady(page);
-    assert.equal(await page.locator(".ps-feed-card").count(), 5);
+    assert.equal(await page.locator(".ps-feed-card").count(), 6);
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
+  });
+
+  await scenario("feed: a encerrada leva ao resultado final, com o geral e o da pessoa, e voltar traz o feed", async () => {
+    const server = createServer();
+    server.closed.add(SECOND.id);
+    const chosen = server.answered(GOOGLE_KEY, SECOND);
+    const top = SECOND.cardIds.filter((id) => id !== chosen.championId).slice(0, 2);
+    server.overall = { people: 6, rankedPeople: 5, votes: 30, ranking: top.map((cardId, index) => ({ cardId, points: 20 - index * 5, votes: 18 - index * 6 })) };
+    const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }));
+    await feedReady(page);
+    const loads = server.requests.filter((request) => request.pathname === "/" || request.pathname.endsWith(".html")).length;
+    await page.locator(`.ps-feed-card[data-survey="${SECOND.id}"]`).click();
+    await finalShown(page);
+    assert.equal(new URL(page.url()).searchParams.get("p"), SECOND.id);
+    const nameOfId = (id) => ALL_ARTS.find((art) => art.id === id).name;
+    assert.equal(await page.locator('.ps-tab[aria-selected="true"]').innerText(), "Geral");
+    assert.equal(await page.locator("#ps-title").innerText(), nameOfId(top[0]));
+    assert.deepEqual(await page.locator(".ps-rank small").allInnerTexts(), ["2º lugar · 12 votos · 15 pontos"]);
+    await page.locator('.ps-tab[data-tab="voce"]').click();
+    assert.equal(await page.locator("#ps-title").innerText(), nameOfId(chosen.championId));
+    assert.deepEqual(server.writes(), [], "o resultado final não grava nada");
+    assert.equal(server.count("POST", "/draw"), 0, "nem sorteia");
+    await page.goBack();
+    await feedReady(page);
+    assert.equal(server.requests.filter((request) => request.pathname === "/" || request.pathname.endsWith(".html")).length, loads, "sem recarregar a página");
   });
 
   await scenario("uma pesquisa fechada sai do destaque e aparece como fechada", async () => {
@@ -2072,7 +2119,7 @@ try {
     await entryReady(page);
     assert.equal(await page.locator("#ps-title").innerText(), "Em quem você confia mais?");
     const rows = await page.locator(".ps-home a.ps-survey").evaluateAll((items) => items.map((row) => `${row.querySelector("b").textContent} | ${row.querySelector(".pm-tag").textContent}`));
-    assert.deepEqual(rows, ["Quem você prefere? | Fechada", "De quem você é mais fã? | Aberta", "Qual você usaria? | Aberta", "De quem você gosta mais? | Aberta", "Quem você mais curte? | Aberta"]);
+    assert.deepEqual(rows, ["Quem você prefere? | Encerrada", "De quem você é mais fã? | Aberta", "Qual você usaria? | Aberta", "De quem você gosta mais? | Aberta", "Quem você mais curte? | Aberta"]);
     assert.deepEqual(server.writes(), []);
 
     // Todas fechadas: sem destaque e sem botão de começar.
@@ -2081,7 +2128,7 @@ try {
     const empty = await open(await newContext(none));
     await empty.locator("#ps-title", { hasText: "Nenhuma pesquisa aberta agora." }).waitFor();
     assert.equal(await empty.locator("#ps-action").count(), 0);
-    assert.equal(await empty.locator(".ps-home a.ps-survey .pm-tag", { hasText: "Fechada" }).count(), PHOTO_SURVEYS.length);
+    assert.equal(await empty.locator(".ps-home a.ps-survey .pm-tag", { hasText: "Encerrada" }).count(), PHOTO_SURVEYS.length);
 
     // Quem tem conta no aparelho e respondeu antes de fechar vê a primeira colocada no feed, mesmo sem registro local.
     const past = createServer();
@@ -2089,9 +2136,9 @@ try {
     const chosen = past.answered(GOOGLE_KEY, SECOND);
     const mine = await open(await newContext(past, { storedKey: GOOGLE_KEY }));
     await feedReady(mine);
-    assert.deepEqual((await feedCards(mine)).map(({ id, go, tag }) => [id, go, tag]), [[SECOND.id, "Ver meu resultado", "Fechada"]]);
-    assert.equal(await mine.locator(".ps-feed-card").getAttribute("href"), `./?p=${SECOND.id}&ver=resultado`);
-    assert.equal(await mine.locator(".ps-feed-card .ps-feed-lead img").getAttribute("src"), (await import("../src/political-chromas.json", { with: { type: "json" } })).default.find((art) => art.id === chosen.championId).src);
+    assert.deepEqual((await feedCards(mine)).map(({ id, go, tag }) => [id, go, tag]), PHOTO_SURVEYS.map((survey) => [survey.id, "Ver resultado final", "Encerrada"]));
+    assert.equal(await mine.locator(`.ps-feed-card[data-survey="${SECOND.id}"]`).getAttribute("href"), `./?p=${SECOND.id}&ver=resultado`);
+    assert.equal(await mine.locator(`.ps-feed-card[data-survey="${SECOND.id}"] .ps-feed-lead img`).getAttribute("src"), (await import("../src/political-chromas.json", { with: { type: "json" } })).default.find((art) => art.id === chosen.championId).src);
     assert.deepEqual(past.writes(), [], "o feed não grava nada");
 
     // Um estado que a página não conhece vale como fechada, sem quebrar a capa.
@@ -2099,7 +2146,7 @@ try {
     odd.status = "constructor";
     const strange = await open(await newContext(odd));
     await strange.locator("#ps-title", { hasText: "Nenhuma pesquisa aberta agora." }).waitFor();
-    assert.equal(await strange.locator(".ps-home a.ps-survey .pm-tag", { hasText: "Fechada" }).count(), PHOTO_SURVEYS.length);
+    assert.equal(await strange.locator(".ps-home a.ps-survey .pm-tag", { hasText: "Encerrada" }).count(), PHOTO_SURVEYS.length);
   });
 
   await scenario("com a API fora do ar, a capa avisa e tenta de novo", async () => {
