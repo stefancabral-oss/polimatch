@@ -45,6 +45,30 @@ const CELEBRITY_CARD_IDS = Object.freeze([
   "whindersson-nunes", "felipe-neto", "casimiro", "wagner-moura", "gil-do-vigor",
 ]);
 
+// As duas pesquisas novas do ICM 78 (#357), com as listas que o Stefan
+// validou em 26/11/2026 e fechou em 02/12/2026. Todas as cartas são de foto,
+// na moldura das de famosos do estágio 74, mas com borda e fundo coloridos,
+// diferentes de carta para carta (app/public/chromas/listas-78). O código
+// leva o prefixo da pesquisa ("p26-" e "f26-") porque várias dessas pessoas
+// já têm carta, com outro desenho, nas pesquisas de antes: o código da carta
+// é único entre todas as pesquisas.
+// Em ordem alfabética do nome.
+const POLITICS_2026_CARD_IDS = Object.freeze([
+  "p26-andre-do-prado", "p26-andre-fernandes", "p26-augusto-cury", "p26-cleitinho", "p26-erika-hilton",
+  "p26-fernando-haddad", "p26-flavio-bolsonaro", "p26-geraldo-alckmin", "p26-guilherme-derrite", "p26-jair-bolsonaro",
+  "p26-jeronimo-rodrigues", "p26-lula", "p26-marilia-campos", "p26-nikolas-ferreira", "p26-ronaldo-caiado",
+  "p26-rui-costa", "p26-samia-bomfim", "p26-sergio-moro", "p26-tabata-amaral", "p26-tarcisio-de-freitas",
+]);
+
+// As cinco primeiras usam as mesmas fotos das cartas do estágio 74, refeitas
+// na moldura colorida; as outras quinze são pessoas novas.
+const CELEBRITY_2026_CARD_IDS = Object.freeze([
+  "f26-anitta", "f26-ivete-sangalo", "f26-luisa-sonza", "f26-gusttavo-lima", "f26-alok",
+  "f26-maisa", "f26-fatima-bernardes", "f26-caetano-veloso", "f26-gilberto-gil", "f26-zeze-di-camargo",
+  "f26-leonardo", "f26-ratinho", "f26-ana-castela", "f26-mc-mirella", "f26-amado-batista",
+  "f26-virginia-fonseca", "f26-larissa-manoela", "f26-marina-ruy-barbosa", "f26-wesley-safadao", "f26-paolla-oliveira",
+]);
+
 // A ordem é a da capa: a primeira pesquisa aberta sem resposta fica em destaque.
 export const PHOTO_SURVEYS = Object.freeze([
   definePhotoSurvey({
@@ -89,6 +113,32 @@ export const PHOTO_SURVEYS = Object.freeze([
     cardIds: CLOTHES_CARD_IDS,
     drawSize: 16,
     groupSize: 4,
+  }),
+  // As duas novas (ICM 78, #357) entram no fim da ordem: as quatro de antes
+  // ficam onde estavam. O assunto leva o ano para separar estas das
+  // pesquisas de Política e de Famosos que já existem, e a pergunta é outra,
+  // porque cada pesquisa tem pergunta própria; com o assunto, a entrada da
+  // de Política mostra as próprias cartas de foto, e não as da lista de
+  // entrada das pesquisas "Política".
+  definePhotoSurvey({
+    id: "politica-2026-03",
+    subject: "Política 2026",
+    question: "De quem você gosta mais?",
+    note: "Fotos de licença livre.",
+    cardIds: POLITICS_2026_CARD_IDS,
+    drawSize: 16,
+    groupSize: 4,
+    people: true,
+  }),
+  definePhotoSurvey({
+    id: "famosos-02",
+    subject: "Famosos 2026",
+    question: "Quem você mais curte?",
+    note: "Fotos de licença livre.",
+    cardIds: CELEBRITY_2026_CARD_IDS,
+    drawSize: 16,
+    groupSize: 4,
+    people: true,
   }),
 ]);
 

@@ -993,6 +993,14 @@ select.ps-input {
 
 /* Créditos das fotos (ICM 74, #348) --------------------------------------- */
 
+/* Uma seção por pesquisa com foto (ICM 78, #357). */
+.ps-credits-head {
+  margin: 28px 0 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+
 /* Uma linha por carta: o nome e, abaixo, de quem é a foto e a licença. A
    página é gerada por app/scripts/build-celebrity-cards.mjs. */
 .ps-credits {

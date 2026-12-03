@@ -103,6 +103,11 @@
  *      a licença, cabe na largura até 320 px, e o menu marca a página.
  *  41. Sem nenhuma lista para mostrar, a capa e o feed não deixam bloco vazio.
  *
+ * Pesquisas novas de Política e Famosos (ICM 78, #357):
+ *  - `/?p=politica-2026-03` e `/?p=famosos-02` abrem a entrada com o assunto
+ *    com o ano, a pergunta, a observação e três cartas de foto da própria
+ *    pesquisa; a capa, o menu e o feed listam as duas no fim.
+ *
  * Rodadas (ICM 75, #350) e feed (ICM 76, #354):
  *  42. A capa não emite sorteio: o feed mostra a primeira colocada de cada
  *      pesquisa, e o cartão leva ao resultado, sem transformar a rodada
@@ -151,6 +156,9 @@ const SURVEY = PHOTO_SURVEYS[0];
 const SECOND = PHOTO_SURVEYS[1];
 const CELEBRITIES = photoSurveyById("famosos-01");
 const CLOTHES = photoSurveyById("roupas-demo-01");
+// As duas do ICM 78 (#357), no fim da ordem da capa.
+const POLITICS_2026 = photoSurveyById("politica-2026-03");
+const CELEBRITIES_2026 = photoSurveyById("famosos-02");
 const surveyUrl = (survey) => new URL(`?p=${survey.id}`, appUrl).href;
 const HOW_URL = new URL("como-funciona.html", appUrl).href;
 const CREDITS_URL = new URL("creditos.html", appUrl).href;
@@ -591,7 +599,10 @@ const feedCards = (page) => page.locator(".ps-feed-card").evaluateAll((cards) =>
 })));
 
 // Todas as cartas, por nome: o feed mostra o nome da primeira colocada.
-const ARTS_BY_NAME = new Map([...(await import("../src/political-chromas.json", { with: { type: "json" } })).default, ...CELEBRITY_CARDS, ...CLOTHES_CARDS].map((art) => [art.name, art]));
+const ALL_ARTS = [...(await import("../src/political-chromas.json", { with: { type: "json" } })).default, ...CELEBRITY_CARDS, ...CLOTHES_CARDS];
+// Desde o ICM 78 (#357) o mesmo nome pode ter duas cartas (a de antes e a de
+// foto das pesquisas novas): pelo nome vale a primeira, a das pesquisas de antes.
+const ARTS_BY_NAME = new Map([...ALL_ARTS].reverse().map((art) => [art.name, art]));
 
 const VALID_CPF = "529.982.247-25";
 const formNotice = (page) => page.locator("#ps-notice:not([hidden])");
@@ -660,6 +671,8 @@ try {
       { href: `./?p=${SECOND.id}`, title: "Em quem você confia mais?", sub: "Política · 16 cartas", tag: "Aberta" },
       { href: `./?p=${CELEBRITIES.id}`, title: "De quem você é mais fã?", sub: "Famosos · 16 cartas", tag: "Aberta" },
       { href: `./?p=${CLOTHES.id}`, title: "Qual você usaria?", sub: "Roupas · 16 cartas", tag: "Aberta" },
+      { href: `./?p=${POLITICS_2026.id}`, title: "De quem você gosta mais?", sub: "Política 2026 · 16 cartas", tag: "Aberta" },
+      { href: `./?p=${CELEBRITIES_2026.id}`, title: "Quem você mais curte?", sub: "Famosos 2026 · 16 cartas", tag: "Aberta" },
     ]);
     assert.equal(await page.locator(".ps-home .pm-item, .ps-home .is-soon").count(), 0, "nenhum anúncio de pesquisa na capa");
     assert.doesNotMatch(await page.locator(".ps-main").innerText(), /Em breve|Famosos e influenciadores/);
@@ -688,6 +701,8 @@ try {
       { text: "Em quem você confia mais?", note: "Política", href: `./?p=${SECOND.id}`, current: null },
       { text: "De quem você é mais fã?", note: "Famosos", href: `./?p=${CELEBRITIES.id}`, current: null },
       { text: "Qual você usaria?", note: "Roupas", href: `./?p=${CLOTHES.id}`, current: null },
+      { text: "De quem você gosta mais?", note: "Política 2026", href: `./?p=${POLITICS_2026.id}`, current: null },
+      { text: "Quem você mais curte?", note: "Famosos 2026", href: `./?p=${CELEBRITIES_2026.id}`, current: null },
       { text: "Início", note: "", href: "./", current: "page" },
       { text: "Como funciona", note: "", href: "./como-funciona.html", current: null },
       { text: "Créditos das fotos", note: "", href: "./creditos.html", current: null },
@@ -697,7 +712,7 @@ try {
     assert.equal(await menu(page).locator(".is-soon, .pm-tag").count(), 0);
     assert.doesNotMatch(await menu(page).innerText(), /Em breve/i);
     assert.deepEqual(await menu(page).locator(".pm-group").allInnerTexts(), ["PESQUISAS", "POLIMATCH"]);
-    assert.equal(await menu(page).locator(`a[href="./?p=${CLOTHES.id}"]`).evaluate((node) => node.nextElementSibling?.className), "pm-group");
+    assert.equal(await menu(page).locator(`a[href="./?p=${CELEBRITIES_2026.id}"]`).evaluate((node) => node.nextElementSibling?.className), "pm-group");
     // O painel cobre a tela e nada dele fica cortado.
     const box = await menu(page).boundingBox();
     assert.ok(box.width >= 389 && box.height >= 843, `o menu cobre a tela (${box.width}×${box.height})`);
@@ -1662,6 +1677,8 @@ try {
       [SECOND.id, "Começar", ""],
       [CELEBRITIES.id, "Começar", ""],
       [CLOTHES.id, "Começar", ""],
+      [POLITICS_2026.id, "Começar", ""],
+      [CELEBRITIES_2026.id, "Começar", ""],
     ]);
     const firstCard = page.locator(`.ps-feed-card[data-survey="${SURVEY.id}"]`);
     assert.equal(await firstCard.locator(".ps-feed-lead img").getAttribute("src"), ARTS_BY_NAME.get(first).src, "a carta do cartão é a primeira colocada");
@@ -1699,7 +1716,7 @@ try {
     assert.equal(server.responseOf(GOOGLE_KEY, CLOTHES), null, "responder as de política não responde a de roupas");
     await page.goto(appUrl, { waitUntil: "domcontentloaded" });
     await feedReady(page);
-    assert.deepEqual((await feedCards(page)).map(({ go, first: name }) => [go, name]), [["Continuar", first], ["Ver meu resultado", second], ["Começar", ""], ["Começar", ""]]);
+    assert.deepEqual((await feedCards(page)).map(({ go, first: name }) => [go, name]), [["Continuar", first], ["Ver meu resultado", second], ["Começar", ""], ["Começar", ""], ["Começar", ""], ["Começar", ""]]);
   });
 
   // Feed sem recarregar e rodapé (ICM 77, #356, decisão 0009) ----------------
@@ -1942,7 +1959,7 @@ try {
     const server = createServer();
     server.answered(GOOGLE_KEY, SURVEY);
     const firstId = server.profileView(GOOGLE_KEY).firstPlaces.find((entry) => entry.surveyId === SURVEY.id).cardId;
-    const first = [...ARTS_BY_NAME.values()].find((art) => art.id === firstId).name;
+    const first = ALL_ARTS.find((art) => art.id === firstId).name;
     const page = await open(await newContext(server, { storedKey: GOOGLE_KEY }));
     await feedReady(page);
     assert.deepEqual((await feedCards(page))[0], { id: SURVEY.id, go: "Ver meu resultado", first, tag: "Aberta" });
@@ -2017,6 +2034,8 @@ try {
       [SURVEY.id, "Começar", "Aberta"],
       [CELEBRITIES.id, "Começar", "Aberta"],
       [CLOTHES.id, "Ver meu resultado", "Fechada"],
+      [POLITICS_2026.id, "Começar", "Aberta"],
+      [CELEBRITIES_2026.id, "Começar", "Aberta"],
     ]);
     assert.ok(cards[2].first, "a respondida mostra a primeira colocada, mesmo fechada");
     assert.deepEqual(server.writes(), [], "fechada ou aberta, o feed não grava nada");
@@ -2025,7 +2044,7 @@ try {
     server.failProfile.push(500);
     await page.reload({ waitUntil: "domcontentloaded" });
     await feedReady(page);
-    assert.deepEqual((await feedCards(page)).map(({ id }) => id), [SURVEY.id, CELEBRITIES.id]);
+    assert.deepEqual((await feedCards(page)).map(({ id }) => id), [SURVEY.id, CELEBRITIES.id, POLITICS_2026.id, CELEBRITIES_2026.id]);
 
     // As pesquisas não carregam: o aviso e o botão de tentar de novo.
     let down = true;
@@ -2037,7 +2056,7 @@ try {
     down = false;
     await page.locator("#ps-action").click();
     await feedReady(page);
-    assert.equal(await page.locator(".ps-feed-card").count(), 3);
+    assert.equal(await page.locator(".ps-feed-card").count(), 5);
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
   });
 
@@ -2048,7 +2067,7 @@ try {
     await entryReady(page);
     assert.equal(await page.locator("#ps-title").innerText(), "Em quem você confia mais?");
     const rows = await page.locator(".ps-home a.ps-survey").evaluateAll((items) => items.map((row) => `${row.querySelector("b").textContent} | ${row.querySelector(".pm-tag").textContent}`));
-    assert.deepEqual(rows, ["Quem você prefere? | Fechada", "De quem você é mais fã? | Aberta", "Qual você usaria? | Aberta"]);
+    assert.deepEqual(rows, ["Quem você prefere? | Fechada", "De quem você é mais fã? | Aberta", "Qual você usaria? | Aberta", "De quem você gosta mais? | Aberta", "Quem você mais curte? | Aberta"]);
     assert.deepEqual(server.writes(), []);
 
     // Todas fechadas: sem destaque e sem botão de começar.
@@ -2384,10 +2403,21 @@ try {
   });
 
   await scenario("servidor que ainda não conhece uma pesquisa: a capa mostra só as que ele conhece", async () => {
+    // A API de antes do ICM 78 (#357): a capa fica como era, com as quatro de antes.
+    const before78 = createServer();
+    before78.unknown.add(POLITICS_2026.id);
+    before78.unknown.add(CELEBRITIES_2026.id);
+    const cover78 = await open(await newContext(before78));
+    await entryReady(cover78);
+    assert.deepEqual(await cover78.locator(".ps-home a.ps-survey b").allInnerTexts(), ["Em quem você confia mais?", "De quem você é mais fã?", "Qual você usaria?"]);
+    assert.equal(await cover78.locator("#ps-notice:not([hidden])").count(), 0);
+
     // A API de antes da pesquisa de famosos (ICM 74): a capa fica como era,
     // com as duas de política e a de roupas.
     const older = createServer();
     older.unknown.add(CELEBRITIES.id);
+    older.unknown.add(POLITICS_2026.id);
+    older.unknown.add(CELEBRITIES_2026.id);
     const before = await newContext(older);
     const home = await open(before);
     await entryReady(home);
@@ -2408,6 +2438,8 @@ try {
     const oldest = createServer();
     oldest.unknown.add(CELEBRITIES.id);
     oldest.unknown.add(CLOTHES.id);
+    oldest.unknown.add(POLITICS_2026.id);
+    oldest.unknown.add(CELEBRITIES_2026.id);
     const earlier = await newContext(oldest);
     const cover = await open(earlier);
     await entryReady(cover);
@@ -2420,6 +2452,8 @@ try {
     server.unknown.add(SECOND.id);
     server.unknown.add(CELEBRITIES.id);
     server.unknown.add(CLOTHES.id);
+    server.unknown.add(POLITICS_2026.id);
+    server.unknown.add(CELEBRITIES_2026.id);
     const context = await newContext(server, { storedKey: GOOGLE_KEY });
     const page = await open(context);
     // Com a conta, o feed mostra só a pesquisa que o servidor conhece.
@@ -2456,7 +2490,7 @@ try {
     down = false;
     await page.locator("#ps-action").click();
     await feedReady(page);
-    assert.deepEqual((await feedCards(page)).map(({ go }) => go), ["Ver meu resultado", "Começar", "Começar", "Começar"]);
+    assert.deepEqual((await feedCards(page)).map(({ go }) => go), ["Ver meu resultado", "Começar", "Começar", "Começar", "Começar", "Começar"]);
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
   });
 
@@ -2662,9 +2696,38 @@ try {
   // A nota da pesquisa e, ao lado, o caminho para a página de créditos.
   const CELEBRITY_NOTE = "Fotos de licença livre. Ver os créditos";
 
+  await scenario("as pesquisas do ICM 78 abrem no endereço delas, com a observação e três cartas de foto coloridas da própria pesquisa", async () => {
+    for (const [survey, kicker, question] of [[POLITICS_2026, "POLÍTICA 2026 · 16 CARTAS", "De quem você gosta mais?"], [CELEBRITIES_2026, "FAMOSOS 2026 · 16 CARTAS", "Quem você mais curte?"]]) {
+      const ownSources = new Set(CELEBRITY_CARDS.filter((card) => survey.cardIds.includes(card.id)).map((card) => card.src));
+      assert.equal(ownSources.size, 20, `${survey.id}: o catálogo tem as 20 cartas`);
+      assert.ok([...ownSources].every((src) => src.startsWith("/chromas/listas-78/")), `${survey.id}: cartas na moldura colorida`);
+      const server = createServer();
+      const page = await open(await newContext(server), surveyUrl(survey));
+      await entryReady(page);
+      assert.equal(await page.locator(".ps-kicker").first().innerText(), kicker);
+      assert.equal(await page.locator("#ps-title").innerText(), question);
+      assert.equal(await page.locator(".ps-note").innerText(), CELEBRITY_NOTE);
+      assert.equal(await page.locator(".ps-note a").getAttribute("href"), "./creditos.html");
+      // O leque sai das cartas da própria pesquisa, e não da lista de entrada das pesquisas "Política".
+      const fan = await fanSources(page);
+      assert.equal(new Set(fan).size, 3);
+      for (const src of fan) assert.ok(ownSources.has(src), `${survey.id}: ${src} é carta desta pesquisa`);
+      await page.waitForFunction(() => [...document.querySelectorAll(".ps-fan img")].every((image) => image.complete && image.naturalWidth > 0));
+      const button = await page.locator("#ps-action").boundingBox();
+      assert.ok(button.y + button.height <= 844 + 0.5, `${survey.id}: o botão de começar aparece sem rolar`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      await openMenu(page);
+      assert.equal(await menu(page).locator('a[aria-current="page"] span').innerText(), question);
+      await page.keyboard.press("Escape");
+      assert.deepEqual([...new Set(server.requests.map(({ method, pathname, key }) => `${method} ${pathname} ${key}`))], [`GET /api/photo-surveys/${survey.id} `]);
+      assert.equal(await storedKey(page), null);
+    }
+  });
+
   await scenario("a pesquisa de famosos abre no endereço dela, com a observação e três cartas de famosos", async () => {
     // O catálogo do app tem as cartas da pesquisa, nem mais nem menos.
-    assert.deepEqual(CELEBRITY_CARDS.map((card) => card.id).sort(), [...CELEBRITIES.cardIds], "o catálogo tem as cartas da pesquisa");
+    // Desde o ICM 78 o catálogo de foto também traz as cartas das pesquisas novas; as desta são as da edição do estágio 74.
+    assert.deepEqual(CELEBRITY_CARDS.filter((card) => card.edition === "famosos-v1").map((card) => card.id).sort(), [...CELEBRITIES.cardIds], "o catálogo tem as cartas da pesquisa");
     const server = createServer();
     const page = await open(await newContext(server), surveyUrl(CELEBRITIES));
     await entryReady(page);
@@ -2798,6 +2861,8 @@ try {
       [SECOND.id, "Começar", ""],
       [CELEBRITIES.id, "Ver meu resultado", chosen],
       [CLOTHES.id, "Começar", ""],
+      [POLITICS_2026.id, "Começar", ""],
+      [CELEBRITIES_2026.id, "Começar", ""],
     ]);
     const card = page.locator(`.ps-feed-card[data-survey="${CELEBRITIES.id}"]`);
     assert.equal(await card.locator(".ps-feed-lead img").getAttribute("src"), chosenSrc);
@@ -2864,7 +2929,9 @@ try {
       const action = page.locator(".ps-stack a.ps-btn");
       assert.equal(await page.locator(".ps-stack").evaluate((node) => getComputedStyle(node).position), "static");
       assert.equal(new URL(await action.getAttribute("href"), CREDITS_URL).href, appUrl);
-      const [listBox, actionBox] = [await page.locator(".ps-credits").boundingBox(), await action.boundingBox()];
+      // Desde o ICM 78 há uma lista por pesquisa com foto, cada uma com o título da pesquisa.
+      assert.deepEqual(await page.locator(".ps-credits-head").allInnerTexts(), ["Famosos", "Política 2026", "Famosos 2026"], `${size}: uma seção por pesquisa`);
+      const [listBox, actionBox] = [await page.locator(".ps-credits").last().boundingBox(), await action.boundingBox()];
       assert.ok(actionBox.y >= listBox.y + listBox.height, `${size}: o botão fica depois da lista`);
       // O menu marca a página, e ela não fala com a API.
       await openMenu(page);
@@ -2942,7 +3009,7 @@ try {
 
   await scenario("a capa não emite sorteio: o feed mostra a primeira colocada de cada pesquisa, e o cartão leva ao resultado", async () => {
     const server = createServer();
-    // A conta respondeu as quatro pesquisas; da primeira, jogou duas rodadas e
+    // A conta respondeu todas as pesquisas; da primeira, jogou duas rodadas e
     // tem uma terceira emitida e não tocada.
     for (const survey of PHOTO_SURVEYS) server.answered(GOOGLE_KEY, survey);
     server.playRound(GOOGLE_KEY, SURVEY);
@@ -2953,7 +3020,7 @@ try {
     assert.deepEqual(await feedCards(page), PHOTO_SURVEYS.map((survey, index) => ({ id: survey.id, go: "Ver meu resultado", first: firsts[index], tag: "Aberta" })));
     assert.deepEqual(drawBodies(server), [], "a capa não pede sorteio nenhum");
     assert.deepEqual(server.writes(), []);
-    assert.deepEqual(allRounds(server), [3, 1, 1, 1]);
+    assert.deepEqual(allRounds(server), [3, ...PHOTO_SURVEYS.slice(1).map(() => 1)]);
     // O cartão abre o resultado: a rodada emitida e não tocada não vira voto sem toque.
     await page.locator(`.ps-feed-card[data-survey="${SURVEY.id}"]`).click();
     await resultShown(page);
@@ -2966,7 +3033,7 @@ try {
     await waitStep(page, "Rodada 3 · Tela 1 de 4");
     await page.locator('.ps-grid[data-ready="true"]').waitFor();
     assert.deepEqual(await page.locator(".ps-grid button[data-card]").evaluateAll((cards) => cards.map((card) => card.dataset.card)), third.slice(0, 4));
-    assert.deepEqual(allRounds(server), [3, 1, 1, 1]);
+    assert.deepEqual(allRounds(server), [3, ...PHOTO_SURVEYS.slice(1).map(() => 1)]);
     assert.equal(server.count("POST", "/response"), 0);
   });
 

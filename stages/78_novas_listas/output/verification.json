@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-12-02",
+  "issue": 357,
+  "stage": "78_novas_listas",
+  "base": "main em 40380e3",
+  "mode": "protótipo (decisão do Stefan, 02/12/2026): sem conferência de licença na origem, sem questão jurídica, sem download novo",
+  "surveys": {
+    "politica-2026-03": { "subject": "Política 2026", "question": "De quem você gosta mais?", "cards": 20, "drawSize": 16, "groupSize": 4, "idPrefix": "p26-" },
+    "famosos-02": { "subject": "Famosos 2026", "question": "Quem você mais curte?", "cards": 20, "drawSize": 16, "groupSize": 4, "idPrefix": "f26-", "reusedFrom74": ["anitta", "ivete-sangalo", "luisa-sonza", "gusttavo-lima", "alok"] }
+  },
+  "cards": {
+    "count": 40,
+    "licenses": { "CC BY 2.0": 18, "CC BY 3.0": 12, "CC BY-SA 2.0": 3, "CC BY-SA 4.0": 3, "Atribuição": 2, "CC BY 4.0": 1, "Domínio público": 1 },
+    "downloaded": "23 arquivos originais e 17 miniaturas de 1280 px geradas pela Wikimedia, baixados em 01/12/2026 (fora deste estágio); nenhum download neste estágio",
+    "creditNotes": 21,
+    "sourcesInRepo": "stages/78_novas_listas/output/sources/, 40 arquivos, 21 MB",
+    "published": "app/public/chromas/listas-78/*.webp, dois tamanhos por carta (530 e 1060 px), 80 arquivos, 6,7 MB",
+    "frame": "moldura do estágio 74 com borda e fundo em mescla de duas cores; dez mesclas, cada uma duas vezes por pesquisa, escolhidas pelo hash do código da carta; nenhuma repetição seguida na ordem do catálogo",
+    "stage74Untouched": "as 20 cartas famosos-v1 do catálogo, app/public/chromas/famosos/ e stages/74_celebrity_survey/ iguais a main",
+    "seenByMainAgent": "as 40 cartas na folha references/cartas-78.jpg e doze na grade references/telas-78.jpg; nenhuma com rosto de outra pessoa como figura principal",
+    "tools": "Chromium headless shell 1187 e cwebp 1.6.0"
+  },
+  "tests": {
+    "shared": "npm run test:shared: 144 passaram, 0 falharam",
+    "back": "npm test --prefix back: 354 passaram, 0 falharam",
+    "app": "npm test --prefix app: 271 passaram, 0 falharam",
+    "editorial": "npm run editorial:verify --prefix back: ok",
+    "e2e": "app/e2e/site-shell.mjs: 63 cenários e app/e2e/photo-survey.mjs: 42 cenários, em Chromium e WebKit, contra o build local servido por vite preview"
+  },
+  "independentReview": "leitura só de leitura por outro agente em 02/12/2026: sem bug de código; achou sigla de partido no crédito de Tabata Amaral (corrigido para o fotógrafo) e a lista de Política agrupada (posta em ordem alfabética); laranja em duas mesclas ficou como escolha para o Stefan",
+  "notVerified": [
+    "que cada foto é da pessoa (só conferido a olho)",
+    "licença, autor e origem fora da Commons; idade e falecimento",
+    "celular de verdade e botão real do Google"
+  ]
+}

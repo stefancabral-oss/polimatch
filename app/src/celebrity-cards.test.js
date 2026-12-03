@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import CARDS from "./celebrity-cards.json" with { type: "json" };
+import CATALOG from "./celebrity-cards.json" with { type: "json" };
 import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
-import { STAGE, cardSvg, creditLine, creditsPage, licenseAddress, placement, workTitle } from "../scripts/celebrity-cards-lib.mjs";
+import { PHOTO_STAGES, STAGE, cardSvg, creditLine, creditSections, creditsPage, licenseAddress, placement, workTitle } from "../scripts/celebrity-cards-lib.mjs";
 
 // As cartas da pesquisa de famosos (ICM 74, #348) são fotografias de licença
 // livre dentro de uma moldura desenhada por código. Este teste prende, uns aos
@@ -31,6 +31,10 @@ import { STAGE, cardSvg, creditLine, creditsPage, licenseAddress, placement, wor
 //     atribuição da Commons: o teste só exige que a nota exista.
 //   - que o tamanho da letra do nome e do crédito é o que o navegador mediu:
 //     mudado no desenho e no manifesto juntos, dentro da faixa aceita, passa.
+
+// Desde o ICM 78 (#357) o catálogo também traz as cartas de foto do estágio
+// 78 (src/photo-cards-78.test.js); aqui contam só as do estágio 74.
+const CARDS = CATALOG.filter((card) => card.edition === PHOTO_STAGES[74].edition);
 
 const at = (path) => new URL(`../../${path}`, import.meta.url);
 const evidence = JSON.parse(readFileSync(at(`${STAGE}/output/manifest.json`), "utf8"));
@@ -214,17 +218,19 @@ test("as pastas das cartas de famosos só têm os arquivos do manifesto", () => 
 
 test("a página de créditos é a que a lista de origem gera, com autor, licença, título e origem de cada foto", () => {
   // A página inteira: mexer num crédito, na frase do que foi mudado ou no aviso sem gerar de novo faz o teste falhar.
-  assert.equal(creditsHtml, creditsPage(sources));
+  // Desde o ICM 78 ela traz as fotos dos dois estágios, uma seção por pesquisa.
+  const allSources = Object.values(PHOTO_STAGES).flatMap((item) => JSON.parse(readFileSync(at(`${item.stage}/output/sources.json`), "utf8")));
+  assert.equal(creditsHtml, creditsPage(creditSections(allSources)));
   for (const origin of sources) {
     const line = `<li><b>${escapeHtml(origin.name)}</b><span>Foto de <a href="${escapeHtml(origin.commons.page)}" rel="noopener">${escapeHtml(origin.authorShown)}</a>, licença <a href="${escapeHtml(origin.licenseUrl)}" rel="noopener license">${escapeHtml(origin.license)}</a>. Título na Wikimedia Commons: “${escapeHtml(workTitle(origin))}”.</span></li>`;
     assert.ok(creditsHtml.includes(line), `${origin.id}: linha de crédito na página`);
   }
-  assert.equal(creditsHtml.match(/<li><b>/g).length, sources.length, "uma linha por carta, nenhuma a mais");
+  assert.equal(creditsHtml.match(/<li><b>/g).length, allSources.length, "uma linha por foto, nenhuma a mais");
   assert.ok(creditsHtml.includes("Cada foto foi recortada e redimensionada"), "diz o que foi mudado");
   assert.ok(creditsHtml.includes("Nenhuma foto foi editada por IA."));
   assert.ok(creditsHtml.includes("não indica apoio dela ao PoliMatch"));
   // As cartas feitas de foto com licença de compartilhar pela mesma licença dizem isso.
-  const shareAlike = sources.filter((item) => /BY-SA/.test(item.license));
+  const shareAlike = allSources.filter((item) => /BY-SA/.test(item.license));
   assert.ok(shareAlike.length > 0, "há cartas com licença de compartilhar pela mesma licença");
   for (const origin of shareAlike) {
     assert.match(creditsHtml, new RegExp(`(A carta|As cartas) de [^<]*${escapeHtml(origin.name)}[^<]* nos termos da mesma licença da foto`), origin.id);
@@ -242,6 +248,9 @@ test("as contas do enquadramento e os textos de crédito", () => {
   assert.equal(licenseAddress("CC BY 3.0"), "https://creativecommons.org/licenses/by/3.0");
   assert.equal(licenseAddress("CC BY-SA 4.0"), "https://creativecommons.org/licenses/by-sa/4.0");
   assert.equal(licenseAddress("CC0"), "https://creativecommons.org/publicdomain/zero/1.0");
+  // As da Commons sem endereço próprio (ICM 78) entram sem link.
+  assert.equal(licenseAddress("Atribuição"), null);
+  assert.equal(licenseAddress("Domínio público"), null);
   // Licença que não deixa adaptar ou vender não entra.
   assert.throws(() => licenseAddress("CC BY-NC 4.0"), /não aceita/);
   assert.throws(() => licenseAddress("CC BY-ND 4.0"), /não aceita/);

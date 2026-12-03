@@ -16,6 +16,7 @@ import {
   shareUrl,
 } from "./share-choice.js";
 import CELEBRITY_CARDS from "./celebrity-cards.json" with { type: "json" };
+import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 
 const choice = { surveyId: "politica-2026-02", name: "Fulana de Tal", question: "Em quem você confia mais?" };
 const file = { name: SHARE_FILE_NAME, type: "image/jpeg" };
@@ -234,21 +235,27 @@ test("a imagem leva o crédito das fotos quando as cartas têm foto de outra pes
   ]);
 });
 
-test("o crédito de qualquer combinação de cartas de famosos cabe nas duas linhas da imagem", () => {
-  // A imagem leva a escolhida e até três finalistas. As linhas são desenhadas com letra de 18 px que encolhe
-  // até 12 px numa largura de 1000 px; com até 140 letras por linha nada é cortado. Um autor de nome mais
-  // comprido no catálogo faz este teste falhar antes de o crédito sair cortado na imagem.
-  const credits = [...new Map(CELEBRITY_CARDS.map((card) => [`${card.photo.author} (${card.photo.license})`, card.photo])).values()];
-  assert.ok(credits.length >= 4, "há créditos distintos bastantes para a pior combinação");
-  let longest = 0;
-  for (const first of credits) for (const second of credits) for (const third of credits) for (const fourth of credits) {
-    for (const size of [1, 2, 3, 4]) {
-      const lines = shareCreditLines([first, second, third, fourth].slice(0, size));
-      assert.equal(lines.length, 2);
-      longest = Math.max(longest, ...lines.map((line) => line.length));
+test("o crédito de qualquer combinação de cartas de foto de uma pesquisa cabe nas duas linhas da imagem", () => {
+  // A imagem leva a escolhida e até três finalistas, todas da mesma pesquisa. As linhas são desenhadas com letra
+  // de 18 px que encolhe até 12 px numa largura de 1000 px; com até 140 letras por linha nada é cortado. Um autor
+  // de nome mais comprido no catálogo faz este teste falhar antes de o crédito sair cortado na imagem. Desde o
+  // ICM 78 (#357) o catálogo de foto serve a três pesquisas: a conta é feita em cada uma.
+  const surveys = PHOTO_SURVEYS.filter((survey) => survey.cardIds.some((id) => CELEBRITY_CARDS.some((card) => card.id === id)));
+  assert.deepEqual(surveys.map((survey) => survey.id), ["famosos-01", "politica-2026-03", "famosos-02"]);
+  for (const survey of surveys) {
+    const cards = CELEBRITY_CARDS.filter((card) => survey.cardIds.includes(card.id));
+    const credits = [...new Map(cards.map((card) => [`${card.photo.author} (${card.photo.license})`, card.photo])).values()];
+    assert.ok(credits.length >= 4, `${survey.id}: há créditos distintos bastantes para a pior combinação`);
+    let longest = 0;
+    for (const first of credits) for (const second of credits) for (const third of credits) for (const fourth of credits) {
+      for (const size of [1, 2, 3, 4]) {
+        const lines = shareCreditLines([first, second, third, fourth].slice(0, size));
+        assert.equal(lines.length, 2);
+        longest = Math.max(longest, ...lines.map((line) => line.length));
+      }
     }
+    assert.ok(longest <= 140, `${survey.id}: a linha mais comprida tem ${longest} letras`);
   }
-  assert.ok(longest <= 140, `a linha mais comprida tem ${longest} letras`);
 });
 
 test("no resultado (ICM 76, #354) a descrição da prévia chama as outras cartas de colocadas seguintes", () => {

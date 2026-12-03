@@ -171,6 +171,9 @@ test("o aparelho sabe quais pesquisas esta identidade respondeu e qual está em 
   assert.deepEqual(answeredSurveyIds(text, tag), [PHOTO_SURVEY_ID, SECOND_SURVEY_ID, CLOTHES_SURVEY_ID]);
   text = savedProgressText(text, CELEBRITY_SURVEY_ID, { identity: tag, answered: true });
   assert.deepEqual(answeredSurveyIds(text, tag), [PHOTO_SURVEY_ID, SECOND_SURVEY_ID, CELEBRITY_SURVEY_ID, CLOTHES_SURVEY_ID]);
+  // As duas do ICM 78 (#357) vêm no fim da ordem da capa.
+  text = savedProgressText(text, "famosos-02", { identity: tag, answered: true });
+  text = savedProgressText(text, "politica-2026-03", { identity: tag, answered: true });
   assert.deepEqual(answeredSurveyIds(text, tag), PHOTO_SURVEYS.map((survey) => survey.id), "todas, na ordem da capa");
 });
 
