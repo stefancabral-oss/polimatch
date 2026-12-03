@@ -500,7 +500,15 @@ const only = process.env.CI ? "" : process.env.POLIMATCH_E2E_ONLY || "";
 async function scenario(name, run) {
   if (only && !name.includes(only)) return;
   servers.length = 0;
-  await run();
+  const opened = contexts.length;
+  try {
+    await run();
+  } finally {
+    // Fecha os contextos do cenário: abertos até o fim, enchiam a memória
+    // da máquina do CI no WebKit, que acabava desligada no meio.
+    const done = contexts.splice(opened);
+    await Promise.all(done.map((context) => context.close().catch(() => {})));
+  }
   for (const server of servers) {
     assert.equal(server.count("POST", "/api/player"), 0, `${name}: a página não cria jogador sem conta`);
   }
