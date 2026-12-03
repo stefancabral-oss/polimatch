@@ -160,6 +160,23 @@ test("perfil: a grade traz as fixadas no topo, depois as criadas e as do site; a
   assert.deepEqual(profileTiles({}), []);
 });
 
+test("perfil: a pesquisa do site encerrada aparece marcada e leva ao resultado final (ICM 82)", () => {
+  const profile = {
+    answered: [
+      { surveyId: SITE, subject: "Política", question: "Quem?", cardId: "x", status: "closed" },
+      { surveyId: "s2", subject: "Roupas", question: "Qual?", cardId: "y", status: "open" },
+    ],
+  };
+  const [closed, open] = profileTiles(profile);
+  assert.deepEqual([closed.closed, closed.href], [true, `./?p=${SITE}&ver=resultado`]);
+  assert.deepEqual([open.closed, open.href], [false, "./?p=s2"]);
+  const markup = tileMarkup(closed, { art: () => ({ src: "/x.webp" }) });
+  assert.match(markup, /<span class="sp-tile-flag">Encerrada<\/span>/);
+  assert.match(markup, /aria-label="Quem\? \(Política\), encerrada"/);
+  assert.match(markup, /href="\.\/\?p=[^"]+&amp;ver=resultado"/);
+  assert.doesNotMatch(tileMarkup(open, { art: () => ({ src: "/x.webp" }) }), /Encerrada/);
+});
+
 test("feed na tela: Você está em dia só depois de pesquisa de quem a pessoa segue, e as sobras vão embaixo", () => {
   const following = { kind: "following", survey: { id: "f1" } };
   const suggested = { kind: "suggested", survey: { id: "s1" } };

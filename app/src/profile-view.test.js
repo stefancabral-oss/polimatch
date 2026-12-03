@@ -60,7 +60,7 @@ test("o perfil da conta é conferido campo a campo", () => {
   assert.equal(profileState({ enabled: "true", canEnable: 1 }).enabled, false);
 });
 
-test("o feed: abertas e respondidas, na ordem das pesquisas, com o rótulo de cada estado", () => {
+test("o feed: abertas, respondidas e encerradas, na ordem das pesquisas, com o rótulo de cada estado", () => {
   const entries = feedEntries(views(["open", "open", "closed", "scheduled"]), {
     firstPlaces: new Map([[SECOND, "carta-2"], [THIRD, "carta-3"]]),
     answeredIds: [],
@@ -69,7 +69,8 @@ test("o feed: abertas e respondidas, na ordem das pesquisas, com o rótulo de ca
   assert.deepEqual(entries, [
     { id: FIRST, status: "open", label: "Continuar", firstCardId: "" },
     { id: SECOND, status: "open", label: "Ver meu resultado", firstCardId: "carta-2" },
-    { id: THIRD, status: "closed", label: "Ver meu resultado", firstCardId: "carta-3" },
+    // Encerrada (ICM 82): o resultado final, com o geral.
+    { id: THIRD, status: "closed", label: "Ver resultado final", firstCardId: "carta-3" },
   ]);
 });
 
@@ -79,11 +80,17 @@ test("o feed: sem resposta, Começar; o que o aparelho sabe respondido também v
     [FIRST, "Começar", ""],
     [SECOND, "Ver meu resultado", ""],
     [THIRD, "Começar", ""],
-    [FOURTH, "Ver meu resultado", ""],
+    [FOURTH, "Ver resultado final", ""],
   ]);
-  // Rodada pela metade numa pesquisa respondida: Continuar, com a primeira colocada.
-  const pending = feedEntries(views(["open", "closed", "closed", "closed"]), { firstPlaces: new Map([[FIRST, "x"]]), pendingIds: [FIRST, SECOND] });
-  assert.deepEqual(pending, [{ id: FIRST, status: "open", label: "Continuar", firstCardId: "x" }]);
+  // Rodada pela metade numa pesquisa respondida: Continuar, com a primeira
+  // colocada. Encerrada, mesmo sem resposta e com escolha pela metade neste
+  // aparelho: o resultado final (ICM 82).
+  const pending = feedEntries(views(["open", "closed", "closed", "scheduled"]), { firstPlaces: new Map([[FIRST, "x"]]), pendingIds: [FIRST, SECOND] });
+  assert.deepEqual(pending, [
+    { id: FIRST, status: "open", label: "Continuar", firstCardId: "x" },
+    { id: SECOND, status: "closed", label: "Ver resultado final", firstCardId: "" },
+    { id: THIRD, status: "closed", label: "Ver resultado final", firstCardId: "" },
+  ]);
   assert.deepEqual(feedEntries(null), []);
 });
 
@@ -170,8 +177,10 @@ test("o endereço do cartão do feed: Ver meu resultado pede o resultado; os out
     ["Continuar", `./?p=${SECOND}`],
     // Só este aparelho sabe que respondeu: a página de sempre, que retoma e mostra o resultado.
     ["Ver meu resultado", `./?p=${THIRD}`],
-    ["Ver meu resultado", `./?p=${FOURTH}&ver=resultado`],
+    // Encerrada: sempre o resultado final, com ou sem a primeira colocada da pessoa.
+    ["Ver resultado final", `./?p=${FOURTH}&ver=resultado`],
   ]);
+  assert.equal(feedHref({ id: FIRST, label: "Ver resultado final", firstCardId: "" }), `./?p=${FIRST}&ver=resultado`);
   assert.equal(feedHref({ id: FIRST, label: "Começar", firstCardId: "" }), `./?p=${FIRST}`);
 });
 

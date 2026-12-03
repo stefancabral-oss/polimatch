@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import CATALOG from "../../shared/elections-2026.json" with { type: "json" };
-import { PHOTO_SURVEYS, pairKey, seenPairKeys, totalPairCount } from "../../shared/photo-survey.js";
+import { PHOTO_SURVEYS, overallResult, pairKey, seenPairKeys, totalPairCount } from "../../shared/photo-survey.js";
 import { createApprovedTestRegistry } from "../test-support/editorial-fixtures.js";
 import { createTopicStore } from "../src/topic-store.js";
 import { requireDisposableDatabase } from "../test-support/disposable-db.js";
@@ -23,6 +23,8 @@ const WINDOWED = Object.freeze({
 // A janela das rodadas é outra pesquisa: a de cima termina o smoke sem resposta
 // nenhuma, e isso é conferido.
 const ROUND_WINDOW = Object.freeze({ ...WINDOWED, id: "smoke-janela-rodadas" });
+// O resultado final (ICM 82, #362) também tem pesquisa própria, com seis pessoas.
+const OVERALL_WINDOW = Object.freeze({ ...WINDOWED, id: "smoke-janela-geral" });
 // Um dia que nenhum outro smoke usa: a rodada diária dele ainda está aberta
 // mesmo quando este script roda depois dos outros no mesmo banco.
 const OPEN_INSTANT = new Date("2034-05-10T15:00:00.000Z");
@@ -33,7 +35,7 @@ let now = OPEN_INSTANT;
 const options = {
   candidateRegistry: createApprovedTestRegistry(CATALOG.map((person) => person.id)),
   clock: () => now,
-  photoSurveys: [SURVEY, SECOND, CELEBRITIES, CLOTHES, WINDOWED, ROUND_WINDOW],
+  photoSurveys: [SURVEY, SECOND, CELEBRITIES, CLOTHES, WINDOWED, ROUND_WINDOW, OVERALL_WINDOW],
   requirePhotoSurveyRegistration: async () => {},
 };
 const store = createTopicStore(connection, options);
@@ -746,6 +748,47 @@ try {
   assert.equal(await count("photo_survey_round_responses", `WHERE survey_id = '${ROUND_WINDOW.id}'`), 0);
   now = OPEN_INSTANT;
 
+  // Resultado final (ICM 82, #362): aberta, nada do geral sai; fechada, a soma
+  // de todas as pessoas pelo SQL de verdade, uma pessoa um peso, em blocos de 5,
+  // sem gravar nada e sem nenhum jogador no que sai.
+  const finalists = [];
+  for (let index = 0; index < 6; index += 1) {
+    now = new Date(OPEN_INSTANT.getTime() + (index + 1) * 1000);
+    const player = await newPlayer();
+    const picks = picksOf((await store.photoSurveyDraw(player.recoveryKey, OVERALL_WINDOW.id)).draw, index);
+    const answers = [(await respond(player, { pickIds: picks, championId: picks[index % picks.length] }, OVERALL_WINDOW.id)).response];
+    if (index === 0) {
+      // A primeira pessoa joga duas rodadas: continua valendo uma só.
+      const second = picksOf((await nextRound(player, OVERALL_WINDOW.id)).draw, 2);
+      answers.push((await respond(player, { pickIds: second, championId: second[1], round: 2 }, OVERALL_WINDOW.id)).response);
+    }
+    finalists.push({ player, answers });
+  }
+  const openFinal = await store.photoSurveyResult(finalists[0].player.recoveryKey, OVERALL_WINDOW.id);
+  assert.equal(openFinal.status, "open");
+  assert.equal("overall" in openFinal, false, "aberta, nada do geral sai do servidor");
+  now = new Date(OVERALL_WINDOW.closesAt);
+  const rowsBeforeFinal = [await count("photo_survey_responses"), await count("photo_survey_round_responses"), await count("photo_survey_draws"), await count("photo_survey_round_draws")];
+  const closedFinal = await store.photoSurveyResult(finalists[5].player.recoveryKey, OVERALL_WINDOW.id);
+  assert.equal(closedFinal.status, "closed");
+  assert.deepEqual(Object.keys(closedFinal.overall), ["people", "rankedPeople", "votes", "ranking"]);
+  assert.deepEqual([closedFinal.overall.people, closedFinal.overall.rankedPeople, closedFinal.overall.votes], [6, 5, 6 * 5]);
+  const expectedOverall = overallResult(OVERALL_WINDOW, finalists.slice(0, 5).map(({ answers }) => ({ rounds: answers })));
+  assert.deepEqual(closedFinal.overall.ranking, expectedOverall.ranking);
+  assert.equal(closedFinal.answeredRounds, 1, "o da pessoa continua só dela");
+  const finalText = JSON.stringify(closedFinal.overall);
+  for (const { player } of finalists) assert.ok(!finalText.includes(player.recoveryKey), "nenhum jogador no geral");
+  assert.deepEqual([await count("photo_survey_responses"), await count("photo_survey_round_responses"), await count("photo_survey_draws"), await count("photo_survey_round_draws")], rowsBeforeFinal, "o resultado final só lê");
+  // Uma ligação feita depois do fechamento não muda quem entra na soma: duas
+  // leituras subtraídas não isolam a sexta pessoa.
+  const playerOf = async (answer) => (await audit.query("SELECT player_id FROM photo_survey_responses WHERE answer_id = $1", [answer.answerId])).rows[0].player_id;
+  const [mergedFrom, mergedInto] = [await playerOf(finalists[4].answers[0]), await playerOf(finalists[3].answers[0])];
+  await audit.query("INSERT INTO player_history_links (source_player_id, player_id, linked_at, source_kind) VALUES ($1, $2, $3, 'previous-google-player')",
+    [mergedFrom, mergedInto, new Date(Date.parse(OVERALL_WINDOW.closesAt) + 60_000)]);
+  assert.deepEqual((await store.photoSurveyResult(finalists[5].player.recoveryKey, OVERALL_WINDOW.id)).overall, closedFinal.overall, "ligação depois do fechamento não muda o geral");
+  await audit.query("DELETE FROM player_history_links WHERE source_player_id = $1", [mergedFrom]);
+  now = OPEN_INSTANT;
+
   // Quem responde todas as rodadas vê todos os confrontos, e a pesquisa fecha
   // para a pessoa. Os limites são os da simulação em shared/photo-survey.test.js.
   for (const [survey, limit] of [[SURVEY, 12], [CLOTHES, 9]]) {
@@ -838,7 +881,7 @@ try {
   }
   assert.equal(await count("schema_migrations", "WHERE id = '2026-11-26-photo-survey-rounds-v1'"), 1);
 
-  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa e boot com rodadas gravadas.");
+  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas.");
 } finally {
   await audit.end();
   await store.close();

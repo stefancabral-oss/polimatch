@@ -15,7 +15,7 @@ import {
   sniffImageType,
   validateCreatedSurvey,
 } from "../../shared/social.js";
-import { personResult, photoSurveyStore } from "./photo-survey-store.js";
+import { personResult, photoSurveyStore, surveyPeople } from "./photo-survey-store.js";
 import { hasCpfRegistration, registrationRequiredError } from "./registration-store.js";
 
 // Parte social do protótipo (ICM 80, #358, decisão 0010): seguir, pesquisas
@@ -394,7 +394,8 @@ export function socialStore({
     for (const survey of surveys) {
       if (!marked.has(survey.id)) continue;
       const { ranking } = await personResult(client, survey, target.player_id);
-      if (ranking.length) answered.push({ surveyId: survey.id, subject: survey.subject, question: survey.question, cardId: ranking[0].cardId, pinned: marked.get(survey.id) });
+      // `status` (ICM 82, #362): a grade marca "Encerrada" e leva ao resultado final.
+      if (ranking.length) answered.push({ surveyId: survey.id, subject: survey.subject, question: survey.question, cardId: ranking[0].cardId, pinned: marked.get(survey.id), status: photoSurveyStatus(survey, clock()) });
     }
     const createdRows = await client.query(`SELECT ${SURVEY_COLUMNS} ${SURVEY_JOINS}
       WHERE c.provider = $1 AND c.subject = $2 AND c.status = ANY($3::text[])
@@ -872,26 +873,9 @@ export function socialStore({
         const { account } = await actor(client, recoveryKey, { account: true });
         const row = await createdSurveyRow(client, surveyId);
         if (!sameAccount(row, account)) throw surveyNotFound();
-        const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id
-            FROM photo_survey_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id
-            WHERE r.survey_id = $1
-          UNION ALL
-          SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id
-            FROM photo_survey_round_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id
-            WHERE r.survey_id = $1
-          ORDER BY responded_at, answer_id`, [row.id]);
-        const people = new Map();
-        for (const answer of answers.rows) {
-          const respondedAt = new Date(answer.responded_at).getTime();
-          if (!people.has(answer.person)) people.set(answer.person, { first: respondedAt, rounds: new Map() });
-          const person = people.get(answer.person);
-          const round = Number(answer.round);
-          // A ordem da consulta põe primeiro a resposta mais antiga de cada rodada.
-          if (!person.rounds.has(round)) person.rounds.set(round, { respondedAt, pickIds: answer.pick_ids, championId: answer.champion_id });
-        }
+        const people = await surveyPeople(client, row.id);
         const definition = createdPhotoSurvey({ id: row.id, title: row.title, photoIds: row.photo_ids });
-        // A ordem de inserção do Map é a da primeira resposta de cada pessoa.
-        const summary = insightsSummary(definition, [...people.values()].map((person) => ({ first: person.first, rounds: [...person.rounds.values()] })));
+        const summary = insightsSummary(definition, people);
         return { surveyId: row.id, status: row.status, ...summary };
       });
     },

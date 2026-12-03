@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 8, vinculada às issues #170, #179, #282, #324, #336, #350, #354 e #358.
+Status: política normativa da API do PoliMatch, versão 9, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358 e #362.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -123,6 +123,19 @@ A versão 8 acrescenta a parte social do protótipo ([ICM 80] #358, decisão 001
 - A atividade de quem criou diz quem respondeu (nome de perfil, se o perfil estiver ligado), nunca o que respondeu.
 - Denúncia: uma por conta e pesquisa. A equipe tira do ar pelo script `back/scripts/social-takedown.mjs`, sem rota na API. Apagar remove as fotos do banco; as respostas imutáveis ficam.
 - O smoke `back/scripts/social-smoke.mjs` prova estas regras num PostgreSQL de verdade.
+
+## Resultado final (versão 9)
+
+A versão 9 acrescenta o resultado geral das pesquisas do site encerradas ([ICM 82] #362, decisão 0011). Ela não muda nenhum número das seções acima.
+
+- **Muda a versão 7 e a 8:** com a pesquisa do site encerrada (depois de `closesAt`), `GET /api/photo-surveys/:surveyId/result` devolve também `overall`: pessoas que responderam, pessoas somadas, votos e o ranking somado por carta (pontos e votos). Aberta ou agendada, `overall` não sai.
+- Cada pessoa pesa igual: os pontos dela são divididos pelo número de rodadas respondidas. Os votos somam sem peso.
+- Só contam pessoas em blocos completos de 5, pela ordem da primeira resposta. Com menos de 5, o ranking vem vazio.
+- Só contam respostas e ligações de jogadores anteriores a `closesAt`. Como a pesquisa encerrada não aceita sorteio nem resposta, o geral é o mesmo em toda leitura.
+- Quem vê: qualquer conta com cadastro com CPF, tenha respondido ou não. As recusas são as do resultado da pessoa.
+- O geral não traz jogador, rodada nem resposta de ninguém. Risco aceito: com exatamente 5 pessoas, 4 contas combinadas descobrem a escolha da quinta.
+- A pesquisa criada não encerra e não tem geral.
+- O smoke `back/scripts/photo-survey-smoke.mjs` prova estas regras num PostgreSQL de verdade.
 
 ## Origem e proxy
 

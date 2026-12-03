@@ -26,13 +26,17 @@ import {
   chooseChampion,
   coverFeature,
   entryCardIdsFor,
+  finalTabOnOpen,
   finalTitleFor,
   goBack,
   identityTag,
   inProgressSurveyIds,
+  isFinalResult,
   nextRoundNumber,
   nextSurveyId,
+  overallSummary,
   pickCard,
+  pointsText,
   progressView,
   readSavedProgress,
   registeredCopy,
@@ -45,6 +49,7 @@ import {
   sameGroups,
   sampleCards,
   savedProgressText,
+  votesText,
 } from "./photo-survey-flow.js";
 import {
   EMPTY_REGISTRATION_FORM,
@@ -185,6 +190,9 @@ let resultFromFeed = false;
 // ou null enquanto não chega; `resultFailed` quando a leitura falhou.
 let resultData = null;
 let resultFailed = false;
+// A aba do resultado final (ICM 82, #362): "geral" ou "voce"; "" até o
+// resultado chegar, quando a tela escolhe (finalTabOnOpen).
+let finalTab = "";
 let view = "loading";
 let notice = "";
 let busy = false;
@@ -376,7 +384,7 @@ const retryButton = (action, label = "Tentar de novo") => `<button class="ps-lin
 
 // Telas ---------------------------------------------------------------------
 
-const STATUS_TAG = { open: ["Aberta", " pm-tag--open"], scheduled: ["Em breve", ""], closed: ["Fechada", ""], done: ["Concluída", ""] };
+const STATUS_TAG = { open: ["Aberta", " pm-tag--open"], scheduled: ["Em breve", ""], closed: ["Encerrada", ""], done: ["Concluída", ""] };
 const surveyHref = (id) => `./?p=${encodeURIComponent(id)}`;
 
 // O que vem do servidor (pergunta, assunto) entra sempre escapado.
@@ -568,6 +576,10 @@ const canKeepVoting = () => survey?.status === "open"
  */
 function renderResult({ focus = false } = {}) {
   view = "result";
+  if (isFinalResult(resultData, survey?.status)) {
+    renderFinal({ focus });
+    return;
+  }
   const summary = resultSummary(resultData, rounds, (id) => artById.has(id));
   const loading = !resultData && !resultFailed;
   const first = summary.first;
@@ -599,6 +611,89 @@ function renderResult({ focus = false } = {}) {
   prepareShare(first, summary.rest.slice(0, 3));
 }
 
+
+/**
+ * O resultado final (ICM 82, #362): com a pesquisa encerrada, duas abas.
+ * "Geral" é a soma de todas as pessoas que o servidor manda só com a pesquisa
+ * fechada (uma pessoa, um peso, em blocos de 5): a primeira colocada e as
+ * seguintes até cinco, cada uma com votos e pontos. "Você" é o resultado da
+ * própria pessoa, com os votos dela. Nenhuma escolha de outra pessoa aparece.
+ * O compartilhar é só o da pessoa, na aba dela.
+ */
+function renderFinal({ focus = false } = {}) {
+  const known = (id) => artById.has(id);
+  const mine = resultSummary(resultData, rounds, known);
+  const overall = overallSummary(resultData, known);
+  const loading = !resultData && !resultFailed;
+  if (!finalTab && resultData) finalTab = finalTabOnOpen(overall);
+  const tab = finalTab || "geral";
+  const general = tab === "geral";
+  const place = (index, extra) => `${index + 1}º lugar${extra ? ` · ${extra}` : ""}`;
+  let title = "Resultado final";
+  let hint = "Carregando…";
+  let first = "";
+  let rows = [];
+  if (resultFailed && !resultData) {
+    hint = "Não deu para carregar o resultado.";
+  } else if (loading) {
+    // Fica "Carregando…".
+  } else if (general) {
+    const head = overall?.ranking[0];
+    // Com gente somada e nenhuma carta conhecida (servidor com cartas que
+    // este app não tem), o geral também fica indisponível.
+    if (!overall || (!head && overall.rankedPeople > 0)) {
+      title = "Geral indisponível";
+      hint = "O resultado geral desta pesquisa ainda não está disponível.";
+    } else if (!head) {
+      title = "Ainda sem resultado geral";
+      hint = overall.people
+        ? `Responderam ${overall.people === 1 ? "1 pessoa" : `${overall.people} pessoas`}. O geral só aparece com 5 pessoas ou mais, para não revelar a escolha de ninguém.`
+        : "Ninguém respondeu esta pesquisa.";
+    } else {
+      first = head.cardId;
+      title = cardName(first);
+      hint = [`Primeira colocada no geral · ${votesText(head.votes)} · ${pointsText(head.points)}.`, overall.votesLine, overall.peopleLine, "Cada pessoa pesa igual, jogue quantas rodadas jogar."].filter(Boolean).join(" ");
+      rows = overall.ranking.slice(1).map((entry, index) => ({ id: entry.cardId, small: place(index + 1, `${votesText(entry.votes)} · ${pointsText(entry.points)}`) }));
+    }
+  } else if (mine.first) {
+    first = mine.first;
+    title = cardName(first);
+    const votes = mine.votes[first] ? ` · ${votesText(mine.votes[first])}` : "";
+    const yours = mine.totalVotes ? `${mine.totalVotes === 1 ? "1 voto seu" : `${mine.totalVotes} votos seus`}.` : "";
+    hint = [`Sua primeira colocada${votes}.`, yours, mine.roundsLine].filter(Boolean).join(" ");
+    rows = mine.rest.map((id, index) => ({ id, small: place(index + 1, mine.votes[id] ? votesText(mine.votes[id]) : "") }));
+  } else {
+    title = "Você não respondeu";
+    hint = "Esta pesquisa encerrou sem uma rodada sua. O geral está na outra aba.";
+  }
+  const tabButton = (id, label) => `<button class="ps-tab" type="button" role="tab" id="ps-tab-${id}" aria-selected="${tab === id}" aria-controls="ps-final-panel" tabindex="${tab === id ? 0 : -1}" data-action="final-tab" data-tab="${id}">${label}</button>`;
+  const shareButton = !general && mine.first
+    ? '<button class="ps-btn" data-action="share" type="button" aria-label="Compartilhar meu resultado" aria-busy="true" disabled>Compartilhar</button>'
+    : "";
+  shell({
+    step: "Resultado final",
+    mainClass: "ps-main--summary ps-main--result ps-main--final",
+    focus,
+    body: `<div class="ps-tabs" role="tablist" aria-label="Resultado final">${tabButton("geral", "Geral")}${tabButton("voce", "Você")}</div>
+      <div class="ps-final-panel" id="ps-final-panel" role="tabpanel" aria-labelledby="ps-tab-${tab}">
+      ${heading(`${subject()} · ${general ? "Resultado geral" : "Seu resultado"}`, title, hint)}
+      ${first ? `<div class="ps-hero">${staticCard(first, "176px")}</div>` : ""}
+      ${rows.length ? `<p class="ps-label">Depois dela</p><ol class="ps-rank">${rows.map((row) => `<li>${staticCard(row.id, "44px")}<span class="ps-survey-text"><small>${escapeText(row.small)}</small><b>${escapeText(cardName(row.id))}</b></span></li>`).join("")}</ol>` : ""}
+      </div>
+      <div class="ps-stack ps-stack--pair">${shareButton}${nextLink()}</div>`,
+  });
+  if (!general) prepareShare(mine.first, mine.rest.slice(0, 3));
+  else prepareShare("");
+}
+
+/** Troca a aba do resultado final, sem ler nada de novo. */
+function chooseFinalTab(tab) {
+  if (view !== "result" || !["geral", "voce"].includes(tab) || tab === finalTab) return;
+  finalTab = tab;
+  renderResult();
+  root.querySelector(`#ps-tab-${tab}`)?.focus({ preventScroll: true });
+}
+
 /**
  * Abre o resultado e lê o ranking da pessoa no servidor. Só lê: nada aqui
  * grava. O aviso que estiver na tela continua (quem chama decide).
@@ -609,6 +704,7 @@ async function openResult({ focus = true } = {}) {
   busy = false;
   resultData = null;
   resultFailed = false;
+  finalTab = "";
   renderResult({ focus });
   const key = identity || readStored(IDENTITY_KEY);
   try {
@@ -617,6 +713,14 @@ async function openResult({ focus = true } = {}) {
     resultData = data && typeof data === "object" ? data : { answeredRounds: 0, ranking: [] };
   } catch (error) {
     if (run !== epoch || view !== "result") return;
+    if (survey?.status === "closed" && !created && error.status === 403 && error.code === "CPF_REGISTRATION_REQUIRED") {
+      // Encerrada (ICM 82): sem cadastro não há resultado, nem o geral. A
+      // tela de encerrada, com o motivo.
+      resultFromFeed = false;
+      notice = "O resultado final aparece para quem fez o cadastro com CPF.";
+      renderStopped("closed", { focus, noFinal: true });
+      return;
+    }
     if (resultFromFeed && error.status === 403 && error.code === "CPF_REGISTRATION_REQUIRED") {
       // `ver=resultado` com uma conta sem cadastro: não há resultado para
       // mostrar. Abre a página da pesquisa como se não houvesse o pedido (a
@@ -841,19 +945,35 @@ async function shareLink() {
   target.hidden = false;
 }
 
-function renderStopped(kind, { focus = false } = {}) {
+function renderStopped(kind, { focus = false, noFinal = false } = {}) {
   view = kind;
+  // Encerrada (ICM 82, #362): quem entrou com Google tem o resultado final a
+  // um toque; quem não entrou lê que precisa entrar. A pesquisa criada tirada
+  // do ar também chega aqui como fechada, e não tem resultado final.
+  // `noFinal`: a conta já tentou e não tem cadastro; o botão só repetiria a recusa.
+  const final = kind === "closed" && !created;
+  const account = final && signedIn() && !noFinal;
   const copy = {
-    closed: ["Fechada", "Esta pesquisa está fechada.", "Ela não recebe mais respostas."],
+    closed: ["Encerrada", "Esta pesquisa foi encerrada.", final && !account && !noFinal ? "Ela não recebe mais respostas. Entre com Google para ver o resultado final." : "Ela não recebe mais respostas."],
     scheduled: ["Em breve", "Esta pesquisa ainda não abriu.", "Volte quando ela estiver aberta."],
     unavailable: ["Pesquisa", "Esta pesquisa não está disponível.", "Volte mais tarde."],
   }[kind];
+  const finalButton = account ? '<button class="ps-btn" data-action="final" type="button">Ver resultado final</button>' : "";
   shell({
     step: copy[0],
     mainClass: "ps-main--entry",
     focus,
-    body: `${heading("Pesquisa", copy[1], copy[2])}${atHome ? "" : `<div class="ps-stack">${ALL_SURVEYS_LINK}</div>`}`,
+    body: `${heading("Pesquisa", copy[1], copy[2])}${atHome ? (finalButton ? `<div class="ps-stack">${finalButton}</div>` : "") : `<div class="ps-stack">${finalButton}${ALL_SURVEYS_LINK}</div>`}`,
   });
+}
+
+/** "Ver resultado final" na tela de encerrada: só lê o resultado, nada sorteia. */
+function showFinal() {
+  if (view !== "closed" || busy || created || !signedIn()) return;
+  notice = "";
+  identity = readStored(IDENTITY_KEY);
+  resultFromFeed = false;
+  openResult();
 }
 
 const renderClosed = (status, options) => renderStopped(status === "scheduled" ? "scheduled" : "closed", options);
@@ -2228,6 +2348,17 @@ root.addEventListener("submit", (event) => {
   submitRegistration();
 });
 
+// As abas do resultado final andam com as setas, como uma lista de abas.
+root.addEventListener("keydown", (event) => {
+  const tab = event.target.closest?.(".ps-tab");
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const order = ["geral", "voce"];
+  const index = order.indexOf(tab.dataset.tab);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? order.length - 1 : (index + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length;
+  chooseFinalTab(order[next]);
+});
+
 root.addEventListener("click", (event) => {
   if (social.handleClick(event)) return;
   const card = event.target.closest("button[data-card]");
@@ -2243,6 +2374,8 @@ root.addEventListener("click", (event) => {
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "start") start();
   else if (action === "result") showResult();
+  else if (action === "final") showFinal();
+  else if (action === "final-tab") chooseFinalTab(event.target.closest("[data-action]").dataset.tab);
   else if (action === "continue") continueVoting();
   else if (action === "gate-retry" && view === "gate" && !busy) {
     notice = "";
@@ -2397,6 +2530,7 @@ function resetSurveyState() {
   rounds = NO_ROUNDS;
   resultData = null;
   resultFailed = false;
+  finalTab = "";
   resultFromFeed = false;
   notice = "";
   // O formulário do cadastro é desta visão: o CPF não fica para depois.

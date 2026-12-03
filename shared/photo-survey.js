@@ -390,3 +390,55 @@ export function personalRanking(survey, rounds) {
     || right.screenWins - left.screenWins
     || position.get(left.cardId) - position.get(right.cardId));
 }
+
+// Resultado geral (ICM 82, #362): a soma de todas as pessoas, só para a
+// pesquisa fechada. Quem chama confere o fechamento; aqui só a conta.
+//
+// - Uma pessoa, um peso (decisão 0007, escolha 3): os pontos de cada pessoa
+//   (os de personalRanking) são divididos pelo número de rodadas dela. Toda
+//   rodada dá 7 pontos (1 a cada uma das quatro vencedoras de tela e 3 à
+//   campeã), então cada pessoa põe 7 pontos no total, jogue uma rodada ou
+//   dez. A ordem é por esses pontos.
+// - Votos: cada toque numa carta, nas telas e na final, como no resultado da
+//   pessoa (vitórias em tela mais vitórias na final), somados sem peso. Por
+//   isso uma carta pode ter mais votos e ficar abaixo de outra.
+// - Piso (como os insights do ICM 80): só entram pessoas em blocos de 5, pela
+//   ordem da primeira resposta. Com menos de 5, o ranking sai vazio. Assim o
+//   geral nunca é a escolha de uma pessoa só.
+// - Empate: pontos, votos, vitórias na final, ordem das cartas na pesquisa.
+//
+// `people`: as pessoas que responderam, na ordem da primeira resposta, cada
+// uma com `rounds` (as rodadas respondidas, com `pickIds` e `championId`).
+// Devolve `people` (quantas responderam), `rankedPeople` (quantas entram),
+// `votes` (os votos de quem entra) e `ranking` ({ cardId, points, votes }),
+// com os pontos arredondados a uma casa.
+export const OVERALL_PEOPLE_BLOCK = 5;
+const POINTS_EPSILON = 1e-9;
+
+export function overallResult(survey, people) {
+  const list = Array.isArray(people) ? people.filter((person) => Array.isArray(person?.rounds) && person.rounds.length > 0) : [];
+  const rankedPeople = Math.floor(list.length / OVERALL_PEOPLE_BLOCK) * OVERALL_PEOPLE_BLOCK;
+  const position = new Map(survey.cardIds.map((id, index) => [id, index]));
+  const totals = new Map();
+  let votes = 0;
+  for (const person of list.slice(0, rankedPeople)) {
+    for (const entry of personalRanking(survey, person.rounds)) {
+      const total = totals.get(entry.cardId) || { cardId: entry.cardId, points: 0, votes: 0, finalWins: 0 };
+      total.points += entry.points / person.rounds.length;
+      total.votes += entry.screenWins + entry.finalWins;
+      total.finalWins += entry.finalWins;
+      totals.set(entry.cardId, total);
+      votes += entry.screenWins + entry.finalWins;
+    }
+  }
+  // A ordem segue os pontos que aparecem (uma casa decimal): dois números
+  // iguais na tela desempatam por votos.
+  const ranking = [...totals.values()]
+    .map((total) => ({ ...total, points: Math.round(total.points * 10) / 10 }))
+    .sort((left, right) => (Math.abs(right.points - left.points) > POINTS_EPSILON ? right.points - left.points : 0)
+      || right.votes - left.votes
+      || right.finalWins - left.finalWins
+      || position.get(left.cardId) - position.get(right.cardId))
+    .map(({ cardId, points, votes: cardVotes }) => ({ cardId, points, votes: cardVotes }));
+  return { people: list.length, rankedPeople, votes, ranking };
+}

@@ -113,7 +113,7 @@ try {
 
   // --- Resultado: só leitura, mesmas recusas do sorteio ---
   let before = await allRows();
-  assert.deepEqual(await store.photoSurveyResult(ana.token, POLITICS.id), { surveyId: POLITICS.id, answeredRounds: 0, seenAll: false, ranking: [] });
+  assert.deepEqual(await store.photoSurveyResult(ana.token, POLITICS.id), { surveyId: POLITICS.id, status: "open", answeredRounds: 0, seenAll: false, ranking: [] });
   await rejectsWith(store.photoSurveyResult(carla.token, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
   await rejectsWith(store.photoSurveyResult(visitor.recoveryKey, POLITICS.id), 403, "CPF_REGISTRATION_REQUIRED");
   await rejectsWith(store.photoSurveyResult(ana.token, "nao-existe"), 404, "PHOTO_SURVEY_NOT_FOUND");
@@ -127,7 +127,7 @@ try {
   assert.equal((await store.photoSurveyDraw(ana.token, POLITICS.id, { next: true })).round, 4);
   before = await allRows();
   const result = await store.photoSurveyResult(ana.token, POLITICS.id);
-  assert.deepEqual(result, { surveyId: POLITICS.id, answeredRounds: 3, seenAll: false, ranking: expectedRanking(POLITICS, anaPolitics) });
+  assert.deepEqual(result, { surveyId: POLITICS.id, status: "open", answeredRounds: 3, seenAll: false, ranking: expectedRanking(POLITICS, anaPolitics) });
   assert.deepEqual(await allRows(), before);
 
   // --- Meu perfil: nasce desligado e ler não cria linha ---

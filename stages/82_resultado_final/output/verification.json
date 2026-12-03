@@ -1,0 +1,42 @@
+{
+  "checkedAt": "2026-12-03",
+  "issues": [362],
+  "stage": "82_resultado_final",
+  "base": "main em 9a37672",
+  "decision": "docs/decisions/0011-resultado-final-geral-e-da-pessoa.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "newRoutes": [],
+  "changedRoutes": ["GET /api/photo-surveys/:surveyId/result (status e, encerrada, overall)"],
+  "tests": {
+    "ranBy": "o agente que escreve o handoff, em 03/12/2026, em macOS",
+    "shared": "156 de 156",
+    "app": "305 de 305",
+    "back": "366 de 366",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4182, API simulada",
+      "chromium": { "site-shell": 67, "photo-survey": 46, "client-error-report": "9 páginas", "social": 11 },
+      "webkit": { "site-shell": 67, "photo-survey": 46, "client-error-report": "9 páginas", "social": 11 }
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL local descartável, porta 55482, banco polimatch_test recriado antes de cada smoke",
+      "passed": ["test:photo-survey", "test:social", "test:profile"]
+    },
+    "screenshots": "390×844, Geral e Você numa pesquisa encerrada com API simulada, fora do repositório"
+  },
+  "independentReview": {
+    "by": "subagente só de leitura",
+    "fixed": [
+      "ligação de jogadores depois do fechamento mudava a soma (foto do closesAt)",
+      "conta sem cadastro presa no mesmo botão",
+      "texto contraditório sem carta conhecida no geral",
+      "ordem com pontos iguais na tela",
+      "abas abaixo de 44 px"
+    ],
+    "accepted": ["com exatamente 5 pessoas, 4 contas combinadas descobrem a quinta"]
+  },
+  "notVerified": ["celular de verdade", "botão real do Google", "API publicada", "nenhuma pesquisa do site tem closesAt hoje"],
+  "publishOrder": "API antes do app",
+  "ci": "ver o PR",
+  "humanGate": "merge e publicação pedem o sim do Stefan"
+}
