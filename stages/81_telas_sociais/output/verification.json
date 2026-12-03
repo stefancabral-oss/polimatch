@@ -1,0 +1,44 @@
+{
+  "checkedAt": "2026-12-03",
+  "issues": [360, 359],
+  "stage": "81_telas_sociais",
+  "note": "ICM 81 (#360) e ICM 79 (#359) feitas juntas neste estágio",
+  "base": "main em 1c9ba86",
+  "decision": "docs/decisions/0010-prototipo-social-como-instagram.md",
+  "agentChoices": {
+    "fromDecision": [8, 9, 10],
+    "newInThisStage": "output/HANDOFF.md, seção 'Escolhas novas do agente'"
+  },
+  "newRoutes": ["GET /api/social/surveys/:surveyId/result"],
+  "tests": {
+    "ranBy": "o agente que escreve o handoff, em 03/12/2026, em macOS",
+    "shared": "153 de 153",
+    "app": "300 de 300",
+    "back": "364 de 364",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4181, API simulada",
+      "chromium": { "site-shell": 66, "photo-survey": 44, "client-error-report": "9 páginas", "social": 11 },
+      "webkit": { "site-shell": 66, "photo-survey": 44, "client-error-report": "9 páginas", "social": 11 }
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 55433, banco polimatch_test",
+      "passed": ["test:social", "test:profile", "test:photo-survey"]
+    }
+  },
+  "independentReview": {
+    "by": "subagente só de leitura",
+    "fixed": [
+      "fotos da pesquisa criada depois de sair da conta",
+      "troca de conta noutra aba antes do primeiro toque",
+      "dono da tela social preso depois de sair",
+      "feed apagado na releitura e Ver mais entre leituras",
+      "caixa de conta privada sem gravar"
+    ],
+    "deferred": ["promessas da fila de fotos de tela fechada", "registro local de progresso das pesquisas criadas"]
+  },
+  "notVerified": ["celular de verdade e galeria real", "botão real do Google", "API publicada"],
+  "publishOrder": "API antes do app",
+  "ci": "ver o PR",
+  "humanGate": "merge e publicação pedem o sim do Stefan"
+}

@@ -6,7 +6,8 @@ import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
 import { loadPublicProfile } from "./api.js";
 import { handleFromSearch, profileGridMarkup, publicProfileCards } from "./profile-view.js";
-import { mountSiteMenu } from "./site-menu.js";
+import { accountKind, mountSiteMenu } from "./site-menu.js";
+import { readIdentityKey } from "./account-session.js";
 
 // Perfil público (ICM 76, #354, decisão 0008): `perfil.html?u=<nome>`. Mostra
 // o nome de perfil e, como no Instagram, uma grade de fotos: a primeira
@@ -41,6 +42,12 @@ async function open() {
   // Um nome que não vale nem é pedido ao servidor: a mensagem é a mesma.
   if (!handle) {
     notFound();
+    return;
+  }
+  // Quem entrou com Google vê o perfil como o do Instagram, na capa (ICM 79,
+  // #359, e ICM 81, #360): seguir, a grade e as pesquisas criadas.
+  if (accountKind(readIdentityKey()) === "google") {
+    window.location.replace(`./?u=${encodeURIComponent(handle)}`);
     return;
   }
   render({ title: "Carregando…", focus: false });

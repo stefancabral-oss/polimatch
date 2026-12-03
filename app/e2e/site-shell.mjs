@@ -1852,7 +1852,7 @@ try {
     assert.equal(await visitor.evaluate(() => window.__mesmaPagina === true), false, "sem conta, a navegação é a de sempre");
   });
 
-  await scenario("rodapé: só com conta, Início e Perfil com ícone e texto, a página atual marcada, sem cobrir botões em 320×568 e 360×640", async () => {
+  await scenario("rodapé: só com conta, Início, Buscar, Criar, Atividade e Perfil com ícone e texto, a página atual marcada, sem cobrir botões em 320×568 e 360×640", async () => {
     const tabs = (page) => page.locator("nav.pm-tabbar a").evaluateAll((links) => links.map((link) => ({
       href: link.getAttribute("href"),
       text: link.textContent.trim(),
@@ -1894,7 +1894,10 @@ try {
       assert.equal(await page.locator('nav.pm-tabbar[aria-label="Atalhos"]').count(), 1);
       assert.deepEqual(await tabs(page), [
         { href: "./", text: "Início", icon: true, current: "page", tall: true },
-        { href: "./meu-perfil.html", text: "Perfil", icon: true, current: null, tall: true },
+        { href: "./?v=buscar", text: "Buscar", icon: true, current: null, tall: true },
+        { href: "./?v=criar", text: "Criar", icon: true, current: null, tall: true },
+        { href: "./?v=atividade", text: "Atividade", icon: true, current: null, tall: true },
+        { href: "./?v=perfil", text: "Perfil", icon: true, current: null, tall: true },
       ], `${label}: o feed marca Início`);
       const bar = await page.locator("nav.pm-tabbar").boundingBox();
       assert.ok(Math.abs(bar.y + bar.height - height) <= 0.5 && bar.width >= width - 0.5, `${label}: o rodapé fica preso ao pé da janela`);
@@ -1904,7 +1907,7 @@ try {
       // A pesquisa: o voto, a final e o resultado, com o rodapé e nada atrás dele.
       await page.locator(`.ps-feed-card[data-survey="${CLOTHES.id}"]`).click();
       await resultShown(page);
-      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null], `${label}: no resultado nada é a página atual`);
+      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null, null, null, null], `${label}: no resultado nada é a página atual`);
       await clear(page, '[data-action="continue"], [data-action="share"]', `${label} resultado`);
       await page.locator('[data-action="continue"]').click();
       await waitStepEnd(page, "Tela 1 de 4");
@@ -1920,23 +1923,25 @@ try {
       await clear(page, ".ps-grid button[data-card], .ps-foot [data-action=back]", `${label} final`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, `${label}: a final cabe sem rolar, com o rodapé`);
 
-      // Meu perfil marca Perfil; os botões dos ajustes ficam acima do rodapé.
-      await page.locator('.pm-tabbar a[href="./meu-perfil.html"]').click();
+      // Editar perfil (ICM 81, #360: os ajustes saíram do rodapé, que agora
+      // abre o perfil social) marca Perfil; os botões ficam acima do rodapé.
+      await page.goto(new URL("meu-perfil.html", appUrl).href, { waitUntil: "domcontentloaded" });
       await page.locator("#pf-state", { hasText: "Perfil ligado" }).waitFor();
-      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, "page"], `${label}: Meu perfil marca Perfil`);
+      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null, null, null, "page"], `${label}: Editar perfil marca Perfil`);
       await clear(page, '[data-action="disable"], #pf-form button[type="submit"]', `${label} Meu perfil`);
       // "Como funciona" e os créditos: o rodapé, sem página marcada, e o botão do fim à vista.
       for (const url of [HOW_URL, CREDITS_URL]) {
         await page.goto(url, { waitUntil: "domcontentloaded" });
         await page.locator("h1").waitFor();
-        assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null], `${label} ${url}`);
+        assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null, null, null, null], `${label} ${url}`);
         await clear(page, ".ps-stack .ps-btn", `${label} ${url}`);
       }
-      // O perfil público, com conta: o rodapé aparece, sem página marcada.
+      // O perfil público, com conta, vira o perfil social (ICM 79, #359): o
+      // endereço passa a ser ./?u=, com o rodapé e nenhuma página marcada.
       await page.goto(new URL("perfil.html?u=bia_rodape", appUrl).href, { waitUntil: "domcontentloaded" });
-      await page.locator(".ps-profile-grid").waitFor();
-      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null]);
-      await clear(page, ".ps-stack .ps-btn", `${label} perfil público`);
+      await page.waitForURL(new URL("./?u=bia_rodape", appUrl).href);
+      await page.locator("nav.pm-tabbar a").first().waitFor();
+      assert.deepEqual((await tabs(page)).map((tab) => tab.current), [null, null, null, null, null]);
       // Sair pelo menu tira o rodapé na hora.
       await page.goto(appUrl, { waitUntil: "domcontentloaded" });
       await feedReady(page);

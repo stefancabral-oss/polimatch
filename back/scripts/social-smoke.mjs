@@ -212,6 +212,13 @@ try {
   assert.equal((await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, pickIds: [pick], championId: pick, round: 1 })).status, "alreadyProcessed");
   const brunoAnswers = [{ pickIds: [pick], championId: pick }, ...(await answer(bruno, first.id, 2, 1))];
   assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [first.id]), 1, "só a primeira resposta avisa quem criou");
+  // O resultado da própria pessoa (ICM 81, #360): as escolhas dela, nada de outras pessoas; quem criou não tem.
+  const brunoResult = await store.createdSurveyResult(bruno.token, first.id);
+  assert.equal(brunoResult.surveyId, first.id);
+  assert.equal(brunoResult.answeredRounds, 3);
+  assert.ok(brunoResult.ranking.every((row) => anaPhotos.includes(row.cardId)));
+  await rejectsWith(store.createdSurveyResult(ana.token, first.id), 403, "SOCIAL_ANSWER_OWN");
+  await rejectsWith(store.createdSurveyResult(semCadastro.token, first.id), 403, "CPF_REGISTRATION_REQUIRED");
   assert.equal(await count("photo_survey_responses", "WHERE survey_id = $1", [first.id]), 1);
   assert.equal(await count("photo_survey_round_responses", "WHERE survey_id = $1", [first.id]), 2);
 

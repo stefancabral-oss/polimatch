@@ -35,6 +35,7 @@ const ROUTES = [
   ["GET", `/api/social/surveys/${SURVEY}/insights`, "surveyInsights"],
   ["POST", `/api/social/surveys/${SURVEY}/draw`, "createdSurveyDraw"],
   ["POST", `/api/social/surveys/${SURVEY}/response`, "createdSurveyRespond"],
+  ["GET", `/api/social/surveys/${SURVEY}/result`, "createdSurveyResult"],
   ["GET", "/api/feed", "feed"],
   ["GET", "/api/social/activity", "activity"],
 ];

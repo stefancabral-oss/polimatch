@@ -76,28 +76,39 @@ export function menuMarkup({ account = "none", googleReady = false, busy = false
     ${surveyLinks}${upcomingMarkup(upcoming)}
     <p class="pm-group">PoliMatch</p>
     <a class="pm-item" href="./"${here("home")}><span>Início</span><i aria-hidden="true">›</i></a>
-    ${account === "google" ? `<a class="pm-item" href="./meu-perfil.html"${here("profile")}><span>Meu perfil</span><i aria-hidden="true">›</i></a>` : ""}
+    ${account === "google" ? `<a class="pm-item" href="./?v=perfil"${here("profile")}><span>Meu perfil</span><i aria-hidden="true">›</i></a><a class="pm-item" href="./meu-perfil.html"><span>Editar perfil</span><i aria-hidden="true">›</i></a>` : ""}
     <a class="pm-item" href="./como-funciona.html"${here("how")}><span>Como funciona</span><i aria-hidden="true">›</i></a>
     <a class="pm-item" href="./creditos.html"${here("credits")}><span>Créditos das fotos</span><i aria-hidden="true">›</i></a>
     ${accountMarkup({ account, googleReady, busy, error })}`;
 }
 
-// Rodapé com botões rápidos (ICM 77, #356, decisão 0009): "Início" (o feed) e
-// "Perfil" ("Meu perfil"), só para quem entrou com Google.
-const HOME_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>';
-const PROFILE_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>';
+// Rodapé fixo (ICM 77, #356; desde a ICM 79, #359, e a ICM 81, #360, como o
+// do Instagram, decisão 0010, desenho 9): "Início" (o feed), "Buscar",
+// "Criar" (+), "Atividade" e "Perfil", só para quem entrou com Google.
+const icon = (path) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const HOME_ICON = icon('<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>');
+const SEARCH_ICON = icon('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>');
+const CREATE_ICON = icon('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>');
+const ACTIVITY_ICON = icon('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>');
+const PROFILE_ICON = icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>');
+
+export const TABS = Object.freeze([
+  Object.freeze({ id: "home", href: "./", label: "Início", icon: HOME_ICON }),
+  Object.freeze({ id: "search", href: "./?v=buscar", label: "Buscar", icon: SEARCH_ICON }),
+  Object.freeze({ id: "create", href: "./?v=criar", label: "Criar", icon: CREATE_ICON }),
+  Object.freeze({ id: "activity", href: "./?v=atividade", label: "Atividade", icon: ACTIVITY_ICON }),
+  Object.freeze({ id: "profile", href: "./?v=perfil", label: "Perfil", icon: PROFILE_ICON }),
+]);
 
 /**
  * A marcação do rodapé. Só sai com conta Google; sem ela, texto vazio.
- * `current` é o mesmo do menu: "home" marca "Início" (o feed) e "profile"
- * marca "Perfil" com `aria-current="page"`. Nas outras páginas (uma pesquisa,
- * "Como funciona", créditos, o perfil de outra pessoa) nenhum dos dois é a
- * página atual.
+ * `current` diz o botão da página atual ("home", "search", "create",
+ * "activity" ou "profile"), marcado com `aria-current="page"`. Numa pesquisa
+ * e no perfil de outra pessoa nenhum é a página atual.
  */
 export function tabBarMarkup({ account = "none", current = "" } = {}) {
   if (account !== "google") return "";
-  const here = (page) => (current === page ? ' aria-current="page"' : "");
-  return `<a class="pm-tab" href="./"${here("home")}>${HOME_ICON}<span>Início</span></a><a class="pm-tab" href="./meu-perfil.html"${here("profile")}>${PROFILE_ICON}<span>Perfil</span></a>`;
+  return TABS.map((tab) => `<a class="pm-tab${tab.id === "create" ? " pm-tab--create" : ""}" href="${tab.href}"${current === tab.id ? ' aria-current="page"' : ""}>${tab.icon}<span>${tab.label}</span></a>`).join("");
 }
 
 /**

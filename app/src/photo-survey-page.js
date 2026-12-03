@@ -1,6 +1,7 @@
 import "./install-error-reporter.js";
 import "./photo-survey.css";
 import "./site-menu.css";
+import "./social.css";
 import CELEBRITIES from "./celebrity-cards.json" with { type: "json" };
 import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
@@ -10,6 +11,11 @@ import { formatCpf } from "../../shared/registration.js";
 import { signInWithGoogleCredential } from "./account-session.js";
 import { drawPhotoSurvey, loadMyProfile, loadPhotoSurvey, loadPhotoSurveyResult, registerCpf, respondPhotoSurvey } from "./api.js";
 import { googleClientId, mountGoogleButton } from "./google-login.js";
+import { createdPhotoSurvey } from "../../shared/social.js";
+import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey } from "./social-api.js";
+import { createSocialPages } from "./social-page.js";
+import { routeFromSearch, pageSearch, tabForRoute } from "./social-routes.js";
+import { avatarMarkup } from "./social-view.js";
 import { safeStorage } from "./safe-storage.js";
 import {
   NO_ROUNDS,
@@ -23,7 +29,6 @@ import {
   finalTitleFor,
   goBack,
   identityTag,
-  inPageSearch,
   inProgressSurveyIds,
   nextRoundNumber,
   nextSurveyId,
@@ -40,7 +45,6 @@ import {
   sameGroups,
   sampleCards,
   savedProgressText,
-  surveyIdFromSearch,
 } from "./photo-survey-flow.js";
 import {
   EMPTY_REGISTRATION_FORM,
@@ -122,10 +126,43 @@ let homeMode = "";
 // O leque da entrada é sorteado uma vez por pesquisa e por visita.
 const fans = new Map();
 
-function useSurvey(id) {
+// A pesquisa criada na tela (ICM 81, #360): o que o servidor disse dela
+// (`GET /api/social/surveys/:id`), ou null numa pesquisa do site. Ela joga com
+// o mesmo fluxo das pesquisas do site, pelas rotas sociais, e as cartas são as
+// fotos, mostradas pelo endereço do Blob.
+let created = null;
+// As fotos da pesquisa criada registradas em `artById`, para sair ao trocar.
+let createdArtIds = [];
+
+function useSurvey(id, createdView = null) {
   surveyId = id;
-  definition = photoSurveyById(id) || PHOTO_SURVEYS[0];
+  created = createdView;
+  definition = created
+    ? { ...createdPhotoSurvey({ id, title: created.title, photoIds: created.photoIds }), people: false }
+    : photoSurveyById(id) || PHOTO_SURVEYS[0];
 }
+
+/** Esquece as fotos da pesquisa criada que estavam nas cartas. */
+function dropCreatedArt() {
+  for (const id of createdArtIds) artById.delete(id);
+  createdArtIds = [];
+}
+
+// As chamadas da pesquisa na tela: as do site ou as sociais, conforme ela.
+const createdPublic = (view) => ({
+  id: view.id,
+  subject: "Criada",
+  question: view.title,
+  drawSize: view.drawSize,
+  groupSize: view.groupSize,
+  status: view.status === "active" ? "open" : "closed",
+});
+const surveyApi = {
+  load: (id) => (created ? loadCreatedSurvey(readStored(IDENTITY_KEY), id).then(createdPublic) : loadPhotoSurvey(id)),
+  draw: (id, key, options) => (created ? drawCreatedSurvey(key, id, options) : drawPhotoSurvey(id, key, options)),
+  respond: (id, key, body) => (created ? respondCreatedSurvey(key, id, body) : respondPhotoSurvey(id, key, body)),
+  result: (id, key) => (created ? loadCreatedSurveyResult(key, id) : loadPhotoSurveyResult(id, key)),
+};
 
 function entryCards() {
   if (!fans.has(surveyId)) fans.set(surveyId, sampleCards(entryCardIdsFor(definition).filter((id) => artById.has(id)), 3));
@@ -173,12 +210,12 @@ const groupSize = () => count(survey?.groupSize, definition.groupSize);
 const screens = () => Math.max(1, Math.round(drawSize() / groupSize()));
 const WORDS = { 2: "duas", 3: "três", 4: "quatro", 5: "cinco", 6: "seis" };
 const inWords = (number) => WORDS[number] || String(number);
-const subject = () => (typeof survey?.subject === "string" && survey.subject) || definition.subject;
-const kicker = () => `${subject()} · ${drawSize()} cartas`;
+const subject = () => (created ? `@${created.owner?.handle || ""}` : (typeof survey?.subject === "string" && survey.subject) || definition.subject);
+const kicker = () => `${subject()} · ${drawSize()} ${created ? "fotos" : "cartas"}`;
 // Sem número de rodada na tela (pedido de 02/12/2026): a pessoa não conta
 // rodadas, só segue. O número fica no rótulo do leitor de tela.
 const roundKicker = () => subject();
-const question = () => (typeof survey?.question === "string" && survey.question) || definition.question;
+const question = () => (created ? created.title : (typeof survey?.question === "string" && survey.question) || definition.question);
 // A observação da pesquisa, quando ela tem uma. As de política não têm; as de
 // famosos e de roupas têm.
 const surveyNote = () => (typeof survey?.note === "string" && survey.note) || definition.note;
@@ -253,7 +290,8 @@ function resumable() {
  */
 function artSources(id) {
   const art = artById.get(id);
-  if (!imageRetry) return { src: art.src, srcset: art.srcset };
+  // A foto da pesquisa criada é um Blob: o endereço não leva parâmetro.
+  if (!imageRetry || art.blob) return { src: art.src, srcset: art.srcset };
   const again = (url) => `${url}${url.includes("?") ? "&" : "?"}r=${imageRetry}`;
   const srcset = art.srcset.split(",").map((candidate) => {
     const [url, ...descriptor] = candidate.trim().split(/\s+/);
@@ -265,7 +303,7 @@ function artSources(id) {
 function cardImage(id, sizes) {
   const art = artById.get(id);
   const { src, srcset } = artSources(id);
-  return `<img src="${escapeText(src)}" srcset="${escapeText(srcset)}" sizes="${sizes}" width="${art.width}" height="${art.height}" alt="" decoding="async" draggable="false">`;
+  return `<img src="${escapeText(src)}"${srcset ? ` srcset="${escapeText(srcset)}" sizes="${sizes}"` : ""} width="${art.width}" height="${art.height}" alt="" decoding="async" draggable="false">`;
 }
 
 const staticCard = (id, sizes, label = "") => `<span class="ps-card"${label ? ` role="img" aria-label="${escapeText(label)}"` : ' aria-hidden="true"'}>${cardImage(id, sizes)}</span>`;
@@ -378,8 +416,11 @@ const ENTRY_COPY = Object.freeze({
 function renderEntry({ pending = "", action = "", label = "", focus = false } = {}) {
   const mode = atHome && Object.hasOwn(ENTRY_COPY, homeMode) ? homeMode : "start";
   const copy = ENTRY_COPY[mode];
+  const byline = created
+    ? `<p class="sp-byline"><a href="./?u=${encodeURIComponent(created.owner?.handle || "")}">${avatarMarkup(created.owner || {}, 24)}<b>@${escapeText(created.owner?.handle || "")}</b></a><button class="ps-link sp-report-link" type="button" data-social="report" data-id="${escapeText(surveyId)}">Denunciar</button></p>`
+    : "";
   const featured = surveyId
-    ? `${heading(kicker(), question(), copy.hint, surveyNote(), hasPhotoCredits())}
+    ? `${byline}${heading(kicker(), question(), copy.hint, surveyNote(), hasPhotoCredits())}
       <div class="ps-fan" aria-hidden="true">${entryCards().map((id) => staticCard(id, "176px")).join("")}</div>
       <div class="ps-cta"><button class="ps-btn" id="ps-action" data-action="${action || copy.action}" type="button"${pending ? " disabled" : ""}>${escapeText(pending || label || copy.label)}</button>
         <p class="ps-muted ps-cta-note">${signedIn() ? "A escolha da final registra a rodada." : "Para responder, entre com Google e cadastre o CPF."}</p></div>`
@@ -388,7 +429,7 @@ function renderEntry({ pending = "", action = "", label = "", focus = false } = 
     step: "Pesquisa",
     mainClass: `ps-main--entry${atHome ? " ps-main--home" : ""}`,
     focus,
-    body: `${featured}${atHome ? `<div class="ps-home">${homeSections()}</div>` : '<p class="ps-more"><a class="ps-link" href="./">Todas as pesquisas</a></p>'}`,
+    body: `${featured}${atHome ? `<div class="ps-home">${homeSections()}</div>` : `<p class="ps-more"><a class="ps-link" href="./">${created ? "Voltar ao início" : "Todas as pesquisas"}</a></p>`}`,
   });
 }
 
@@ -571,7 +612,7 @@ async function openResult({ focus = true } = {}) {
   renderResult({ focus });
   const key = identity || readStored(IDENTITY_KEY);
   try {
-    const data = await loadPhotoSurveyResult(surveyId, key);
+    const data = await surveyApi.result(surveyId, key);
     if (run !== epoch || view !== "result") return;
     resultData = data && typeof data === "object" ? data : { answeredRounds: 0, ranking: [] };
   } catch (error) {
@@ -678,6 +719,9 @@ function prepareShare(champion, others = shareOthers) {
   });
 }
 
+/** O link que vai junto: a pesquisa criada tem endereço próprio (`?c=`). */
+const shareLinkUrl = () => (created ? `https://polimatch.com.br/?c=${encodeURIComponent(surveyId)}` : "");
+
 /** Trava contra o toque repetido, com saída: um compartilhamento que nunca responde não mata o botão. */
 function lockShare() {
   sharing = true;
@@ -699,7 +743,7 @@ async function share() {
   }
   if (sharing) return;
   const release = lockShare();
-  const outcome = await shareChoice({ surveyId, name: cardName(champion), question: question(), file: shareFile });
+  const outcome = await shareChoice({ surveyId, name: cardName(champion), question: question(), file: shareFile, url: shareLinkUrl() });
   release();
   // O aparelho recusou o arquivo: a imagem continua sendo a entrega. Quem
   // compartilhou ou fechou a folha não vê nada a mais.
@@ -784,7 +828,7 @@ async function shareLink() {
   const champion = shareChampion;
   if (sharing || !artById.has(champion)) return;
   const release = lockShare();
-  const outcome = await shareChoice({ surveyId, name: cardName(champion), question: question(), file: null });
+  const outcome = await shareChoice({ surveyId, name: cardName(champion), question: question(), file: null, url: shareLinkUrl() });
   release();
   const text = {
     copied: "Link copiado. Cole onde quiser compartilhar.",
@@ -862,8 +906,10 @@ function preload(cardIds = []) {
     const { src, srcset } = artSources(id);
     const image = new Image();
     image.decoding = "async";
-    image.sizes = GRID_SIZES;
-    image.srcset = srcset;
+    if (srcset) {
+      image.sizes = GRID_SIZES;
+      image.srcset = srcset;
+    }
     image.src = src;
   }
 }
@@ -988,6 +1034,13 @@ function renderSwitched({ recorded = false } = {}) {
 
 /** A conta desta aba deixou de ser a que está salva: recomeça com a atual, com um toque. */
 function identityChanged() {
+  // A pesquisa criada não sobrevive à troca de conta: as fotos podem ser de um
+  // perfil privado que a conta nova não vê. A página reabre com a conta atual.
+  if (created) {
+    resetSurveyState();
+    init();
+    return;
+  }
   const wasDone = view === "done" || view === "result" || view === "registered";
   resultFromFeed = false;
   epoch += 1;
@@ -1092,6 +1145,12 @@ async function start({ auto = false, retried = false, fromGate = false, next = f
   // mas só se a pesquisa segue aberta: a tela pode estar parada há muito
   // tempo, e ninguém faz cadastro para descobrir depois que ela fechou.
   if (accountKind(key) !== "google") {
+    // A pesquisa criada só abre com conta: sem ela, a página mostra a entrada com Google.
+    if (created) {
+      resetSurveyState();
+      init();
+      return;
+    }
     if (auto) {
       busy = false;
       openSurvey({ resume: false });
@@ -1100,7 +1159,7 @@ async function start({ auto = false, retried = false, fromGate = false, next = f
     view = "entry";
     renderEntry({ pending: "Abrindo…" });
     try {
-      survey = await loadPhotoSurvey(surveyId);
+      survey = await surveyApi.load(surveyId);
     } catch (error) {
       if (run !== epoch) return;
       busy = false;
@@ -1136,7 +1195,7 @@ async function start({ auto = false, retried = false, fromGate = false, next = f
     if (left > 0) await new Promise((resolve) => { window.setTimeout(resolve, left); });
   };
   try {
-    result = await drawPhotoSurvey(surveyId, key, { next });
+    result = await surveyApi.draw(surveyId, key, { next });
   } catch (error) {
     await held();
     if (run !== epoch) return;
@@ -1153,7 +1212,7 @@ async function start({ auto = false, retried = false, fromGate = false, next = f
       // e ninguém faz o cadastro para descobrir isso depois.
       busy = true;
       try {
-        survey = await loadPhotoSurvey(surveyId);
+        survey = await surveyApi.load(surveyId);
       } catch {
         // Sem essa leitura o formulário abre assim mesmo: o sorteio confere depois.
       }
@@ -1292,7 +1351,7 @@ async function submit() {
   renderPlay({ sending: true });
   let result;
   try {
-    result = await respondPhotoSurvey(surveyId, key, body);
+    result = await surveyApi.respond(surveyId, key, body);
   } catch (error) {
     if (run !== epoch) return;
     busy = false;
@@ -1318,7 +1377,8 @@ async function submit() {
   else {
     // A rodada seguinte abre sozinha: o aviso fica um instante e o sorteio
     // pede a rodada seguinte. Foi a pessoa quem confirmou: é o toque dela.
-    const queue = mixEnabled() ? mixQueue(surveyId, PHOTO_SURVEYS, new Date()) : [];
+    // A pesquisa criada não entra na votação misturada: ela é de uma pessoa.
+    const queue = mixEnabled() && !created ? mixQueue(surveyId, PHOTO_SURVEYS, new Date()) : [];
     renderRegistered({ mixing: queue.length > 1 });
     if (queue.length > 1) mixTo(queue, REGISTERED_MS);
     else start({ next: true, hold: REGISTERED_MS });
@@ -1481,7 +1541,18 @@ function back() {
 }
 
 function init() {
-  const requested = surveyIdFromSearch(window.location.search);
+  const target = routeFromSearch(window.location.search);
+  currentRoute = target;
+  if (target.kind === "view" || target.kind === "user") {
+    atHome = false;
+    useSurvey("");
+    return openSocial(target);
+  }
+  if (target.kind === "created") {
+    atHome = false;
+    return openCreated(target.id);
+  }
+  const requested = target.kind === "survey" ? target.id : "";
   atHome = !requested;
   if (!requested) return openHome();
   useSurvey(requested);
@@ -1649,15 +1720,23 @@ function renderFeed({ pending = false, retry = false, focus = false } = {}) {
   const hint = pending
     ? "Carregando…"
     : retry ? "Não deu para carregar as pesquisas." : entries.length ? "Vote nas abertas e veja a sua primeira colocada em cada uma." : "Nenhuma pesquisa aberta agora. Quando abrir outra, ela aparece aqui.";
+  // O feed social (ICM 81, #360, decisão 0010, escolha 7): primeiro as
+  // pesquisas novas de quem a pessoa segue, com indicações e patrocinados no
+  // meio; "Você está em dia"; as pesquisas do PoliMatch; e, por fim, as
+  // indicações que sobraram. Sem o feed social, só as pesquisas do PoliMatch.
+  const parts = pending || retry ? { head: "", caughtUp: "", tail: "", hasPosts: false } : social.feedParts();
   shell({
     step: "Pesquisas",
     mainClass: "ps-main--entry ps-main--feed",
     focus,
     body: `${heading("Pesquisas", "Suas pesquisas", hint)}
-      ${entries.length ? `<div class="ps-feed">${entries.map(feedCard).join("")}</div>` : ""}
+      ${parts.head}${parts.caughtUp}
+      ${entries.length ? `${parts.hasPosts ? '<p class="sp-label sp-feed-label">Pesquisas do PoliMatch</p>' : ""}<div class="ps-feed">${entries.map(feedCard).join("")}</div>` : ""}
+      ${parts.tail}
       ${retry ? '<div class="ps-cta"><button class="ps-btn" id="ps-action" data-action="init" type="button">Tentar de novo</button></div>' : ""}
       <div class="ps-home">${upcomingSectionMarkup()}</div>`,
   });
+  social.hydrate(root);
 }
 
 /** O que este aparelho sabe agora das pesquisas respondidas e pela metade. */
@@ -1685,6 +1764,8 @@ async function openFeed(key) {
     Promise.all(PHOTO_SURVEYS.map((item) => loadPhotoSurvey(item.id).then((value) => ({ value }), (error) => ({ error })))),
     // Sem o perfil o feed sai assim mesmo, sem a primeira colocada.
     loadMyProfile(key).catch(() => null),
+    // Sem o feed social, também: ficam as pesquisas do site.
+    social.loadHomeFeed(key),
   ]);
   if (run !== epoch) return;
   const failure = results.find((result) => result.error && result.error.status !== 404)?.error;
@@ -1713,7 +1794,7 @@ function showFeedAgain() {
   notice = "";
   renderFeed();
   window.scrollTo(0, feedScroll);
-  const card = feedFrom ? root.querySelector(`.ps-feed-card[data-survey="${CSS.escape(feedFrom)}"]`) : null;
+  const card = feedFrom ? root.querySelector(`.ps-feed-card[data-survey="${CSS.escape(feedFrom)}"], .sp-post[data-created="${CSS.escape(feedFrom)}"] .sp-post-go, .sp-post[data-survey="${CSS.escape(feedFrom)}"] .sp-post-go`) : null;
   (card || root.querySelector("#ps-title"))?.focus({ preventScroll: true });
   if (feedStale) refreshFeedProfile();
 }
@@ -1721,16 +1802,18 @@ function showFeedAgain() {
 async function refreshFeedProfile() {
   const key = feedKey;
   const run = epoch;
-  let profile;
-  try {
-    profile = await loadMyProfile(key);
-  } catch {
-    // Sem a leitura nova, fica o que o feed já mostrava; a próxima volta tenta de novo.
-    return;
-  }
+  // O feed social também é relido: a pesquisa criada que a pessoa acabou de
+  // responder sai dele (ICM 81, #360).
+  const [profile] = await Promise.all([
+    loadMyProfile(key).catch(() => null),
+    social.loadHomeFeed(key),
+  ]);
   if (run !== epoch || !atHome || view !== "entry" || feedKey !== key) return;
-  feedStale = false;
-  feedProfile = profileState(profile, (id) => artById.has(id));
+  // Sem a leitura nova do perfil, fica o que o feed já mostrava; a próxima volta tenta de novo.
+  if (profile) {
+    feedStale = false;
+    feedProfile = profileState(profile, (id) => artById.has(id));
+  }
   const top = window.scrollY;
   const focused = document.activeElement?.closest?.(".ps-feed-card")?.dataset.survey || "";
   renderFeed();
@@ -1763,7 +1846,7 @@ async function openSurvey({ resume = true } = {}) {
   renderEntry({ pending: "Carregando…" });
   const run = ++epoch;
   try {
-    survey = await loadPhotoSurvey(surveyId);
+    survey = await surveyApi.load(surveyId);
   } catch (error) {
     if (run !== epoch) return;
     if (error.status === 404) {
@@ -1788,6 +1871,121 @@ async function openSurvey({ resume = true } = {}) {
   }
   view = "entry";
   renderEntry();
+}
+
+// Telas sociais (ICM 81, #360, e ICM 79, #359) ------------------------------
+
+// A rota do endereço atual: o rodapé acende o botão dela.
+let currentRoute = { kind: "home" };
+
+const social = createSocialPages({
+  root,
+  readKey: () => readStored(IDENTITY_KEY),
+  renderShell({ step, body, mainClass = "", focus = false }) {
+    view = "social";
+    shell({ step, body, mainClass, focus });
+  },
+  art: (id) => artById.get(id) || null,
+  fan: (id) => {
+    const base = photoSurveyById(id);
+    if (!base) return "";
+    if (!feedFans.has(id)) feedFans.set(id, sampleCards(entryCardIdsFor(base).filter((card) => artById.has(card)), 3));
+    return feedFans.get(id).map((card) => `<span class="ps-card" aria-hidden="true">${cardImage(card, "112px")}</span>`).join("");
+  },
+  navigate: (search) => goTo(search),
+  rerenderFeed: () => {
+    if (!atHome || view !== "entry" || !feedKey) return;
+    const top = window.scrollY;
+    renderFeed();
+    window.scrollTo(0, top);
+  },
+});
+
+/** Sem conta Google, as telas sociais pedem a entrada pelo menu. */
+function renderSignedOutSocial() {
+  view = "social";
+  shell({
+    step: "Entrar",
+    mainClass: "ps-main--entry",
+    focus: true,
+    body: `${heading("PoliMatch", "Entre para continuar", "Perfis, seguir, criar pesquisas e a atividade são para quem entrou com Google e fez o cadastro.")}<div class="ps-stack"><button class="ps-btn" type="button" data-action="menu">Entrar pelo menu</button><a class="ps-btn ps-btn--ghost" href="./">Ver as pesquisas</a></div>`,
+  });
+}
+
+function openSocial(target) {
+  notice = "";
+  if (!signedIn()) {
+    renderSignedOutSocial();
+    return;
+  }
+  view = "social";
+  social.open(target);
+}
+
+/**
+ * Uma pesquisa criada (`?c=`). Quem criou vê os insights (social-page.js).
+ * Os outros jogam com o fluxo de sempre: as fotos são buscadas com a sessão e
+ * viram as cartas da pesquisa, pelo endereço do Blob.
+ */
+async function openCreated(id) {
+  notice = "";
+  view = "loading";
+  if (!signedIn()) {
+    social.leave();
+    dropCreatedArt();
+    created = null;
+    useSurvey("");
+    renderSignedOutSocial();
+    return;
+  }
+  useSurvey("");
+  shell({ step: "Pesquisa", mainClass: "ps-main--entry", body: heading("Pesquisa", "Carregando…", "") });
+  const run = ++epoch;
+  let opened;
+  try {
+    opened = await social.openCreated(id);
+  } catch (error) {
+    if (run !== epoch) return;
+    if (error.status === 403 && error.code === "SOCIAL_PROFILE_PRIVATE") {
+      view = "unavailable";
+      shell({ step: "Pesquisa", mainClass: "ps-main--entry", focus: true, body: `${heading("Pesquisa", "Esta conta é privada.", "Siga a pessoa para ver e responder as pesquisas dela.")}<div class="ps-stack"><a class="ps-btn ps-btn--ghost" href="./">Voltar ao início</a></div>` });
+      return;
+    }
+    if (error.status === 404) {
+      renderStopped("unavailable", { focus: true });
+      return;
+    }
+    view = "unavailable";
+    notice = `${unreachableNotice(error)} ${retryButton("init")}`;
+    shell({ step: "Pesquisa", mainClass: "ps-main--entry", focus: true, body: heading("Pesquisa", "Não deu para abrir esta pesquisa.", "") });
+    return;
+  }
+  if (run !== epoch || opened.stale || opened.handled) return;
+  const createdView = opened.view;
+  if (!Array.isArray(createdView?.photoIds) || createdView.photoIds.length < 4) {
+    renderStopped("unavailable", { focus: true });
+    return;
+  }
+  shell({ step: "Pesquisa", mainClass: "ps-main--entry", body: heading(`@${createdView.owner?.handle || ""}`, createdView.title, "Carregando as fotos…") });
+  let urls;
+  try {
+    urls = await Promise.all(createdView.photoIds.map((photoId) => social.photoUrl(photoId)));
+  } catch (error) {
+    if (run !== epoch) return;
+    view = "unavailable";
+    notice = `${unreachableNotice(error)} ${retryButton("init")}`;
+    shell({ step: "Pesquisa", mainClass: "ps-main--entry", focus: true, body: heading("Pesquisa", "Não deu para carregar as fotos.", "") });
+    return;
+  }
+  if (run !== epoch) return;
+  dropCreatedArt();
+  createdView.photoIds.forEach((photoId, index) => {
+    artById.set(photoId, { id: photoId, name: `Foto ${index + 1}`, src: urls[index], srcset: "", width: 530, height: 742, blob: true });
+    createdArtIds.push(photoId);
+  });
+  useSurvey(id, createdView);
+  survey = createdPublic(createdView);
+  openSurvey();
 }
 
 // Cadastro ------------------------------------------------------------------
@@ -2023,6 +2221,7 @@ root.addEventListener("submit", (event) => {
 });
 
 root.addEventListener("click", (event) => {
+  if (social.handleClick(event)) return;
   const card = event.target.closest("button[data-card]");
   if (card) {
     choose(card.dataset.card, card);
@@ -2088,7 +2287,10 @@ window.addEventListener("storage", (event) => {
   if (event.key === IDENTITY_KEY || event.key === null) {
     if (view === "gate") gateIdentityMoved();
     else if (identity && readStored(IDENTITY_KEY) !== identity && view !== "unavailable") identityChanged();
-    else refreshHome();
+    else if (!refreshHome() && (view === "social" || created) && readStored(IDENTITY_KEY) !== social.ownerKey()) {
+      resetSurveyState();
+      init();
+    }
     return;
   }
   if (event.key === PHOTO_SURVEY_STORAGE_KEY) followOtherTab();
@@ -2109,10 +2311,14 @@ function identityUpdated() {
     identityChanged();
     return;
   }
-  if (!identity && !busy && ["entry", "done", "result", "closed", "scheduled"].includes(view)) init();
+  if (!identity && !busy && ["entry", "done", "result", "closed", "scheduled", "social", "unavailable"].includes(view)) {
+    resetSurveyState();
+    init();
+  }
 }
 
-const siteMenu = mountSiteMenu({ current: () => (atHome ? "home" : surveyId), onIdentityChange: identityUpdated });
+// O rodapé acende o botão da tela: Início, Buscar, Criar, Atividade ou Perfil.
+const siteMenu = mountSiteMenu({ current: () => (atHome ? "home" : tabForRoute(currentRoute) || surveyId), onIdentityChange: identityUpdated });
 
 // A troca feita nesta mesma aba por outro caminho (voltar pelo histórico com a
 // conta já trocada) não gera evento de armazenamento: confere ao voltar a aparecer.
@@ -2127,6 +2333,11 @@ function recheckIdentity() {
     return;
   }
   if (refreshHome()) return;
+  if ((view === "social" || created) && readStored(IDENTITY_KEY) !== social.ownerKey()) {
+    resetSurveyState();
+    init();
+    return;
+  }
   followOtherTab();
 }
 window.addEventListener("pageshow", (event) => {
@@ -2162,6 +2373,10 @@ let visits = 0;
 /** Volta a página ao estado de quem ainda não abriu nenhuma pesquisa. */
 function resetSurveyState() {
   window.clearTimeout(advanceTimer);
+  // As telas sociais e a pesquisa criada saem junto: as fotos são revogadas.
+  social.leave();
+  dropCreatedArt();
+  created = null;
   epoch += 1;
   visits += 1;
   busy = false;
@@ -2205,8 +2420,9 @@ function answeredAfterLeaving(id, key, result) {
 /** Mostra a visão do endereço atual: o feed guardado, ou a página de sempre. */
 function route() {
   resetSurveyState();
+  currentRoute = routeFromSearch(window.location.search);
   const key = readStored(IDENTITY_KEY);
-  if (!surveyIdFromSearch(window.location.search) && feedKey && feedKey === key && accountKind(key) === "google") {
+  if (routeFromSearch(window.location.search).kind === "home" && feedKey && feedKey === key && accountKind(key) === "google") {
     showFeedAgain();
     return;
   }
@@ -2224,7 +2440,8 @@ function goTo(search) {
   }
   if (fromFeed) {
     feedScroll = window.scrollY;
-    feedFrom = surveyIdFromSearch(search);
+    const next = routeFromSearch(search);
+    feedFrom = next.kind === "survey" || next.kind === "created" ? next.id : "";
   }
   // De volta à capa, com o feed logo atrás no histórico: o voltar do
   // navegador faz o mesmo caminho, e o histórico não cresce à toa.
@@ -2245,7 +2462,7 @@ document.addEventListener("click", (event) => {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const anchor = event.target.closest?.("a[href]");
   if (!anchor || anchor.target || anchor.hasAttribute("download") || !signedIn()) return;
-  const search = inPageSearch(anchor.getAttribute("href"), window.location.href);
+  const search = pageSearch(anchor.getAttribute("href"), window.location.href);
   if (search === null) return;
   event.preventDefault();
   goTo(search);

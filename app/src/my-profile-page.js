@@ -10,6 +10,8 @@ import { IDENTITY_KEY, readIdentityKey } from "./account-session.js";
 import { loadMyProfile, saveMyProfile } from "./api.js";
 import { HANDLE_CHOOSE_NOTE, HANDLE_LOCKED_NOTE, MARKS_NEED_REGISTRATION_NOTE, enableBody, enableProblem, handleLockedOutcome, ownProfileCards, profileGridMarkup, profileLink, profileRefusal, profileState } from "./profile-view.js";
 import { accountKind, mountSiteMenu } from "./site-menu.js";
+import { loadSocialMe, setPrivacy } from "./social-api.js";
+import { socialRefusal } from "./social-view.js";
 import { mixEnabled, setMixEnabled } from "./mix-preference.js";
 
 // "Meu perfil" (ICM 76, #354, decisão 0008). A versão do perfil que só a
@@ -30,6 +32,11 @@ import { mixEnabled, setMixEnabled } from "./mix-preference.js";
 // (a mesma marcação do perfil público); embaixo, na mesma tela, os ajustes.
 // Saiu o link para a página pública. Desligado, a grade aparece como prévia, com
 // o aviso de que ninguém a vê.
+//
+// Desde a ICM 79 (#359) e a ICM 81 (#360), decisão 0010, o perfil como o do
+// Instagram fica na capa (`./?v=perfil`), e esta página é "Editar perfil":
+// ligar e desligar, nome, marcações, votação misturada e, com o perfil ligado,
+// conta privada ou pública (escolha 1 da decisão 0010).
 
 const main = document.querySelector("#pf-main");
 const artById = new Map([...ARTS, ...CELEBRITIES, ...CLOTHES].map((art) => [art.id, art]));
@@ -54,6 +61,10 @@ let copied = "";
 let run = 0;
 // A sessão com que a página foi montada.
 let owner = "";
+// Conta privada (decisão 0010, escolha 1): `null` enquanto não se sabe.
+let isPrivate = null;
+let privacyBusy = false;
+let privacyNote = "";
 
 const thumb = (id) => {
   const art = artById.get(id);
@@ -64,7 +75,7 @@ const noticeMarkup = () => `<p class="ps-notice" id="pf-notice" role="alert"${no
 const doneMarkup = () => `<p class="ps-done-note" id="pf-done" role="status"${done ? "" : " hidden"}>${escapeText(done)}</p>`;
 
 function head(title, hint, state = "") {
-  return `<p class="ps-kicker">Meu perfil</p><h1 class="ps-title" id="ps-title" tabindex="-1">${escapeText(title)}</h1>${state}<p class="ps-hint">${escapeText(hint)}</p>${noticeMarkup()}${doneMarkup()}`;
+  return `<p class="ps-kicker"><a class="ps-link pf-back" href="./?v=perfil">← Meu perfil</a> · Editar perfil</p><h1 class="ps-title" id="ps-title" tabindex="-1">${escapeText(title)}</h1>${state}<p class="ps-hint">${escapeText(hint)}</p>${noticeMarkup()}${doneMarkup()}`;
 }
 
 /** Ligado ou desligado, logo abaixo do nome. */
@@ -163,7 +174,7 @@ function render({ focus = false, target = "" } = {}) {
       </form>`;
   }
   // Votação misturada (02/12/2026): fica neste aparelho, para quem entrou.
-  if (phase === "ready") main.insertAdjacentHTML("beforeend", mixMarkup());
+  if (phase === "ready") main.insertAdjacentHTML("beforeend", `${privacyMarkup()}${mixMarkup()}`);
   if (target) {
     window.scrollTo(0, 0);
     main.querySelector(target)?.focus({ preventScroll: true });
@@ -195,9 +206,15 @@ async function load() {
   phase = "loading";
   render();
   try {
-    const raw = await loadMyProfile(key);
+    const [raw, social] = await Promise.all([
+      loadMyProfile(key),
+      // Sem a parte social a página sai assim mesmo, sem a privacidade.
+      loadSocialMe(key).catch(() => null),
+    ]);
     if (mine !== run) return;
     useProfile(raw);
+    isPrivate = social && typeof social.private === "boolean" ? social.private : null;
+    privacyNote = "";
     phase = "ready";
   } catch (error) {
     if (mine !== run) return;
@@ -314,9 +331,48 @@ main.addEventListener("input", (event) => {
   form = { ...form, handle: normalizeHandle(event.target.value) };
 });
 
+/**
+ * Conta privada (ICM 81, #360; decisão 0010, escolha 1). Só com o perfil
+ * ligado: privada, quem quer seguir pede e espera o aceite; pública, segue na
+ * hora. Voltar a pública aceita os pedidos que esperavam (ICM 80).
+ */
+function privacyMarkup() {
+  if (!profile?.enabled || isPrivate === null) return "";
+  return `<h2 class="ps-me-title">Privacidade</h2><label class="ps-check ps-mix"><input type="checkbox" id="pf-private"${isPrivate ? " checked" : ""}${privacyBusy ? " disabled" : ""}><span>Conta privada: só quem você aceitar vê as suas pesquisas e segue você. Pública, qualquer pessoa segue na hora.</span></label><p class="ps-muted" id="pf-private-note" role="status"${privacyNote ? "" : " hidden"}>${escapeText(privacyNote)}</p>`;
+}
+
+async function savePrivacy(checked) {
+  const key = readIdentityKey();
+  if (key !== owner || privacyBusy) {
+    // Nada foi gravado: a caixa volta ao que vale.
+    render({ target: "#pf-private" });
+    return;
+  }
+  privacyBusy = true;
+  privacyNote = "";
+  const mine = run;
+  try {
+    const result = await setPrivacy(key, checked);
+    if (mine !== run) return;
+    isPrivate = result?.private === true;
+    privacyNote = isPrivate
+      ? "Conta privada. Pedidos novos para seguir aparecem em Atividade."
+      : `Conta pública.${result?.accepted ? ` ${result.accepted === 1 ? "1 pedido que esperava foi aceito." : `${result.accepted} pedidos que esperavam foram aceitos.`}` : ""}`;
+  } catch (error) {
+    if (mine !== run) return;
+    privacyNote = socialRefusal(error, "Não deu para mudar agora. Tente de novo.");
+  }
+  privacyBusy = false;
+  render({ target: "#pf-private" });
+}
+
 const mixMarkup = () => `<h2 class="ps-me-title">Votação</h2><label class="ps-check ps-mix"><input type="checkbox" id="pf-mix"${mixEnabled() ? " checked" : ""}><span>Misturar pesquisas: a próxima rodada pode ser de outra pesquisa.</span></label>`;
 
 main.addEventListener("change", (event) => {
+  if (event.target.id === "pf-private") {
+    savePrivacy(event.target.checked);
+    return;
+  }
   if (event.target.id === "pf-mix") {
     setMixEnabled(event.target.checked);
     return;

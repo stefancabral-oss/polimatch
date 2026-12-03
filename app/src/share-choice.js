@@ -121,9 +121,10 @@ export function shareImageLayout({ ratio = 1.4, others = 0 } = {}) {
  * Compartilha a escolha. Devolve `"shared"`, `"copied"`, `"cancelled"`
  * (a pessoa fechou a folha de compartilhar), `"unavailable"` ou `"failed"`.
  */
-export async function shareChoice({ surveyId, name, question, file = null, nav = globalThis.navigator }) {
+export async function shareChoice({ surveyId, name, question, file = null, url: link = "", nav = globalThis.navigator }) {
   const text = shareText({ name, question });
-  const url = shareUrl(surveyId);
+  // A pesquisa criada (ICM 81, #360) tem outro endereço (`?c=`): quem chama manda.
+  const url = link || shareUrl(surveyId);
   const mode = shareMode(nav, file);
   try {
     // Com arquivo, vai só o arquivo. No iPhone, texto ou endereço na mesma

@@ -74,6 +74,11 @@ jobs:
           POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
         run: node app/e2e/photo-survey.mjs
 
+      - name: Validate the social screens (ICM 79 and 81, profile, feed, search, create, activity)
+        env:
+          POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
+        run: node app/e2e/social.mjs
+
       - name: Report forced browser errors to the API without player data
         env:
           POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
