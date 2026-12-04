@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
-import { pageSearch, routeFromSearch, searchFor, tabForRoute } from "./social-routes.js";
+import { pageSearch, routeFromSearch, searchFor, socialHref, tabForRoute } from "./social-routes.js";
 import { PhotoReduceError, REDUCE_STEPS, createProblem, drawNote, reducePhoto, reducedDimensions, roomForPhotos } from "./social-photo.js";
 import { createPhotoCache } from "./social-photo-cache.js";
 import {
@@ -32,18 +32,23 @@ test("endereços: cada tela social tem o seu, e o que não vale cai na capa", ()
   assert.deepEqual(routeFromSearch(`?p=${SITE}&ver=resultado`), { kind: "survey", id: SITE, result: true });
   assert.deepEqual(routeFromSearch(`?c=${UUID.toUpperCase()}`), { kind: "created", id: UUID });
   assert.deepEqual(routeFromSearch("?c=nao-e-uuid"), { kind: "home" });
+  // Quem criou pede o duelo da própria pesquisa (ICM 84, #369).
+  assert.deepEqual(routeFromSearch(`?c=${UUID}&ver=responder`), { kind: "created", id: UUID, answer: true });
+  assert.deepEqual(routeFromSearch(`?c=${UUID}&ver=outra`), { kind: "created", id: UUID });
   for (const view of ["buscar", "criar", "atividade", "perfil"]) assert.deepEqual(routeFromSearch(`?v=${view}`), { kind: "view", view });
   assert.deepEqual(routeFromSearch("?v=outra"), { kind: "home" });
   assert.deepEqual(routeFromSearch("?u=Ana_01"), { kind: "user", handle: "ana_01" });
   assert.deepEqual(routeFromSearch("?u=a"), { kind: "home" }, "nome curto demais");
   assert.deepEqual(routeFromSearch("?p=desconhecida"), { kind: "home" });
-  for (const search of ["", `?p=${SITE}`, `?c=${UUID}`, "?v=criar", "?u=ana_01"]) assert.equal(searchFor(routeFromSearch(search)), search);
+  for (const search of ["", `?p=${SITE}`, `?c=${UUID}`, `?c=${UUID}&ver=responder`, "?v=criar", "?u=ana_01"]) assert.equal(searchFor(routeFromSearch(search)), search);
+  assert.equal(socialHref.answerCreated(UUID), `./?c=${UUID}&ver=responder`);
 });
 
 test("links dentro da página: os sociais trocam de visão; outras páginas, não", () => {
   const base = "https://polimatch.com.br/?v=perfil";
   assert.equal(pageSearch("./?v=buscar", base), "?v=buscar");
   assert.equal(pageSearch(`./?c=${UUID}`, base), `?c=${UUID}`);
+  assert.equal(pageSearch(socialHref.answerCreated(UUID), base), `?c=${UUID}&ver=responder`);
   assert.equal(pageSearch("./?u=Ana_01", base), "?u=ana_01");
   assert.equal(pageSearch("./", base), "");
   assert.equal(pageSearch("./index.html?v=criar", base), "?v=criar");

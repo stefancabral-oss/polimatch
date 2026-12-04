@@ -259,15 +259,19 @@ export async function personResult(client, survey, playerId) {
 // jogadores anteriores a ele. O resultado geral passa o fechamento, para que
 // uma ligação feita depois não mude quem entra na soma (duas leituras
 // subtraídas não isolam ninguém).
-export async function surveyPeople(client, surveyId, until = null) {
+// Com `exceptPlayerId`, essa pessoa fica de fora: os insights da pesquisa
+// criada não contam quem criou (ICM 84, #369).
+export async function surveyPeople(client, surveyId, until = null, exceptPlayerId = null) {
   const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids
       FROM photo_survey_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
       WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
+        AND ($3::uuid IS NULL OR COALESCE(l.player_id, r.player_id) <> $3::uuid)
     UNION ALL
     SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids
       FROM photo_survey_round_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
       WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
-    ORDER BY responded_at, answer_id`, [surveyId, until ? new Date(until).toISOString() : null]);
+        AND ($3::uuid IS NULL OR COALESCE(l.player_id, r.player_id) <> $3::uuid)
+    ORDER BY responded_at, answer_id`, [surveyId, until ? new Date(until).toISOString() : null, exceptPlayerId]);
   const people = new Map();
   for (const answer of answers.rows) {
     const respondedAt = new Date(answer.responded_at).getTime();

@@ -201,7 +201,6 @@ try {
   await rejectsWith(store.createdSurveyDraw(semCadastro.token, first.id), 403, "CPF_REGISTRATION_REQUIRED");
   await rejectsWith(store.createdSurveyDraw(visitor.recoveryKey, first.id), 403, "CPF_REGISTRATION_REQUIRED");
   await rejectsWith(store.createdSurveyDraw(bruno.token, randomUUID()), 404, "SOCIAL_SURVEY_NOT_FOUND");
-  await rejectsWith(store.createdSurveyDraw(ana.token, first.id), 403, "SOCIAL_ANSWER_OWN");
   const drawn = await store.createdSurveyDraw(bruno.token, first.id);
   assert.deepEqual([drawn.round, drawn.draw.groups.length, drawn.draw.groups[0].length, drawn.survey.question, drawn.survey.drawSize], [1, 3, 2, "Qual camiseta?", 6]);
   assert.ok(drawn.draw.groups.flat().every((id) => anaPhotos.includes(id)));
@@ -216,19 +215,31 @@ try {
   assert.equal((await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 })).status, "alreadyProcessed");
   const brunoAnswers = [firstAnswer, ...(await answer(bruno, first.id, 2, 1))];
   assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [first.id]), 1, "só a primeira resposta avisa quem criou");
-  // O resultado da própria pessoa (ICM 81, #360): as escolhas dela, nada de outras pessoas; quem criou não tem.
+  // O resultado da própria pessoa (ICM 81, #360): as escolhas dela, nada de outras pessoas.
   const brunoResult = await store.createdSurveyResult(bruno.token, first.id);
   assert.equal(brunoResult.surveyId, first.id);
   assert.equal(brunoResult.answeredRounds, 3);
   assert.ok(brunoResult.ranking.every((row) => anaPhotos.includes(row.cardId)));
-  await rejectsWith(store.createdSurveyResult(ana.token, first.id), 403, "SOCIAL_ANSWER_OWN");
   await rejectsWith(store.createdSurveyResult(semCadastro.token, first.id), 403, "CPF_REGISTRATION_REQUIRED");
   assert.equal(await count("photo_survey_responses", "WHERE survey_id = $1", [first.id]), 1);
   assert.equal(await count("photo_survey_round_responses", "WHERE survey_id = $1", [first.id]), 2);
 
+  // --- Quem criou responde a própria pesquisa (ICM 84, #369) ---
+  // As mesmas regras de todo mundo; a resposta dela não avisa ninguém.
+  advance(1);
+  const definition = createdPhotoSurvey({ id: first.id, title: first.title, photoIds: first.photoIds });
+  const anaAnswers = await answer(ana, first.id, 2, 3);
+  const anaResult = await store.createdSurveyResult(ana.token, first.id);
+  assert.deepEqual([anaResult.surveyId, anaResult.answeredRounds], [first.id, 2]);
+  assert.deepEqual(anaResult.ranking, personalRanking(definition, anaAnswers), "o resultado dela são as escolhas dela");
+  assert.equal(await count("photo_survey_responses", "WHERE survey_id = $1", [first.id]), 2);
+  assert.equal(await count("photo_survey_round_responses", "WHERE survey_id = $1", [first.id]), 3);
+  assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [first.id]), 1, "responder a própria não gera aviso");
+
   // --- Insights: só quem criou, contagens, ranking somado em blocos de 5 ---
   await rejectsWith(store.surveyInsights(bruno.token, first.id), 404, "SOCIAL_SURVEY_NOT_FOUND");
   await rejectsWith(store.surveyInsights(visitor.recoveryKey, first.id), 403, "GOOGLE_ACCOUNT_REQUIRED");
+  // As respostas de quem criou não entram: segue 1 pessoa (Bruno) e as 3 rodadas dele.
   assert.deepEqual(await store.surveyInsights(ana.token, first.id), { surveyId: first.id, status: "active", people: 1, rounds: 3, rankedPeople: 0, ranking: [] });
   const crowd = [];
   for (let index = 0; index < 5; index += 1) crowd.push(await newAccount({ handle: handleOf(`p${index}`) }));
@@ -237,8 +248,8 @@ try {
     advance(1);
     crowdAnswers.push(await answer(person, first.id, index === 0 ? 2 : 1, index));
   }
-  const definition = createdPhotoSurvey({ id: first.id, title: first.title, photoIds: first.photoIds });
   // As 5 primeiras pessoas: Bruno e as 4 primeiras da turma, com todas as rodadas delas.
+  // Ana respondeu antes da turma e, por ter criado, não ocupa lugar no bloco.
   const counted = [...brunoAnswers, ...crowdAnswers.slice(0, 4).flat()];
   const insights = await store.surveyInsights(ana.token, first.id);
   assert.deepEqual([insights.people, insights.rounds, insights.rankedPeople], [6, 3 + 2 + 4, 5]);
@@ -313,6 +324,8 @@ try {
   }
   // A mais antiga das seguidas ganha respostas recentes e sobe.
   for (const person of crowd.slice(0, 3)) await answer(person, autores[0].survey.id);
+  // Quem criou responder a própria não a faz subir (ICM 84, #369): segue em último.
+  await answer(autores[1].autor, autores[1].survey.id, 2);
   // Uma das seguidas já foi respondida pelo leitor: sai do feed.
   await answer(leitor, autores[8].survey.id);
   const feed = await store.feed(leitor.token, { limit: 50 });

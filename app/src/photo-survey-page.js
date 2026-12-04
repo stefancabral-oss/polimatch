@@ -15,7 +15,7 @@ import { googleClientId, mountGoogleButton } from "./google-login.js";
 import { createdPhotoSurvey } from "../../shared/social.js";
 import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey } from "./social-api.js";
 import { createSocialPages } from "./social-page.js";
-import { routeFromSearch, pageSearch, tabForRoute } from "./social-routes.js";
+import { routeFromSearch, pageSearch, socialHref, tabForRoute } from "./social-routes.js";
 import { avatarMarkup } from "./social-view.js";
 import { safeStorage } from "./safe-storage.js";
 import {
@@ -410,6 +410,8 @@ function nextLink() {
   const answered = answeredSurveyIds(readStored(PHOTO_SURVEY_STORAGE_KEY), identityTag(readStored(IDENTITY_KEY)));
   return nextSurveyId(surveyId, answered) ? '<a class="ps-btn ps-btn--ghost" href="./">Próxima pesquisa</a>' : ALL_SURVEYS_LINK;
 }
+/** Na própria pesquisa criada, o caminho de volta para os insights. */
+const insightsLink = (extra = "") => `<a class="ps-link${extra}" id="ps-insights-link" href="${socialHref.created(surveyId)}">Ver insights</a>`;
 const retryButton = (action, label = "Tentar de novo") => `<button class="ps-link" data-action="${action}" type="button">${label}</button>`;
 
 // Telas ---------------------------------------------------------------------
@@ -454,8 +456,10 @@ const ENTRY_COPY = Object.freeze({
 function renderEntry({ pending = "", action = "", label = "", focus = false } = {}) {
   const mode = atHome && Object.hasOwn(ENTRY_COPY, homeMode) ? homeMode : "start";
   const copy = ENTRY_COPY[mode];
+  // Na própria pesquisa (ICM 84, #369) não há o que denunciar: no lugar, o
+  // caminho de volta para os insights.
   const byline = created
-    ? `<p class="sp-byline"><a href="./?u=${encodeURIComponent(created.owner?.handle || "")}">${avatarMarkup(created.owner || {}, 24)}<b>@${escapeText(created.owner?.handle || "")}</b></a><button class="ps-link sp-report-link" type="button" data-social="report" data-id="${escapeText(surveyId)}">Denunciar</button></p>`
+    ? `<p class="sp-byline"><a href="./?u=${encodeURIComponent(created.owner?.handle || "")}">${avatarMarkup(created.owner || {}, 24)}<b>@${escapeText(created.owner?.handle || "")}</b></a>${created.mine ? insightsLink(" sp-report-link") : `<button class="ps-link sp-report-link" type="button" data-social="report" data-id="${escapeText(surveyId)}">Denunciar</button>`}</p>`
     : "";
   const featured = surveyId
     ? `${byline}${heading(kicker(), question(), copy.hint, surveyNote(), hasPhotoCredits())}
@@ -844,9 +848,13 @@ function renderResult({ focus = false } = {}) {
   const shareButton = first
     ? `<button class="ps-btn${more ? " ps-btn--ghost" : ""}" data-action="share" type="button" aria-label="Compartilhar meu resultado" aria-busy="true" disabled>Compartilhar</button>`
     : "";
+  // Na própria pesquisa criada (ICM 84, #369), o caminho de volta são os
+  // insights: no lugar de "Próxima pesquisa" quando não há mais o que votar,
+  // e como link quando ainda há.
+  const own = Boolean(created?.mine);
   const actions = more
     ? `<div class="ps-stack ps-stack--pair"><button class="ps-btn" data-action="continue" type="button">Continuar votando</button>${shareButton}</div>`
-    : `<div class="ps-stack ps-stack--pair">${shareButton}${nextLink()}</div>`;
+    : `<div class="ps-stack ps-stack--pair">${shareButton}${own ? `<a class="ps-btn ps-btn--ghost" id="ps-insights-link" href="${socialHref.created(surveyId)}">Ver insights</a>` : nextLink()}</div>`;
   shell({
     step: "Resultado",
     mainClass: "ps-main--summary ps-main--result",
@@ -854,7 +862,7 @@ function renderResult({ focus = false } = {}) {
     body: `${heading(`${subject()} · Seu resultado`, title, hint)}
       ${first ? `<div class="ps-hero">${staticCard(first, "176px")}</div>` : ""}
       ${summary.rest.length ? `<p class="ps-label">Depois dela</p><ol class="ps-rank">${summary.rest.map((id, index) => `<li>${staticCard(id, "44px")}<span class="ps-survey-text"><small>${index + 2}º lugar${votesLabel(id)}</small><b>${escapeText(cardName(id))}</b></span></li>`).join("")}</ol>` : ""}
-      ${more ? '<p class="ps-more"><a class="ps-link" href="./">Outras pesquisas</a></p>' : ""}
+      ${more ? `<p class="ps-more">${own ? insightsLink() : '<a class="ps-link" href="./">Outras pesquisas</a>'}</p>` : ""}
       ${actions}`,
   });
   prepareShare(first, summary.rest.slice(0, 3));
@@ -1947,7 +1955,7 @@ function init() {
   }
   if (target.kind === "created") {
     atHome = false;
-    return openCreated(target.id);
+    return openCreated(target.id, { answer: Boolean(target.answer) });
   }
   const requested = target.kind === "survey" ? target.id : "";
   atHome = !requested;
@@ -2330,9 +2338,10 @@ function openSocial(target) {
 /**
  * Uma pesquisa criada (`?c=`). Quem criou vê os insights (social-page.js).
  * Os outros jogam com o fluxo de sempre: as fotos são buscadas com a sessão e
- * viram as cartas da pesquisa, pelo endereço do Blob.
+ * viram as cartas da pesquisa, pelo endereço do Blob. Com `answer`
+ * (`&ver=responder`, ICM 84, #369), quem criou joga do mesmo jeito.
  */
-async function openCreated(id) {
+async function openCreated(id, { answer = false } = {}) {
   notice = "";
   view = "loading";
   if (!signedIn()) {
@@ -2348,7 +2357,7 @@ async function openCreated(id) {
   const run = ++epoch;
   let opened;
   try {
-    opened = await social.openCreated(id);
+    opened = await social.openCreated(id, { answer });
   } catch (error) {
     if (run !== epoch) return;
     if (error.status === 403 && error.code === "SOCIAL_PROFILE_PRIVATE") {

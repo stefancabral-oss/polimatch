@@ -5,6 +5,7 @@
 // - `./`                 Início (o feed)
 // - `./?p=<código>`      uma pesquisa do site
 // - `./?c=<uuid>`        uma pesquisa criada por alguém (quem criou vê os insights)
+// - `./?c=<uuid>&ver=responder`  quem criou responde a própria (ICM 84, #369)
 // - `./?v=buscar`        Buscar
 // - `./?v=criar`         Criar
 // - `./?v=atividade`     Atividade
@@ -26,10 +27,16 @@ export function createdIdFromSearch(search) {
   return isUuid(value) ? value : "";
 }
 
+/** `&ver=responder`: quem criou pede o duelo da própria pesquisa, e não os insights. */
+export function answerRequested(search) {
+  return new URLSearchParams(typeof search === "string" ? search : "").get("ver") === "responder";
+}
+
 /**
  * O que o endereço pede. `kind` é "home", "survey" (`id`, `result`),
- * "created" (`id`), "view" (`view`: buscar, criar, atividade, perfil) ou
- * "user" (`handle`). Um pedido que não vale cai na capa.
+ * "created" (`id`, e `answer` com `&ver=responder`), "view" (`view`: buscar,
+ * criar, atividade, perfil) ou "user" (`handle`). Um pedido que não vale cai
+ * na capa.
  */
 export function routeFromSearch(search, surveys = PHOTO_SURVEYS) {
   const text = typeof search === "string" ? search : "";
@@ -37,7 +44,7 @@ export function routeFromSearch(search, surveys = PHOTO_SURVEYS) {
   const survey = surveyIdFromSearch(text, surveys);
   if (survey) return { kind: "survey", id: survey, result: resultRequested(text) };
   const created = createdIdFromSearch(text);
-  if (created) return { kind: "created", id: created };
+  if (created) return { kind: "created", id: created, ...(answerRequested(text) ? { answer: true } : {}) };
   const view = params.get("v") || "";
   if (SOCIAL_VIEWS.includes(view)) return { kind: "view", view };
   const handle = normalizeHandle(params.get("u") || "");
@@ -49,7 +56,7 @@ export function routeFromSearch(search, surveys = PHOTO_SURVEYS) {
 export function searchFor(route) {
   if (!route || route.kind === "home") return "";
   if (route.kind === "survey") return `?p=${encodeURIComponent(route.id)}${route.result ? "&ver=resultado" : ""}`;
-  if (route.kind === "created") return `?c=${encodeURIComponent(route.id)}`;
+  if (route.kind === "created") return `?c=${encodeURIComponent(route.id)}${route.answer ? "&ver=responder" : ""}`;
   if (route.kind === "view") return `?v=${encodeURIComponent(route.view)}`;
   if (route.kind === "user") return `?u=${encodeURIComponent(route.handle)}`;
   return "";
@@ -83,6 +90,7 @@ export const socialHref = Object.freeze({
   me: "./?v=perfil",
   user: (handle) => `./?u=${encodeURIComponent(normalizeHandle(handle))}`,
   created: (id) => `./?c=${encodeURIComponent(id)}`,
+  answerCreated: (id) => `./?c=${encodeURIComponent(id)}&ver=responder`,
   survey: (id) => `./?p=${encodeURIComponent(id)}`,
 });
 

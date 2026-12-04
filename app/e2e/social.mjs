@@ -114,8 +114,8 @@ const SMALL_PHOTO = png(60, 80, COLORS[0]);
  * O servidor social em memória. `accounts` são as contas (sessão → nome do
  * perfil). Cada perfil: ligado, privado, foto. Segue as regras do store: o
  * perfil privado só mostra o cabeçalho a quem não segue, seguir privado vira
- * pedido, quem criou não responde a própria pesquisa e o ranking dos
- * insights só sai com 5 pessoas.
+ * pedido, quem criou responde a própria pesquisa sem entrar nos insights
+ * dela (ICM 84, #369) e o ranking dos insights só sai com 5 pessoas.
  */
 function createServer() {
   const server = {
@@ -365,14 +365,14 @@ function createServer() {
       const definition = definitionOf(survey);
       if (action === "insights" && method === "GET") {
         if (!own) return send(404, { error: "pesquisa não encontrada", code: "SOCIAL_SURVEY_NOT_FOUND" });
-        const people = [...server.rounds].filter(([slot]) => slot.startsWith(`${survey.id}:`)).map(([, rounds]) => rounds.filter((entry) => entry.response))
+        // Só quem criou lê os insights, e as rodadas dela ficam de fora.
+        const people = [...server.rounds].filter(([slot]) => slot.startsWith(`${survey.id}:`) && slot !== `${survey.id}:${key}`).map(([, rounds]) => rounds.filter((entry) => entry.response))
           .filter((rounds) => rounds.length)
           .map((rounds) => ({ first: Date.parse(rounds[0].response.respondedAt), rounds: rounds.map((entry) => ({ respondedAt: Date.parse(entry.response.respondedAt), pickIds: entry.response.pickIds, championId: entry.response.championId, superIds: entry.response.superIds })) }));
         const extra = server.extraPeople.get(survey.id) || [];
         const all = [...extra, ...people].sort((left, right) => left.first - right.first);
         return send(200, { surveyId: survey.id, status: survey.status, ...insightsSummary(definition, all) });
       }
-      if (own) return send(403, { error: "quem criou não responde a própria pesquisa", code: "SOCIAL_ANSWER_OWN" });
       const slot = `${survey.id}:${key}`;
       const rounds = roundsOf(survey.id, key);
       if (action === "result" && method === "GET") {
@@ -744,9 +744,57 @@ try {
     assert.match(await page.locator(".ps-done-note").innerText(), /Pesquisa publicada/);
     await photosLoaded(page, ".sp-grid--photos img[data-photo]");
     assert.equal(await page.locator(".sp-grid--photos img").count(), 4);
-    assert.equal(server.calls("POST", /\/draw$/).length, 0, "quem criou não sorteia a própria pesquisa");
+    assert.equal(server.calls("POST", /\/draw$/).length, 0, "abrir os insights não sorteia nada");
+    assert.equal(await page.locator("#sp-answer").count(), 1, "quem criou também pode responder");
     assert.equal(await noSideScroll(page), true);
     await clearOfTabBar(page, '[data-social="delete"]', "insights");
+  });
+
+  await scenario("quem criou responde a própria pesquisa: Responder nos insights abre o mesmo duelo, sem Denunciar, e a resposta dela não entra nos insights", async () => {
+    const { server, bia } = world();
+    const mine = server.seedSurvey(BIA, "Minha pesquisa", 4);
+    const page = await open(await newContext(server, { key: bia, width: 360, height: 640 }), `./?c=${mine.id}`);
+    await waitStep(page, "Insights");
+    await page.evaluate(() => { window.__mesmaPagina = true; });
+    assert.match(await page.locator("#sp-answer-note").innerText(), /não entra nos insights/);
+    assert.equal(await noSideScroll(page), true);
+    await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+    await page.locator("#sp-answer").click();
+    await page.waitForURL(at(`./?c=${mine.id}&ver=responder`));
+    await page.locator("#ps-action:not([disabled])").waitFor({ timeout: 15000 });
+    assert.equal(await page.locator("#ps-title").innerText(), "Minha pesquisa");
+    assert.equal(await page.locator('[data-social="report"]').count(), 0, "sem Denunciar na própria pesquisa");
+    assert.equal(await page.locator("#ps-insights-link").getAttribute("href"), `./?c=${mine.id}`);
+    assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "abre sem recarregar");
+    await page.locator("#ps-action").click();
+    // Quatro fotos: seis confrontos, em três lotes de dois duelos, um atrás do outro.
+    const responseUrl = new RegExp(`^/api/social/surveys/${mine.id}/response$`);
+    for (let batch = 1; batch <= 3; batch += 1) {
+      for (let duel = 1; duel <= 2; duel += 1) {
+        await waitStepEnd(page, `Duelo ${duel} de 2`);
+        await page.locator('.ps-grid[data-ready="true"]').waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, "o duelo cabe em 360×640");
+        const sent = duel === 2 ? page.waitForResponse((response) => responseUrl.test(new URL(response.url()).pathname), { timeout: 15000 }) : null;
+        await tapCard(page, 0);
+        if (sent) assert.equal((await sent).status(), 200);
+      }
+      assert.equal(server.calls("POST", responseUrl).length, batch);
+    }
+    const responses = server.calls("POST", responseUrl);
+    assert.equal(responses[0].body.pickIds.length, 2);
+    for (const id of responses.flatMap((call) => call.body.pickIds)) assert.ok(mine.photoIds.includes(id));
+    // Viu todos os confrontos: o resultado dela, com o caminho de volta para os insights.
+    await waitStepEnd(page, "Resultado");
+    assert.equal(await page.locator('[data-social="report"]').count(), 0);
+    await page.locator("#ps-insights-link").click();
+    await page.waitForURL(at(`./?c=${mine.id}`));
+    // Nos insights, ninguém mais respondeu, e a resposta dela não conta.
+    await waitStep(page, "Insights");
+    await page.locator("#sp-insights-wait").waitFor();
+    assert.match(await page.locator(".sp-insights").innerText(), /0\s*pessoas responderam/);
+    assert.match(await page.locator("#sp-insights-wait").innerText(), /5 pessoas/);
+    assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "tudo na mesma página");
+    assert.equal(server.reports.length, 0);
   });
 
   await scenario("insights com 5 pessoas: o ranking somado; fixar no perfil; apagar pede dois toques e volta ao perfil", async () => {
