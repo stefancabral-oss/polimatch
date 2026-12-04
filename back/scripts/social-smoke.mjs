@@ -326,6 +326,8 @@ try {
   for (const person of crowd.slice(0, 3)) await answer(person, autores[0].survey.id);
   // Quem criou responder a própria não a faz subir (ICM 84, #369): segue em último.
   await answer(autores[1].autor, autores[1].survey.id, 2);
+  // E não apaga as respostas dos outros: a primeira segue com as 3 da turma.
+  await answer(autores[0].autor, autores[0].survey.id, 2);
   // Uma das seguidas já foi respondida pelo leitor: sai do feed.
   await answer(leitor, autores[8].survey.id);
   const feed = await store.feed(leitor.token, { limit: 50 });

@@ -822,6 +822,14 @@
   text-decoration: none;
 }
 
+.sp-byline-self {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  min-width: 0;
+}
+
 .sp-byline a.sp-report-link {
   color: var(--ps-muted);
 }

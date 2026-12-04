@@ -246,7 +246,10 @@ const duelMode = () => groupSize() === 2;
 const placeholderGrid = () => `<div class="ps-grid${duelMode() ? " ps-grid--duel" : ""}" data-ready="false" aria-hidden="true">${Array.from({ length: groupSize() }, () => '<span class="ps-card"></span>').join("")}</div>`;
 const WORDS = { 2: "duas", 3: "três", 4: "quatro", 5: "cinco", 6: "seis" };
 const inWords = (number) => WORDS[number] || String(number);
-const subject = () => (created ? `@${created.owner?.handle || ""}` : (typeof survey?.subject === "string" && survey.subject) || definition.subject);
+// Quem criou sem nome de perfil (perfil nunca ligado) só chega aqui na própria
+// pesquisa (ICM 84, #369): no lugar do "@" vazio, "Sua pesquisa".
+const createdByline = (view) => (view?.owner?.handle ? `@${view.owner.handle}` : "Sua pesquisa");
+const subject = () => (created ? createdByline(created) : (typeof survey?.subject === "string" && survey.subject) || definition.subject);
 const kicker = () => `${subject()} · ${drawSize()} ${created ? "fotos" : "cartas"}`;
 // Sem número de rodada na tela (pedido de 02/12/2026): a pessoa não conta
 // rodadas, só segue. O número fica no rótulo do leitor de tela.
@@ -458,8 +461,11 @@ function renderEntry({ pending = "", action = "", label = "", focus = false } = 
   const copy = ENTRY_COPY[mode];
   // Na própria pesquisa (ICM 84, #369) não há o que denunciar: no lugar, o
   // caminho de volta para os insights.
+  const author = created?.owner?.handle
+    ? `<a href="./?u=${encodeURIComponent(created.owner.handle)}">${avatarMarkup(created.owner, 24)}<b>@${escapeText(created.owner.handle)}</b></a>`
+    : `<span class="sp-byline-self">${avatarMarkup(created?.owner || {}, 24)}<b>Sua pesquisa</b></span>`;
   const byline = created
-    ? `<p class="sp-byline"><a href="./?u=${encodeURIComponent(created.owner?.handle || "")}">${avatarMarkup(created.owner || {}, 24)}<b>@${escapeText(created.owner?.handle || "")}</b></a>${created.mine ? insightsLink(" sp-report-link") : `<button class="ps-link sp-report-link" type="button" data-social="report" data-id="${escapeText(surveyId)}">Denunciar</button>`}</p>`
+    ? `<p class="sp-byline">${author}${created.mine ? insightsLink(" sp-report-link") : `<button class="ps-link sp-report-link" type="button" data-social="report" data-id="${escapeText(surveyId)}">Denunciar</button>`}</p>`
     : "";
   const featured = surveyId
     ? `${byline}${heading(kicker(), question(), copy.hint, surveyNote(), hasPhotoCredits())}
@@ -2380,7 +2386,7 @@ async function openCreated(id, { answer = false } = {}) {
     renderStopped("unavailable", { focus: true });
     return;
   }
-  shell({ step: "Pesquisa", mainClass: "ps-main--entry", body: heading(`@${createdView.owner?.handle || ""}`, createdView.title, "Carregando as fotos…") });
+  shell({ step: "Pesquisa", mainClass: "ps-main--entry", body: heading(createdByline(createdView), createdView.title, "Carregando as fotos…") });
   let urls;
   try {
     urls = await Promise.all(createdView.photoIds.map((photoId) => social.photoUrl(photoId)));
@@ -2591,6 +2597,13 @@ function gateIdentityMoved() {
     return;
   }
   if (gateStep === "form" && key === formOwner) return;
+  // Na pesquisa criada, a conta nova pode ser a de quem criou (ou não ver a
+  // pesquisa): a página reabre com ela, como em `identityChanged`.
+  if (created) {
+    resetSurveyState();
+    init();
+    return;
+  }
   // Entrou uma conta (ou outra conta, com o formulário na tela): o que estava
   // preenchido não é dela, e o sorteio diz se ela já tem cadastro.
   form = { ...EMPTY_REGISTRATION_FORM };

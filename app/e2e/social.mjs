@@ -138,10 +138,11 @@ function createServer() {
       return server.requests.filter((request) => request.method === method && pattern.test(request.pathname));
     },
   };
-  server.account = (letter, handle, { enabled = true, isPrivate = false } = {}) => {
+  // `named: false` é a conta que nunca escolheu nome de perfil: o servidor manda `handle: null`.
+  server.account = (letter, handle, { enabled = true, isPrivate = false, named = true } = {}) => {
     const key = sessionKey(letter);
     server.sessions.set(key, handle);
-    server.profiles.set(handle, { handle, key, enabled, private: isPrivate, avatarUrl: null });
+    server.profiles.set(handle, { handle, key, enabled, private: isPrivate, avatarUrl: null, named });
     return key;
   };
   const relation = (viewer, target) => {
@@ -157,7 +158,7 @@ function createServer() {
   const summary = (survey) => ({
     id: survey.id,
     title: survey.title,
-    owner: { handle: survey.owner, avatarUrl: null },
+    owner: { handle: server.profiles.get(survey.owner)?.named === false ? null : survey.owner, avatarUrl: null },
     photoCount: survey.photoIds.length,
     coverPhotoId: survey.photoIds[0],
     createdAt: survey.createdAt,
@@ -795,6 +796,23 @@ try {
     assert.match(await page.locator("#sp-insights-wait").innerText(), /5 pessoas/);
     assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "tudo na mesma página");
     assert.equal(server.reports.length, 0);
+  });
+
+  await scenario("quem criou sem nome de perfil: o duelo da própria pesquisa diz Sua pesquisa, sem arroba vazia nem link de perfil", async () => {
+    const server = createServer();
+    const eva = server.account("e", "eva_sem_nome", { enabled: false, named: false });
+    const mine = server.seedSurvey("eva_sem_nome", "Sem perfil ainda", 4);
+    const page = await open(await newContext(server, { key: eva, width: 360, height: 640 }), `./?c=${mine.id}&ver=responder`);
+    await page.locator("#ps-action:not([disabled])").waitFor({ timeout: 15000 });
+    assert.equal(await page.locator("#ps-title").innerText(), "Sem perfil ainda");
+    assert.match(await page.locator(".sp-byline").innerText(), /Sua pesquisa/);
+    assert.equal(await page.locator('.sp-byline a[href*="?u="]').count(), 0, "sem link para um perfil que não existe");
+    assert.doesNotMatch(await page.locator("main").innerText(), /@/, "nenhuma arroba vazia");
+    assert.equal(await page.locator("#ps-insights-link").count(), 1);
+    assert.equal(await noSideScroll(page), true);
+    await page.locator("#ps-action").click();
+    await waitStepEnd(page, "Duelo 1 de 2");
+    assert.doesNotMatch(await page.locator("main").innerText(), /@/);
   });
 
   await scenario("insights com 5 pessoas: o ranking somado; fixar no perfil; apagar pede dois toques e volta ao perfil", async () => {

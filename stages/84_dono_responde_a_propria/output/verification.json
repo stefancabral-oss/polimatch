@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-12-04",
+  "issues": [369],
+  "stage": "84_dono_responde_a_propria",
+  "base": "main em 479d491",
+  "decision": "docs/decisions/0013-quem-criou-responde-a-propria-pesquisa.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "newRoutes": [],
+  "changedRoutes": [
+    "POST /api/social/surveys/:surveyId/draw e /response (quem criou deixa de ser recusado)",
+    "GET /api/social/surveys/:surveyId/result (quem criou também tem o dela)",
+    "GET /api/social/surveys/:surveyId/insights (sem as respostas de quem criou)",
+    "GET /api/feed (respostas de quem criou fora das últimas 24 h)"
+  ],
+  "migration": null,
+  "tests": {
+    "ranBy": "o agente que escreve o handoff, em 04/12/2026, em macOS",
+    "shared": "168 de 168",
+    "app": "313 de 313",
+    "back": "374 de 374",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4173, API simulada",
+      "chromium": { "social": 13, "photo-duel": "todos, antes dos ajustes da revisão", "site-shell": "67, antes dos ajustes da revisão", "photo-survey": "46, antes dos ajustes da revisão", "client-error-report": "9 páginas, antes dos ajustes da revisão" },
+      "webkit": { "social": 13, "photo-duel": "todos", "photo-survey": 46, "site-shell": "67, antes dos ajustes da revisão", "client-error-report": "9 páginas, antes dos ajustes da revisão" }
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, banco polimatch84_test criado do zero",
+      "passed": ["test:integration", "test:photo-survey", "test:registration", "test:profile", "test:social (de novo depois dos ajustes da revisão)"],
+      "notRun": "os demais smokes do back-shared.yml e o ensaio de backup ficam para o CI"
+    },
+    "screenshots": "360×640 e 390×844, com API simulada, fora do repositório"
+  },
+  "independentReview": "output/HANDOFF.md, seção 'Revisão independente'",
+  "notVerified": ["voto em produção", "botão real do Google", "celular de verdade"]
+}
