@@ -34,6 +34,7 @@ import {
   finalTabOnOpen,
   finalTitleFor,
   goBack,
+  hasStartedPicks,
   identityTag,
   inProgressSurveyIds,
   isDuelProgress,
@@ -54,6 +55,7 @@ import {
   roundState,
   sameGroups,
   sampleCards,
+  savedLaterRound,
   savedProgressText,
   votesText,
 } from "./photo-survey-flow.js";
@@ -299,7 +301,7 @@ function forgetSaved() {
 /** Há ao menos uma escolha desta identidade guardada neste aparelho. */
 function hasSavedPicks() {
   const saved = savedRecord();
-  return Boolean(saved && saved.identity === identityTag(identity) && Array.isArray(saved.progress?.picks) && saved.progress.picks.some(Boolean));
+  return Boolean(saved && saved.identity === identityTag(identity) && hasStartedPicks(saved.progress));
 }
 
 /** Há escolha desta identidade guardada para este mesmo sorteio. */
@@ -893,7 +895,10 @@ function renderFinal({ focus = false } = {}) {
       hint = "O resultado geral desta pesquisa ainda não está disponível.";
     } else if (!head) {
       title = "Ainda sem resultado geral";
-      hint = overall.people
+      // Com 5 ou mais respostas e nenhum bloco: parte delas só pulou.
+      hint = overall.people >= 5
+        ? `Responderam ${overall.people} pessoas. O geral só aparece quando 5 delas escolhem ao menos uma foto, para não revelar a escolha de ninguém.`
+        : overall.people
         ? `Responderam ${overall.people === 1 ? "1 pessoa" : `${overall.people} pessoas`}. O geral só aparece com 5 pessoas ou mais, para não revelar a escolha de ninguém.`
         : "Ninguém respondeu esta pesquisa.";
     } else {
@@ -1319,8 +1324,14 @@ function applyDraw(result, { next = false, auto = false, mix = [] } = {}) {
   }
   if (result?.response) {
     response = result.response;
-    progress = null;
+    // Outra aba pode já ter aberto o lote seguinte enquanto este pedido
+    // voltava: o que ela guardou dele continua guardado. Sem isso, esta aba
+    // apagaria o registro e a outra entenderia que o lote dela foi respondido
+    // (ICM 83, #367).
+    const newer = savedRecord();
+    progress = newer && newer.identity === identityTag(identity) && savedLaterRound(newer, rounds.round) ? newer.progress : null;
     persist();
+    progress = null;
     // Com a pesquisa fora da janela, o resultado não diz por que a rodada
     // não abriu: o aviso diz. Aberta, o pedido de outra rodada que volta com
     // a última respondida quer dizer que não havia confronto por ver: o aviso

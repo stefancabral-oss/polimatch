@@ -374,6 +374,19 @@ export function answeredSurveyIds(text, tag, surveys = PHOTO_SURVEYS) {
 }
 
 /**
+ * A pessoa já decidiu algo neste sorteio: escolheu uma carta ou pulou um
+ * duelo ("" nas escolhas). Só `null` é duelo ainda por decidir.
+ */
+export function hasStartedPicks(progress) {
+  return Array.isArray(progress?.picks) && progress.picks.some((pick) => typeof pick === "string");
+}
+
+/** O registro guarda as escolhas de uma rodada mais nova que `round`. */
+export function savedLaterRound(record, round = 1) {
+  return Boolean(record?.progress) && laterRound(record.progress.round) > laterRound(round);
+}
+
+/**
  * Outra aba registrou a resposta da rodada que esta aba tem na tela (`round`):
  * o registro diz que a pessoa respondeu e não guarda mais escolha pela metade,
  * ou já guarda as escolhas de uma rodada mais nova. Durante uma rodada nova
@@ -381,7 +394,7 @@ export function answeredSurveyIds(text, tag, surveys = PHOTO_SURVEYS) {
  */
 export function answeredElsewhere(record, round = 1) {
   if (!record?.answered) return false;
-  return !record.progress || laterRound(record.progress.round) > laterRound(round);
+  return !record.progress || savedLaterRound(record, round);
 }
 
 /**
@@ -396,8 +409,7 @@ export function inProgressSurveyId(text, tag, surveys = PHOTO_SURVEYS) {
 
 /** Todas as pesquisas que esta identidade deixou pela metade neste aparelho, na ordem da capa (ICM 76, #354). */
 export function inProgressSurveyIds(text, tag, surveys = PHOTO_SURVEYS) {
-  return savedRecords(text, tag, surveys).filter(({ record }) => Array.isArray(record.progress?.picks)
-    && record.progress.picks.some(Boolean)
+  return savedRecords(text, tag, surveys).filter(({ record }) => hasStartedPicks(record.progress)
     && (!record.answered || laterRound(record.progress.round) >= 2)).map(({ id }) => id);
 }
 

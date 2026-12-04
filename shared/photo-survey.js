@@ -515,13 +515,15 @@ export function personalRanking(survey, rounds) {
 //   pontos que varia com o que a pessoa pulou e com os superlikes: juntas,
 //   pesam os pontos delas divididos por PERSON_POINTS (7), e assim também
 //   põem 7 pontos no total. Quem só pulou não tem ponto para repartir: conta
-//   como pessoa e não soma nada. A ordem é por esses pontos.
+//   em `people` (quem respondeu) e fica fora dos blocos de 5. A ordem é por
+//   esses pontos.
 // - Votos: cada toque numa carta, nas telas e na final, como no resultado da
 //   pessoa (vitórias em tela mais vitórias na final), somados sem peso. Por
 //   isso uma carta pode ter mais votos e ficar abaixo de outra.
 // - Piso (como os insights do ICM 80): só entram pessoas em blocos de 5, pela
-//   ordem da primeira resposta. Com menos de 5, o ranking sai vazio. Assim o
-//   geral nunca é a escolha de uma pessoa só.
+//   ordem da primeira resposta, e só quem escolheu ao menos uma carta. Com
+//   menos de 5, o ranking sai vazio. Assim o geral nunca é a escolha de uma
+//   pessoa só.
 // - Empate: pontos, votos, vitórias na final, ordem das cartas na pesquisa.
 //
 // `people`: as pessoas que responderam, na ordem da primeira resposta, cada
@@ -532,8 +534,19 @@ export function personalRanking(survey, rounds) {
 export const OVERALL_PEOPLE_BLOCK = 5;
 const POINTS_EPSILON = 1e-9;
 
+/**
+ * A rodada tem ao menos uma escolha que pontua. Um lote de duelos todo pulado
+ * não tem: quem só pulou não entra nos blocos de 5 do geral nem dos insights,
+ * senão a soma poderia ser a escolha de menos de 5 pessoas.
+ */
+export function roundHasChoice(survey, round) {
+  return Array.isArray(round?.pickIds) && round.pickIds.some((id) => survey.cardIds.includes(id));
+}
+
 export function overallResult(survey, people) {
-  const list = Array.isArray(people) ? people.filter((person) => Array.isArray(person?.rounds) && person.rounds.length > 0) : [];
+  const answered = Array.isArray(people) ? people.filter((person) => Array.isArray(person?.rounds) && person.rounds.length > 0) : [];
+  // Os blocos de 5 são de quem escolheu ao menos uma carta (ICM 83, #367).
+  const list = answered.filter((person) => person.rounds.some((round) => roundHasChoice(survey, round)));
   const rankedPeople = Math.floor(list.length / OVERALL_PEOPLE_BLOCK) * OVERALL_PEOPLE_BLOCK;
   const position = new Map(survey.cardIds.map((id, index) => [id, index]));
   const totals = new Map();
@@ -561,5 +574,5 @@ export function overallResult(survey, people) {
       || right.finalWins - left.finalWins
       || position.get(left.cardId) - position.get(right.cardId))
     .map(({ cardId, points, votes: cardVotes }) => ({ cardId, points, votes: cardVotes }));
-  return { people: list.length, rankedPeople, votes, ranking };
+  return { people: answered.length, rankedPeople, votes, ranking };
 }

@@ -1,0 +1,55 @@
+{
+  "checkedAt": "2026-12-04",
+  "issues": [367],
+  "stage": "83_duelo_de_duas_fotos",
+  "base": "main em 24b2c88",
+  "decision": "docs/decisions/0012-duelo-de-duas-fotos.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "newRoutes": [],
+  "changedRoutes": [
+    "POST /api/photo-surveys/:surveyId/draw (sorteio em duplas)",
+    "POST /api/photo-surveys/:surveyId/response (pickIds por duelo, '' no pulado, superIds)",
+    "GET /api/photo-surveys/:surveyId/result (superLikes por carta)",
+    "POST /api/social/surveys/:surveyId/draw e /response (o mesmo, na pesquisa criada)"
+  ],
+  "migration": {
+    "id": "2026-12-04-photo-survey-duels-v1",
+    "kind": "só acréscimo",
+    "adds": ["photo_survey_responses.super_ids", "photo_survey_round_responses.super_ids"]
+  },
+  "tests": {
+    "ranBy": "o agente que escreve o handoff, em 04/12/2026, em macOS",
+    "shared": "168 de 168",
+    "app": "313 de 313",
+    "back": "374 de 374",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4173, API simulada",
+      "chromium": { "photo-duel": 12, "site-shell": 67, "photo-survey": 46, "client-error-report": "9 páginas", "social": 11 },
+      "webkit": { "photo-duel": 12, "site-shell": 67, "photo-survey": 46, "client-error-report": "9 páginas", "social": 11 }
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, banco polimatch83_test criado do zero",
+      "order": "a do back-shared.yml",
+      "passed": [
+        "test:integration", "ordered-choices-smoke", "presidential-duels-smoke", "test:abuse", "game-progress-smoke",
+        "civic-schema-smoke", "test:resilience", "test:photo-survey", "test:registration", "test:profile", "test:social",
+        "pg-backup-vps.sh com drill-local.mjs (58 tabelas, health 200)", "partial-restore-smoke"
+      ]
+    },
+    "screenshots": "390×844, 360×640 e deitado, com API simulada, fora do repositório"
+  },
+  "independentReview": {
+    "by": "subagente só de leitura, sobre o diff contra main, com simulação de 408 casos da passagem do formato",
+    "fixed": [
+      "quem só pulava contava no bloco de 5 do geral e dos insights",
+      "resposta atrasada do sorteio numa aba apagava o lote seguinte guardado pela outra",
+      "lote só com duelos pulados não contava como começado"
+    ],
+    "noFinding": ["dados já gravados", "aplicativo de antes com a API nova", "validação no servidor", "migração"]
+  },
+  "notVerified": ["celular de verdade", "botão real do Google", "a publicação (ver o comentário da issue #367)"],
+  "publishOrder": "API antes do app",
+  "ci": "ver o PR #368",
+  "humanGate": "autorização permanente do Stefan de 03/12/2026: CI verde, mescla e publica"
+}

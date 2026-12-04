@@ -148,7 +148,8 @@ A versão 10 troca as telas de quatro cartas e a final pelo duelo de duas fotos 
 - Não há campeã: `champion_id` fica vazio. Um aplicativo de antes do duelo que mande `championId` entre as escolhidas tem essa carta gravada como superlike.
 - Seguem valendo, por lote, as regras das rodadas: uma resposta por identidade, pesquisa e rodada; repetir a mesma resposta devolve o recibo original; outra resposta depois da primeira é recusada com HTTP 409; o recibo é único.
 - As rodadas respondidas antes do duelo ficam gravadas como estão e continuam contando com a regra delas (1 ponto por vitória em tela, 3 pela final). Um sorteio de antes ainda sem resposta é servido em duplas.
-- **Muda a versão 9:** no resultado geral, as rodadas de duelo de uma pessoa pesam os pontos delas divididos por 7, o total de uma rodada de antes. Cada pessoa continua pondo o mesmo total. Quem só pulou conta como pessoa e não soma ponto.
+- **Muda a versão 9:** no resultado geral, as rodadas de duelo de uma pessoa pesam os pontos delas divididos por 7, o total de uma rodada de antes. Cada pessoa continua pondo o mesmo total.
+- **Muda as versões 8 e 9:** os blocos de 5 pessoas, do resultado geral e dos insights de quem criou, passam a ser de quem escolheu ao menos uma foto. Quem só pulou aparece na contagem de quem respondeu e fica fora dos blocos: assim a soma nunca é a escolha de menos de 5 pessoas. Nos insights, a ordem do bloco é a da primeira rodada com escolha de cada pessoa, e o bloco fecha nesse instante.
 - Banco: migração só de acréscimo, `2026-12-04-photo-survey-duels-v1`, com a coluna `super_ids` em `photo_survey_responses` e `photo_survey_round_responses`.
 - Os smokes `back/scripts/photo-survey-smoke.mjs`, `cpf-registration-smoke.mjs`, `profile-smoke.mjs` e `social-smoke.mjs` provam estas regras num PostgreSQL de verdade.
 

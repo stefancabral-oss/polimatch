@@ -60,8 +60,11 @@ apareciam 5 opções. Ele escreveu (trecho):
    duelo tem a campeã contada como superlike.
 10. **Resultado geral (decisão 0011).** Cada pessoa continua pondo o mesmo
     peso: as rodadas de duelo pesam os pontos delas divididos por 7 (o total
-    de uma rodada de antes). Quem só pulou conta como pessoa e não soma ponto.
-    *(Escolha do agente.)*
+    de uma rodada de antes). Quem só pulou aparece na contagem de quem
+    respondeu, não soma ponto e **não entra nos blocos de 5** do geral nem dos
+    insights: o bloco é de quem escolheu ao menos uma foto. Sem isso, quatro
+    pessoas pulando tudo deixariam a soma ser a escolha de uma só.
+    *(Escolha do agente; a parte dos blocos veio da revisão independente.)*
 11. **Banco.** Migração só de acréscimo, `2026-12-04-photo-survey-duels-v1`:
     a coluna `super_ids` nas duas tabelas de respostas. No duelo,
     `champion_id` fica vazio e `pick_ids` leva `''` no duelo pulado.

@@ -941,3 +941,22 @@ test("duelo: o resultado diz os superlikes de cada carta", () => {
   assert.deepEqual(summary.superLikes, { a: 1, b: 0, c: 0 });
   assert.equal(summary.totalVotes, 4);
 });
+
+test("lote só com duelos pulados conta como começado; o registro de um lote mais novo é reconhecido (ICM 83)", async () => {
+  const { duelSkip, hasStartedPicks, savedLaterRound } = await import("./photo-survey-flow.js");
+  const tag = identityTag("pms_ana");
+  assert.equal(hasStartedPicks(freshDuel()), false, "duelo por decidir é null");
+  assert.equal(hasStartedPicks(duelSkip(freshDuel())), true, "o pulo é uma decisão");
+  assert.equal(hasStartedPicks(play(fresh(), "a1")), true);
+  for (const empty of [null, undefined, {}, { picks: "abc" }]) assert.equal(hasStartedPicks(empty), false);
+  // No lote 2, três pulos e nenhuma escolha: a pesquisa está em andamento.
+  const skippedTwo = duelSkip(duelSkip(duelSkip(freshProgress(DUELS, uuid, 2))));
+  const text = savedProgressText(null, PHOTO_SURVEY_ID, { identity: tag, progress: skippedTwo, answered: true });
+  assert.equal(inProgressSurveyId(text, tag), PHOTO_SURVEY_ID);
+  // O registro guarda um lote mais novo que o da resposta que chegou atrasada.
+  assert.equal(savedLaterRound({ progress: skippedTwo }, 1), true);
+  assert.equal(savedLaterRound({ progress: skippedTwo }, 2), false);
+  assert.equal(savedLaterRound({ progress: freshDuel() }, 1), false, "sem número de rodada é a primeira");
+  assert.equal(savedLaterRound({ progress: skippedTwo }, 0), true, "servidor que não diz a rodada vale como a primeira");
+  for (const empty of [null, undefined, {}, { progress: null }]) assert.equal(savedLaterRound(empty, 1), false);
+});

@@ -918,7 +918,7 @@ test("duelo: 1 ponto por duelo vencido, 3 com superlike; o pulado não pontua", 
   assert.deepEqual(personalRanking(survey, [{ pickIds: ["", "", "", ""], championId: "", superIds: [] }]), []);
 });
 
-test("duelo no resultado geral: cada pessoa põe 7 pontos, pule ou dê superlike; quem só pulou não soma", async () => {
+test("duelo no resultado geral: cada pessoa põe 7 pontos, pule ou dê superlike; quem só pulou não soma nem entra no bloco", async () => {
   const { overallResult, PERSON_POINTS } = await import("./photo-survey.js");
   assert.equal(PERSON_POINTS, 7);
   const duel = (pickIds, superIds = []) => ({ pickIds, championId: "", superIds });
@@ -928,18 +928,19 @@ test("duelo no resultado geral: cada pessoa põe 7 pontos, pule ou dê superlike
   const heavy = { rounds: Array.from({ length: 6 }, () => duel(["e", "f"])) };
   // Uma pessoa com uma rodada de antes do duelo e uma de duelos.
   const mixed = { rounds: [round(["a", "b", "c", "d"], "a"), duel(["g", "h", "", ""], ["g"])] };
-  // Uma pessoa que só pulou e uma só com rodada de antes.
+  // Uma pessoa que só pulou e duas só com rodada de antes.
   const skipper = { rounds: [duel(["", "", "", ""])] };
   const old = { rounds: [round(["a", "b", "c", "d"], "d")] };
-  const result = overallResult(OVERALL_SURVEY, [fan, heavy, mixed, skipper, old]);
-  assert.deepEqual([result.people, result.rankedPeople], [5, 5]);
+  const result = overallResult(OVERALL_SURVEY, [fan, heavy, mixed, skipper, old, old]);
+  // Seis responderam; o bloco de 5 é de quem escolheu, sem quem só pulou.
+  assert.deepEqual([result.people, result.rankedPeople], [6, 5]);
   const points = Object.fromEntries(result.ranking.map(({ cardId, points: value }) => [cardId, value]));
-  // fan: a 4,2 b 1,4 c 1,4. heavy: e 3,5 f 3,5. mixed (peso 1 + 4/7): a 2,5 b,c,d 0,6 g 1,9 h 0,6. old: d 4, a b c 1.
-  assert.deepEqual(points, { a: 7.7, d: 4.6, e: 3.5, f: 3.5, b: 3, c: 3, g: 1.9, h: 0.6 });
-  // Quatro pessoas com pontos, 7 de cada uma (o arredondamento a uma casa mexe em décimos).
-  assert.ok(Math.abs(result.ranking.reduce((sum, entry) => sum + entry.points, 0) - 28) < 0.5);
+  // fan: a 4,2 b 1,4 c 1,4. heavy: e 3,5 f 3,5. mixed (peso 1 + 4/7): a 2,5 b,c,d 0,6 g 1,9 h 0,6. Cada old: d 4, a b c 1.
+  assert.deepEqual(points, { a: 8.7, d: 8.6, b: 4, c: 4, e: 3.5, f: 3.5, g: 1.9, h: 0.6 });
+  // Cinco pessoas com pontos, 7 de cada uma (o arredondamento a uma casa mexe em décimos).
+  assert.ok(Math.abs(result.ranking.reduce((sum, entry) => sum + entry.points, 0) - 35) < 0.5);
   // Votos: duelos vencidos, sem peso; o superlike não é voto a mais.
-  assert.equal(result.votes, 3 + 12 + (5 + 2) + 0 + 5);
+  assert.equal(result.votes, 3 + 12 + (5 + 2) + 5 + 5);
 });
 
 test("duelo: sorteio de número ímpar, de pesquisa criada antes do duelo, vale em pares e a última carta fica de fora", async () => {
@@ -958,4 +959,24 @@ test("duelo: sorteio de número ímpar, de pesquisa criada antes do duelo, vale 
   assert.equal(roundGroupSize(DUEL, DUEL.cardIds.slice(0, 16), DUEL.cardIds.slice(0, 4), DUEL.cardIds[0]), 4);
   assert.equal(roundGroupSize(DUEL, DUEL.cardIds.slice(0, 16), DUEL.cardIds.slice(0, 8)), 2);
   assert.deepEqual([...roundPairKeys(DUEL, shown, [shown[1], ""])].sort(), [pairKey(shown[0], shown[1]), pairKey(shown[2], shown[3])].sort());
+});
+
+test("resultado geral: quem só pulou conta em quem respondeu e fica fora dos blocos de 5 (ICM 83)", async () => {
+  const { overallResult, roundHasChoice } = await import("./photo-survey.js");
+  const skipped = { rounds: [{ pickIds: ["", "", "", ""], championId: "", superIds: [] }] };
+  const chose = (id) => ({ rounds: [{ pickIds: [id, "", "", ""], championId: "", superIds: [] }] });
+  assert.equal(roundHasChoice(OVERALL_SURVEY, skipped.rounds[0]), false);
+  assert.equal(roundHasChoice(OVERALL_SURVEY, chose("a").rounds[0]), true);
+  assert.equal(roundHasChoice(OVERALL_SURVEY, { pickIds: ["fora"] }), false, "carta que não é da pesquisa não conta");
+  assert.equal(roundHasChoice(OVERALL_SURVEY, round(["a", "b", "c", "d"], "a")), true, "rodada de antes do duelo sempre tem escolha");
+  for (const empty of [null, undefined, {}, { pickIds: "abcd" }]) assert.equal(roundHasChoice(OVERALL_SURVEY, empty), false);
+  // Quatro que só pularam e uma que escolheu: o geral não pode ser a escolha dessa uma.
+  assert.deepEqual(overallResult(OVERALL_SURVEY, [skipped, skipped, chose("a"), skipped, skipped]), { people: 5, rankedPeople: 0, votes: 0, ranking: [] });
+  // Cinco que escolheram no meio de três que só pularam: o bloco é das cinco.
+  const mixed = [skipped, chose("a"), chose("a"), skipped, chose("b"), chose("a"), chose("c"), skipped];
+  const result = overallResult(OVERALL_SURVEY, mixed);
+  assert.deepEqual([result.people, result.rankedPeople, result.votes], [8, 5, 5]);
+  assert.deepEqual(result.ranking.map(({ cardId, votes }) => [cardId, votes]), [["a", 3], ["b", 1], ["c", 1]]);
+  // A sexta pessoa com escolha fica de fora do bloco, como antes.
+  assert.equal(overallResult(OVERALL_SURVEY, [...mixed, chose("d")]).rankedPeople, 5);
 });

@@ -74,6 +74,9 @@ function createServer() {
     failResponse: [],
     // A resposta é gravada e a rede cai antes de a página saber.
     dropAfterApply: 0,
+    // Um sorteio pedido sem `next` que o servidor atende antes do lote
+    // seguinte e só chega à aba depois: { promise }. Vale para um pedido.
+    staleDraw: null,
     calls(method, pattern) {
       return server.requests.filter((request) => request.method === method && pattern.test(request.pathname));
     },
@@ -157,6 +160,15 @@ function createServer() {
     }
     if (action === "draw" && method === "POST") {
       const last = rounds.at(-1);
+      const answeredLast = rounds.findLast((entry) => entry.response);
+      if (server.staleDraw && body?.next !== true && answeredLast) {
+        // O que o servidor diria antes de emitir o lote seguinte; a resposta atrasa.
+        const view = roundView(survey, rounds.slice(0, rounds.indexOf(answeredLast) + 1), answeredLast);
+        const hold = server.staleDraw;
+        server.staleDraw = null;
+        await hold.promise;
+        return send(200, view);
+      }
       if (!last) {
         server.rounds.set(slot, [{ round: 1, shownIds: drawCards(survey, (limit) => randomInt(limit)), response: null }]);
       } else if (body?.next === true && last.response) {
@@ -467,6 +479,28 @@ try {
     assert.deepEqual(server.bodies()[0].superIds, [picks[1]], "o superlike de antes da recarga vai junto");
   });
 
+  await scenario("lote seguinte só com duelos pulados: recarregar volta ao duelo, não ao resultado", async () => {
+    const server = createServer();
+    const page = await start(server);
+    await finishBatch(page);
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    for (let duel = 1; duel <= 3; duel += 1) {
+      await step(page, duelStep(duel, { round: 2 }));
+      await act(page, "duel-skip").click();
+    }
+    await step(page, duelStep(4, { round: 2 }));
+    await ready(page);
+    const before = await cardIds(page);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, duelStep(4, { round: 2 }));
+    await ready(page);
+    assert.deepEqual(await cardIds(page), before, "os três pulos contam como lote começado");
+    const rest = await finishBatch(page, { from: 4, round: 2 });
+    await step(page, duelStep(1, { round: 3 }));
+    assert.deepEqual(server.bodies()[1].pickIds, ["", "", "", ...rest]);
+  });
+
   await scenario("falha no envio do lote: as escolhas ficam, Tentar de novo não duplica, e sem saber se chegou não dá para voltar", async () => {
     const server = createServer();
     const page = await start(server);
@@ -652,6 +686,35 @@ try {
     // A primeira aba vê que o lote foi respondido e mostra o resultado.
     await step(one, "Resultado");
     assert.equal(server.bodies().length, 1);
+  });
+
+  await scenario("segunda aba atrasada: a resposta antiga do sorteio não apaga o lote seguinte da outra aba", async () => {
+    const server = createServer();
+    const context = await newContext(server);
+    const one = await open(context);
+    await begin(one);
+    await step(one, duelStep(1));
+    await ready(one);
+    const two = await open(context);
+    await step(two, duelStep(1));
+    await ready(two);
+    // O pedido de sorteio da primeira aba é atendido antes do lote 2 existir e só chega depois.
+    let release;
+    server.staleDraw = { promise: new Promise((resolve) => { release = resolve; }) };
+    await finishBatch(two);
+    await step(two, duelStep(1, { round: 2 }));
+    const kept = await tap(two, 0);
+    await step(two, duelStep(2, { round: 2 }));
+    await ready(two);
+    assert.equal(server.staleDraw, null, "a primeira aba pediu o sorteio ao ver o lote respondido");
+    release();
+    await step(one, "Resultado");
+    // A segunda aba segue no lote 2, com a escolha que já tinha feito.
+    await two.waitForTimeout(400);
+    assert.equal(await two.locator("#ps-step").textContent(), duelStep(2, { round: 2 }));
+    const rest = await finishBatch(two, { from: 2, round: 2 });
+    await step(two, duelStep(1, { round: 3 }));
+    assert.deepEqual(server.bodies()[1].pickIds, [kept, ...rest]);
   });
 } finally {
   await browser.close();

@@ -38,7 +38,8 @@ Base: `main` em `24b2c88`. Decisão: `docs/decisions/0012-duelo-de-duas-fotos.md
 2. Superlike vale 3 pontos, sem limite por lote, armado no botão.
 3. Pular conta como dupla vista.
 4. Campeã mandada por aplicativo de antes num sorteio de duelo vira superlike.
-5. No geral, as rodadas de duelo pesam os pontos delas sobre 7.
+5. No geral, as rodadas de duelo pesam os pontos delas sobre 7; os blocos de 5
+   (geral e insights) são de quem escolheu ao menos uma foto.
 6. Votação misturada desligada por padrão.
 7. Folha "Trocar" só com pesquisas do site, as do mesmo tema primeiro, e com
    "Ver meu resultado" dentro dela.
@@ -47,6 +48,23 @@ Base: `main` em `24b2c88`. Decisão: `docs/decisions/0012-duelo-de-duas-fotos.md
    uma rodada na hora da publicação.
 10. Na linha do resultado do duelo: votos e confrontos vistos, em vez de
     rodadas.
+
+## Revisão independente
+
+Um subagente só de leitura revisou o diff contra `main`, rodou os testes de
+unidade e simulou 408 casos da passagem do formato de antes para o duelo.
+Nada grave. Três achados, os três corrigidos, cada um com teste:
+
+1. **Médio:** quem só pulava contava no bloco de 5 do geral e dos insights:
+   quatro pessoas pulando tudo e uma escolhendo davam a escolha dessa uma. Os
+   blocos agora são de quem escolheu ao menos uma foto.
+2. **Pequeno:** com duas abas, a resposta atrasada de um sorteio apagava o
+   lote seguinte guardado pela outra aba, que ia para o resultado.
+3. **Pequeno:** um lote só com duelos pulados não contava como começado:
+   recarregar abria o resultado em vez do duelo.
+
+Sem achado: dados já gravados, passagem na publicação (aplicativo de antes
+com a API nova), validação no servidor e a migração.
 
 ## Ordem de publicação
 
