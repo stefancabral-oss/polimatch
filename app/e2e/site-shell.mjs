@@ -1364,9 +1364,9 @@ try {
       assert.equal(await page.locator(".ps-list li").count(), 5);
       assert.match(await page.locator(".ps-list li").first().innerText(), /você entra com Google e cadastra o CPF, uma vez só/);
       // Duelo de duas fotos (ICM 83, #367).
-      assert.equal(await page.locator(".ps-list li").nth(1).locator("span").innerText(), "Aparecem duas fotos por vez: toque na que você prefere.");
-      assert.equal(await page.locator(".ps-list li").nth(2).locator("span").innerText(), "Não quer escolher? Pule. Gostou muito? Dê um superlike, que vale mais.");
-      assert.equal(await page.locator(".ps-list li").nth(3).locator("span").innerText(), "Dá para voltar ao duelo anterior e trocar de pesquisa quando quiser.");
+      assert.equal(await page.locator(".ps-list li").nth(1).locator("span").innerText(), "Duas fotos por vez: toque na que prefere.");
+      assert.equal(await page.locator(".ps-list li").nth(2).locator("span").innerText(), "Pule, dê superlike (vale mais) ou volte ao duelo anterior.");
+      assert.equal(await page.locator(".ps-list li").nth(3).locator("span").innerText(), "Troque de pesquisa quando quiser.");
       assert.doesNotMatch(await page.locator("main").innerText(), /confirma/i);
       assert.equal(
         await page.locator(".ps-list li").last().locator("span").innerText(),
