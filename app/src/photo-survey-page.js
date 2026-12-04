@@ -26,6 +26,7 @@ import {
   answeredSurveyIds,
   chooseChampion,
   coverFeature,
+  duelBar,
   duelPick,
   duelSkip,
   duelUndo,
@@ -155,10 +156,15 @@ const fans = new Map();
 // o mesmo fluxo das pesquisas do site, pelas rotas sociais, e as cartas são as
 // fotos, mostradas pelo endereço do Blob.
 let created = null;
+// A barra do duelo (ICM 85, #371): onde ela está na tela e onde estava no fim
+// do lote anterior da mesma pesquisa. De um lote para o outro ela não anda
+// para trás, mesmo que a estimativa do servidor cresça.
+let barShown = { key: "", round: 0, floor: 0, value: 0 };
 // As fotos da pesquisa criada registradas em `artById`, para sair ao trocar.
 let createdArtIds = [];
 
 function useSurvey(id, createdView = null) {
+  if (id !== surveyId) barShown = { key: "", round: 0, floor: 0, value: 0 };
   surveyId = id;
   created = createdView;
   definition = created
@@ -361,7 +367,7 @@ const offlineMarkup = () => `<p class="ps-notice" id="ps-offline" role="status"$
 const footHint = (text) => (safeStorage.persistent ? text : "Este navegador não salva o progresso: mantenha esta aba aberta até a final.");
 
 // `fit`: a tela tem a altura exata da janela e a carta escolhida ocupa o que sobra.
-function shell({ step, filled = null, mainClass = "", body, focus = false, fit = false }) {
+function shell({ step, filled = null, mainClass = "", body, focus = false, fit = false, progress: progressMarkup = "" }) {
   gridToken += 1;
   // Uma tela nova fecha a prévia da imagem, que é da tela anterior, e a
   // folha de trocar de pesquisa.
@@ -378,7 +384,7 @@ function shell({ step, filled = null, mainClass = "", body, focus = false, fit =
   // leitor de tela. No voto e na final não há menu (o rodapé fica, ICM 77).
   const withMenu = view !== "play";
   root.innerHTML = `<div class="ps-shell${fit ? " ps-shell--fit" : ""}" data-view="${view}">
-    <header class="ps-top"><a class="ps-brand" href="./" aria-label="PoliMatch, início">Poli<b>Match</b></a><span class="ps-step ps-step--quiet" id="ps-step">${escapeText(step)}</span>${withMenu ? menuButtonMarkup() : ""}</header>
+    <header class="ps-top"><a class="ps-brand" href="./" aria-label="PoliMatch, início">Poli<b>Match</b></a><span class="ps-step ps-step--quiet" id="ps-step">${escapeText(step)}</span>${progressMarkup}${withMenu ? menuButtonMarkup() : ""}</header>
     ${bar}
     <main class="ps-main ${mainClass}" aria-labelledby="ps-title">${body}</main>
   </div>`;
@@ -607,15 +613,47 @@ function renderDuel({ focus = false, sending = false } = {}) {
         ${actButton("super", "duel-super", "Superlike", "Superlike", { disabled: idle, pressed: superArmed })}
         ${actButton("switch", "switch", "Trocar", "Trocar de pesquisa", { disabled: sending })}
       </div>`;
+  const bar = duelBarState(current);
   shell({
     step: rounds.round >= 2 ? `Rodada ${rounds.round} · ${position}` : position,
     mainClass: `ps-main--play ps-main--duel${sending ? " ps-main--sending" : ""}`,
     focus,
+    progress: bar ? DUEL_BAR : "",
     body: `${heading(roundKicker(), question(), hint)}
       <div class="ps-grid ps-grid--duel${current.pickId ? " has-choice" : ""}${superArmed ? " is-super" : ""}" data-ready="false"${done ? ' data-locked="true"' : ""}>${current.cards.map((id) => duelCard(id, current)).join("")}</div>
       ${foot}`,
   });
+  paintDuelBar(bar);
   if (!done) preload(progress.groups[current.index + 1]);
+}
+
+// A barra do duelo (ICM 85, #371): uma linha fina no topo, sem número, que
+// enche conforme a pessoa avança na pesquisa inteira, e não só no lote. O
+// quanto falta fica para o leitor de tela.
+const DUEL_BAR = '<div class="ps-progress" role="progressbar" aria-label="Andamento da pesquisa" aria-valuemin="0" aria-valuemax="100"><i></i></div>';
+
+/** Onde a barra deve estar com este lote e este duelo na tela, ou null sem os números do servidor. */
+function duelBarState(current) {
+  const key = `${surveyId}:${identity}`;
+  if (barShown.key !== key) barShown = { key, round: rounds.round, floor: 0, value: 0 };
+  // Lote novo: a barra parte de onde ficou no fim do anterior.
+  if (barShown.round !== rounds.round) barShown = { ...barShown, round: rounds.round, floor: barShown.value };
+  return duelBar(rounds.progress, current.total, current.complete ? current.total : current.index, barShown.floor);
+}
+
+/** Leva a barra de onde estava até `bar.value`. A largura vai por script, e não no HTML. */
+function paintDuelBar(bar) {
+  const track = root.querySelector(".ps-progress");
+  const fill = track?.firstElementChild;
+  if (!bar || !fill) return;
+  const percent = (value) => `${Math.round(value * 1000) / 10}%`;
+  fill.style.width = percent(barShown.value);
+  // Lê a largura para o navegador partir dela na transição.
+  void fill.offsetWidth;
+  fill.style.width = percent(bar.value);
+  track.setAttribute("aria-valuenow", String(Math.round(bar.value * 100)));
+  track.setAttribute("aria-valuetext", bar.left === 1 ? "Falta cerca de 1 duelo" : `Faltam cerca de ${bar.left} duelos`);
+  barShown = { ...barShown, value: bar.value };
 }
 
 /**
@@ -632,6 +670,7 @@ function duelSendingInPlace() {
   for (const button of root.querySelectorAll(".ps-grid button, .ps-actions button")) button.disabled = true;
   const step = root.querySelector("#ps-step");
   if (step) step.textContent = "Registrando";
+  paintDuelBar(duelBarState(duelView(progress)));
   return true;
 }
 
@@ -818,6 +857,16 @@ function renderRegistered({ mixing = false } = {}) {
   });
 }
 
+/**
+ * O número ao lado de uma carta no resultado da pessoa. No duelo são os
+ * pontos: a ordem é por eles (as cartas que a foto deixou para trás, por
+ * duelo ou por dedução), e os votos de uma foto mais abaixo podem ser mais.
+ * Nas pesquisas de antes do duelo, os votos.
+ */
+const ownScore = (summary, id) => (duelMode()
+  ? summary.points[id] ? pointsText(summary.points[id]) : ""
+  : summary.votes[id] ? votesText(summary.votes[id]) : "");
+
 /** Dá para seguir votando: a pesquisa está aberta e há rodada pela metade, emitida ou por emitir. */
 const canKeepVoting = () => survey?.status === "open"
   && resultData?.seenAll !== true
@@ -841,11 +890,11 @@ function renderResult({ focus = false } = {}) {
   const more = canKeepVoting();
   const title = loading ? "Seu resultado" : first ? cardName(first) : "Ainda sem resultado";
   // No duelo (ICM 83, #367) a pessoa não conta rodadas: a linha diz os votos
-  // e quantos confrontos ela já viu. E o superlike aparece ao lado dos votos,
-  // porque é ele que põe uma foto com menos votos à frente.
+  // dela e quantos duelos faltam. Ao lado de cada foto vão os pontos, que são
+  // a ordem (ICM 85, #371), e o superlike, que soma pontos.
   const lines = [summary.votesLine, duelMode() ? summary.seenLine : summary.roundsLine].filter(Boolean).join(" ");
   const superLabel = (id) => (summary.superLikes[id] ? ` · ${summary.superLikes[id] === 1 ? "1 superlike" : `${summary.superLikes[id]} superlikes`}` : "");
-  const votesLabel = (id) => `${summary.votes[id] ? ` · ${summary.votes[id] === 1 ? "1 voto" : `${summary.votes[id]} votos`}` : ""}${superLabel(id)}`;
+  const votesLabel = (id) => `${ownScore(summary, id) ? ` · ${ownScore(summary, id)}` : ""}${superLabel(id)}`;
   const hint = loading
     ? "Carregando…"
     : first
@@ -924,10 +973,10 @@ function renderFinal({ focus = false } = {}) {
   } else if (mine.first) {
     first = mine.first;
     title = cardName(first);
-    const votes = mine.votes[first] ? ` · ${votesText(mine.votes[first])}` : "";
+    const votes = ownScore(mine, first) ? ` · ${ownScore(mine, first)}` : "";
     const yours = mine.totalVotes ? `${mine.totalVotes === 1 ? "1 voto seu" : `${mine.totalVotes} votos seus`}.` : "";
     hint = [`Sua primeira colocada${votes}.`, yours, mine.roundsLine].filter(Boolean).join(" ");
-    rows = mine.rest.map((id, index) => ({ id, small: place(index + 1, mine.votes[id] ? votesText(mine.votes[id]) : "") }));
+    rows = mine.rest.map((id, index) => ({ id, small: place(index + 1, ownScore(mine, id)) }));
   } else {
     title = "Você não respondeu";
     hint = "Esta pesquisa encerrou sem uma rodada sua. O geral está na outra aba.";
@@ -1319,8 +1368,8 @@ function showLastAnswered(text = "") {
   openResult();
 }
 
-/** O aviso de quem pediu outra rodada sem confronto por ver. */
-const ALL_SEEN_NOTICE = "Você já viu todos os confrontos desta pesquisa.";
+/** O aviso de quem pediu outra rodada sem duelo por fazer. */
+const ALL_SEEN_NOTICE = "Você já concluiu esta pesquisa.";
 
 /**
  * O que o sorteio devolveu. `next` diz que a pessoa pediu outra rodada: se o

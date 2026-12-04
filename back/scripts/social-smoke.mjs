@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import pg from "pg";
 import CATALOG from "../../shared/elections-2026.json" with { type: "json" };
-import { PHOTO_SURVEYS, personalRanking } from "../../shared/photo-survey.js";
+import { PHOTO_SURVEYS, personalRanking, sumRankings } from "../../shared/photo-survey.js";
 import { PROFILE_CONSENT_VERSION } from "../../shared/profile.js";
 import { CONSENT_VERSION, isValidCpf } from "../../shared/registration.js";
 import { SOCIAL_PHOTO_MAX_BYTES, createdPhotoSurvey } from "../../shared/social.js";
@@ -90,7 +90,8 @@ async function answer(account, surveyId, rounds = 1, offset = 0) {
     const done = await store.createdSurveyRespond({ recoveryKey: account.token, surveyId, answerId: randomUUID(), pickIds, superIds, round: drawn.round });
     assert.equal(done.status, "created");
     assert.deepEqual([done.response.championId, done.response.superIds], ["", superIds]);
-    answers.push({ pickIds, superIds, round: done.round });
+    // Com as cartas mostradas: é delas que sai a dedução do duelo (ICM 85, #371).
+    answers.push({ shownIds: drawn.draw.groups.flat(), pickIds, superIds, round: done.round });
   }
   return answers;
 }
@@ -209,11 +210,12 @@ try {
   // O primeiro duelo leva superlike, o segundo é pulado.
   const picks = [drawn.draw.groups[0][1], "", drawn.draw.groups[2][0]];
   const firstAnswer = { pickIds: picks, superIds: [picks[0]] };
+  const firstRound = { shownIds: drawn.draw.groups.flat(), ...firstAnswer };
   const answerId = randomUUID();
   const answered = await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 });
   assert.deepEqual([answered.status, answered.round, answered.response.pickIds, answered.response.championId, answered.response.superIds], ["created", 1, picks, "", [picks[0]]]);
   assert.equal((await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 })).status, "alreadyProcessed");
-  const brunoAnswers = [firstAnswer, ...(await answer(bruno, first.id, 2, 1))];
+  const brunoAnswers = [firstRound, ...(await answer(bruno, first.id, 2, 1))];
   assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [first.id]), 1, "só a primeira resposta avisa quem criou");
   // O resultado da própria pessoa (ICM 81, #360): as escolhas dela, nada de outras pessoas.
   const brunoResult = await store.createdSurveyResult(bruno.token, first.id);
@@ -250,10 +252,11 @@ try {
   }
   // As 5 primeiras pessoas: Bruno e as 4 primeiras da turma, com todas as rodadas delas.
   // Ana respondeu antes da turma e, por ter criado, não ocupa lugar no bloco.
-  const counted = [...brunoAnswers, ...crowdAnswers.slice(0, 4).flat()];
+  // O ranking é a soma do resultado de cada pessoa: a dedução é de cada uma, não das rodadas juntas.
+  const counted = [brunoAnswers, ...crowdAnswers.slice(0, 4)];
   const insights = await store.surveyInsights(ana.token, first.id);
   assert.deepEqual([insights.people, insights.rounds, insights.rankedPeople], [6, 3 + 2 + 4, 5]);
-  assert.deepEqual(insights.ranking, personalRanking(definition, counted));
+  assert.deepEqual(insights.ranking, sumRankings(definition, counted.map((rounds) => personalRanking(definition, rounds))));
   assert.deepEqual(Object.keys(insights), ["surveyId", "status", "people", "rounds", "rankedPeople", "ranking"]);
   assert.ok(!JSON.stringify(insights).includes(bruno.handle), "nenhum nome nos insights");
   // O bloco congelou: uma rodada nova de quem está no ranking muda as rodadas, não o ranking.

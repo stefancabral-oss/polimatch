@@ -3,7 +3,7 @@
 // pesquisa criada, definição de pesquisa a partir dela, ordem do feed e
 // contagem dos insights. Nada aqui lê relógio, banco ou rede.
 
-import { DUEL_GROUP_SIZE, definePhotoSurvey, personalRanking, roundHasChoice } from "./photo-survey.js";
+import { DUEL_GROUP_SIZE, definePhotoSurvey, personalRanking, roundHasChoice, sumRankings } from "./photo-survey.js";
 
 // Escolha 2: de 4 a 20 fotos, até 2 MB cada, só JPEG, PNG ou WebP.
 export const CREATED_SURVEY_MIN_PHOTOS = 4;
@@ -167,9 +167,9 @@ export function buildFeed({ following = [], suggested = [], sponsored = [], now 
  * - `rounds`: quantas rodadas, de todas as pessoas;
  * - `rankedPeople`: quantas pessoas entram no ranking (blocos de 5, só de
  *   quem escolheu ao menos uma foto);
- * - `ranking`: os pontos de personalRanking somados sobre as rodadas dessas
- *   pessoas respondidas até a primeira escolha da última pessoa do bloco;
- *   vazio com menos de 5 pessoas.
+ * - `ranking`: os pontos de personalRanking de cada uma dessas pessoas,
+ *   sobre as rodadas respondidas até a primeira escolha da última pessoa do
+ *   bloco, somados; vazio com menos de 5 pessoas.
  *
  * O bloco é congelado quando fecha: uma rodada nova de quem já está no
  * ranking não muda o ranking. Ele só muda quando chegam mais 5 pessoas, e
@@ -191,8 +191,10 @@ export function insightsSummary(survey, people) {
   const rankedPeople = Math.floor(choosers.length / INSIGHTS_PEOPLE_BLOCK) * INSIGHTS_PEOPLE_BLOCK;
   if (!rankedPeople) return { people: list.length, rounds, rankedPeople, ranking: [] };
   const cutoff = choosers[rankedPeople - 1].first;
-  const counted = choosers.slice(0, rankedPeople).flatMap(({ person }) => person.rounds.filter((round) => round.respondedAt <= cutoff));
-  return { people: list.length, rounds, rankedPeople, ranking: personalRanking(survey, counted) };
+  // O resultado de cada pessoa sai das rodadas dela (a dedução do ICM 85 é
+  // de cada uma); o ranking é a soma desses resultados.
+  const counted = choosers.slice(0, rankedPeople).map(({ person }) => personalRanking(survey, person.rounds.filter((round) => round.respondedAt <= cutoff)));
+  return { people: list.length, rounds, rankedPeople, ranking: sumRankings(survey, counted) };
 }
 
 const SEARCH_PATTERN = /^[a-z0-9_]{1,20}$/;

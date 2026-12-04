@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 11, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367 e #369.
+Status: política normativa da API do PoliMatch, versão 12, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369 e #371.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -163,6 +163,21 @@ A versão 11 deixa quem criou responder a pesquisa dela ([ICM 84] #369, decisão
 - **A ordem do feed também não.** As respostas das últimas 24 horas que fazem a pesquisa subir no feed de quem segue e nas indicações não contam as de quem criou.
 - A resposta de quem criou não gera item na atividade dela.
 - O smoke `back/scripts/social-smoke.mjs` prova estas regras num PostgreSQL de verdade.
+
+## Duelo esperto (versão 12)
+
+A versão 12 faz a pesquisa em duelo perguntar só o que as respostas da pessoa ainda não ordenam ([ICM 85] #371, decisão 0014). Vale para as pesquisas do site e para as criadas, inclusive para quem já estava no meio de uma.
+
+- **Muda a versão 10:** o lote seguinte deixa de trazer qualquer dupla ainda não vista. O servidor deduz a ordem pelas respostas da pessoa (escolheu A contra B e B contra C: A fica acima de C) e sorteia primeiro as duplas ainda sem ordem, das cartas de situação mais parecida, cada carta no máximo uma vez por lote. As vagas que sobram vão para os duelos de prova. O lote tem até metade do sorteio em duelos e pode vir menor.
+- **A prova.** Antes de a pesquisa terminar, cada carta que ainda não tem 3 derrotas diretas enfrenta a carta mais próxima acima dela que ainda não enfrentou, e a que não tem 3 vitórias diretas, a mais próxima abaixo.
+- **Muda a versão 6:** a pesquisa termina para a pessoa quando todas as duplas têm ordem e não há carta por provar, e não mais quando ela viu todas as duplas. Nenhuma carta sai da pesquisa, e nenhum duelo se repete.
+- A resposta direta vale mais que a dedução. O duelo pulado conta como visto, não entra na dedução e não volta.
+- Quando as respostas se contradizem, a dupla sem resposta direta fica com a carta de melhor situação fora da contradição; no empate, com a de melhor saldo de duelos diretos; com os dois iguais, a dupla é perguntada.
+- **Muda os pontos da versão 10:** nas rodadas de duelo, a carta ganha 1 ponto por carta que a pessoa deixou atrás dela, por duelo ou por dedução, e mais 2 por superlike. Para quem viu todas as duplas, é a conta de antes. Os pontos de quem já tinha respondido em duelo são recalculados por esta regra na leitura; nada gravado muda. As rodadas de antes do duelo seguem com a regra delas; as duplas vistas nelas não voltam, não contam como duelo vencido e só ganham ordem se os duelos novos a derem por dedução.
+- No resultado geral e nos insights de quem criou, cada pessoa continua pondo o mesmo peso (versões 9 e 10), e os blocos de 5 não mudam. A soma é dos resultados de cada pessoa, porque a dedução é de cada uma.
+- O progresso que a API devolve ganha `answeredDuels` (duplas que a pessoa já viu) e `remainingDuels` (estimativa de quantos duelos faltam; zero só no fim). `seenPairs` passa a contar as duplas resolvidas e fica abaixo de `totalPairs` enquanto houver duelo a fazer.
+- O que não muda: uma resposta por identidade, pesquisa e rodada; o servidor confere cada escolha contra o sorteio que ele emitiu; recibo único; superlike só em carta escolhida no lote. Sem migração de banco.
+- As regras ficam em `shared/duel-order.js`. Os smokes `back/scripts/photo-survey-smoke.mjs`, `profile-smoke.mjs` e `social-smoke.mjs` provam estas regras num PostgreSQL de verdade.
 
 ## Origem e proxy
 

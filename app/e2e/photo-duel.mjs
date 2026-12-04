@@ -20,11 +20,14 @@
  *   6. Trocar de pesquisa: a folha, as do mesmo assunto primeiro, a troca sem
  *      recarregar e a volta ao mesmo duelo.
  *   7. Resultado: o superlike põe a foto na frente e aparece ao lado dos
- *      votos; a linha conta os confrontos vistos.
+ *      pontos; a linha diz quantos duelos faltam.
  *   8. Votação misturada: desligada por padrão; ligada, o lote seguinte vem
  *      de outra pesquisa.
- *   9. Sem confronto por ver: o último lote, mais curto, leva ao resultado.
+ *   9. Sem duelo por fazer: o último lote leva ao resultado, com bem menos
+ *      duelos que as 190 duplas (duelo esperto, ICM 85, #371).
  *  10. Segunda aba acompanha as escolhas do mesmo lote.
+ *  11. Barra de andamento (ICM 85): uma linha no topo, sem número, que anda a
+ *      cada duelo, volta com "Voltar" e segue de um lote para o outro.
  *
  * `POLIMATCH_E2E_SHOTS=<pasta>` grava capturas das telas principais.
  */
@@ -35,12 +38,13 @@ import { chromium, webkit } from "playwright";
 import {
   PHOTO_SURVEYS,
   drawCards,
-  drawRound,
+  drawDuels,
   duelGroups,
   personalRanking,
   photoSurveyById,
   publicPhotoSurvey,
   seenPairKeys,
+  surveyFinished,
   surveyProgress,
   totalPairCount,
   validateBracket,
@@ -97,13 +101,12 @@ function createServer() {
       const slot = `${survey.id}:${key}`;
       for (;;) {
         const rounds = server.rounds.get(slot) || [];
-        const seen = seenPairKeys(survey, answered(rounds));
-        const shownIds = rounds.length ? drawRound(survey, seen, (limit) => randomInt(limit)) : drawCards(survey, (limit) => randomInt(limit));
+        const shownIds = rounds.length ? drawDuels(survey, answered(rounds), (limit) => randomInt(limit)) : drawCards(survey, (limit) => randomInt(limit));
         const entry = { round: rounds.length + 1, shownIds, response: null };
         server.rounds.set(slot, [...rounds, entry]);
         const pickIds = duelGroups(shownIds).map((group) => group[0]);
-        const after = seenPairKeys(survey, [...answered(rounds), { shownIds, pickIds, championId: "" }]);
-        if (after.size >= totalPairCount(survey)) return entry;
+        // O lote que, respondido, fecha a ordem inteira fica aberto.
+        if (surveyFinished(survey, [...answered(rounds), { shownIds, pickIds, championId: "", superIds: [] }])) return entry;
         entry.response = { answerId: crypto.randomUUID(), pickIds, championId: "", superIds: [], respondedAt: new Date().toISOString() };
       }
     },
@@ -154,7 +157,7 @@ function createServer() {
         surveyId: survey.id,
         status: "open",
         answeredRounds: done.length,
-        seenAll: done.length > 0 && seenPairKeys(survey, done).size >= totalPairCount(survey),
+        seenAll: surveyFinished(survey, done),
         ranking: personalRanking(survey, done),
       });
     }
@@ -172,10 +175,9 @@ function createServer() {
       if (!last) {
         server.rounds.set(slot, [{ round: 1, shownIds: drawCards(survey, (limit) => randomInt(limit)), response: null }]);
       } else if (body?.next === true && last.response) {
-        const seen = seenPairKeys(survey, answered(rounds));
-        if (seen.size < totalPairCount(survey)) {
-          server.rounds.set(slot, [...rounds, { round: last.round + 1, shownIds: drawRound(survey, seen, (limit) => randomInt(limit)), response: null }]);
-        }
+        // Como no servidor (ICM 85): só o que as respostas ainda não ordenam; sem duelo por fazer, não há lote.
+        const shownIds = drawDuels(survey, answered(rounds), (limit) => randomInt(limit));
+        if (shownIds.length) server.rounds.set(slot, [...rounds, { round: last.round + 1, shownIds, response: null }]);
       }
       const current = server.rounds.get(slot);
       return send(200, roundView(survey, current, current.at(-1)));
@@ -340,6 +342,57 @@ try {
     assert.equal(seen.size, DUELS);
     for (const [a, b] of duelGroups(server.roundsOf()[1].shownIds)) assert.equal(seen.has([a, b].sort().join("|")), false, "duelo repetido");
     assert.equal(await page.url(), urlOf(SURVEY), "segue na mesma pesquisa");
+  });
+
+  await scenario("barra de andamento: uma linha no topo, sem número, que anda a cada duelo e segue de um lote para o outro", async () => {
+    const server = createServer();
+    const page = await start(server);
+    const bar = page.locator(".ps-top .ps-progress");
+    // O quanto a barra está cheia, de 0 a 100, pela largura que a página pediu.
+    const filled = () => bar.evaluate((node) => Number.parseFloat(node.firstElementChild.style.width));
+    await bar.waitFor();
+    assert.equal(await bar.getAttribute("role"), "progressbar");
+    assert.equal(await filled(), 0, "no primeiro duelo a barra está vazia");
+    assert.match(await bar.getAttribute("aria-valuetext"), /^Faltam cerca de \d+ duelos$/);
+    assert.equal((await bar.innerText()).trim(), "", "sem número à vista");
+    assert.equal(await page.locator(".ps-step").evaluate((node) => node.getBoundingClientRect().width <= 1), true, "a contagem do lote segue só para o leitor de tela");
+    const box = await bar.boundingBox();
+    assert.ok(box.height <= 5 && box.width > 150, `uma linha fina e larga (${box.width} x ${box.height})`);
+    assert.ok(await fits(page), "a barra não tira espaço das fotos");
+    // Cada duelo decidido anda a barra; "Voltar" devolve o que andou.
+    await tap(page, 0);
+    await step(page, duelStep(2));
+    const second = await filled();
+    assert.ok(second > 0 && second < 5, `um duelo de uns 70 (${second}%)`);
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(1));
+    assert.equal(await filled(), 0);
+    await shot(page, "12-barra-inicio");
+    let before = -1;
+    for (let duel = 1; duel <= DUELS; duel += 1) {
+      await step(page, duelStep(duel));
+      const now = await filled();
+      assert.ok(now > before, `duelo ${duel}: ${before}% -> ${now}%`);
+      before = now;
+      await tap(page, 0);
+    }
+    // O lote seguinte parte de onde a barra ficou, sem voltar.
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    const next = await filled();
+    assert.ok(next >= before && next < 30, `lote 2 em ${next}% (o lote 1 acabou em ${before}%)`);
+    const { answeredDuels, remainingDuels } = surveyProgress(SURVEY, [{ shownIds: server.roundsOf()[0].shownIds, pickIds: server.bodies()[0].pickIds, championId: "", superIds: [] }], "open");
+    assert.equal(answeredDuels, DUELS);
+    assert.ok(remainingDuels >= 40 && remainingDuels <= 90, `faltam ${remainingDuels}`);
+    await shot(page, "13-barra-lote-2");
+    // Recarregar no meio do lote: a barra volta pelo que o servidor diz, mais o duelo já decidido.
+    await tap(page, 0);
+    await step(page, duelStep(2, { round: 2 }));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, duelStep(2, { round: 2 }));
+    await bar.waitFor();
+    const expected = (100 * (answeredDuels + 1)) / (answeredDuels + remainingDuels + 1);
+    assert.ok(Math.abs((await filled()) - expected) < 0.2, `${await filled()}% para ${expected}%`);
   });
 
   await scenario("pular, superlike e voltar: o que vai para o servidor", async () => {
@@ -602,7 +655,7 @@ try {
     await page.waitForFunction(() => !document.querySelector("dialog.ps-switch[open]"));
   });
 
-  await scenario("resultado: o superlike põe a foto na frente e aparece ao lado dos votos; a linha conta os confrontos vistos", async () => {
+  await scenario("resultado: o superlike põe a foto na frente e aparece ao lado dos pontos; a linha diz quantos duelos faltam", async () => {
     const server = createServer();
     const page = await start(server);
     // Superlike na foto da direita do primeiro duelo; nos outros, a da esquerda.
@@ -616,9 +669,12 @@ try {
     await step(page, "Resultado");
     await page.locator("#ps-title", { hasText: nameOf.get(starred) }).waitFor();
     const text = await page.locator(".ps-hint").first().innerText();
-    assert.match(text, /Sua primeira colocada até agora · 1 voto · 1 superlike\./);
+    // Um duelo vencido (1 ponto) com superlike (mais 2). Ao lado de cada foto vão os pontos, que são a ordem.
+    assert.match(text, /Sua primeira colocada até agora · 3 pontos · 1 superlike\./);
+    assert.deepEqual([...new Set((await page.locator(".ps-rank small").allInnerTexts()).map((line) => line.replace(/^\dº lugar/, "")))], [" · 1 ponto"]);
     assert.match(text, new RegExp(`${DUELS} votos seus até agora\\.`));
-    assert.match(text, new RegExp(`Você viu ${DUELS} de ${TOTAL_PAIRS} confrontos\\.`));
+    assert.match(text, /Faltam cerca de \d+ duelos\./);
+    assert.doesNotMatch(text, /confrontos/);
     assert.doesNotMatch(text, /rodada/, "no duelo a pessoa não conta rodadas");
     assert.equal(server.calls("GET", /\/result$/).length, 1);
     await shot(page, "09-resultado");
@@ -644,7 +700,7 @@ try {
     assert.deepEqual(mixed.draws(SECOND), [{ next: true }]);
   });
 
-  await scenario("sem confronto por ver: o último lote, mais curto, leva ao resultado, sem Continuar votando", async () => {
+  await scenario("sem duelo por fazer: o último lote leva ao resultado, sem Continuar votando, com bem menos duelos que os 190", async () => {
     const server = createServer();
     const last = server.playUntilLastRound();
     const total = duelGroups(last.shownIds).length;
@@ -654,12 +710,21 @@ try {
     // toque em "Começar" abre o lote que estava emitido e sem resposta.
     await begin(page);
     await step(page, duelStep(1, { total, round: last.round }));
+    // No último lote a barra está perto do fim, e não cheia.
+    const filled = await page.locator(".ps-top .ps-progress i").evaluate((node) => Number.parseFloat(node.style.width));
+    assert.ok(filled >= 70 && filled < 100, `barra em ${filled}%`);
+    await shot(page, "14-barra-fim");
     await finishBatch(page, { total, round: last.round });
     await step(page, "Resultado");
     await page.locator(".ps-hint", { hasText: "Você concluiu esta pesquisa" }).waitFor();
-    assert.match(await page.locator(".ps-hint").first().innerText(), /Você viu todos os confrontos desta pesquisa\./);
+    assert.doesNotMatch(await page.locator(".ps-hint").first().innerText(), /confrontos|Faltam/);
     assert.equal(await page.locator('[data-action="continue"]').count(), 0);
-    assert.equal(seenPairKeys(SURVEY, server.roundsOf().map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: "" }))).size, TOTAL_PAIRS);
+    // A ordem inteira fechou sem a pessoa ver as 190 duplas.
+    const played = server.roundsOf().map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: "", superIds: [] }));
+    assert.equal(surveyFinished(SURVEY, played), true);
+    const duels = seenPairKeys(SURVEY, played).size;
+    assert.ok(duels < 130, `${duels} duelos, e não ${TOTAL_PAIRS}`);
+    assert.deepEqual(surveyProgress(SURVEY, played, "open").seenPairs, TOTAL_PAIRS);
     assert.equal(server.bodies().length, 1);
     assert.equal(server.bodies()[0].pickIds.length, total);
   });

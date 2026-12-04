@@ -56,6 +56,34 @@ body.pm-has-tabbar .ps-shell .ps-main:has(.ps-notice:not([hidden])) {
   font-size: 15px;
 }
 
+/* A barra de andamento (ICM 85, #371) --------------------------------------
+   Uma linha fina ao lado da marca, sem número: enche conforme a pessoa avança
+   na pesquisa inteira. Fica dentro do cabeçalho e não muda a altura da tela. */
+
+.ps-progress {
+  flex: 1;
+  height: 4px;
+  margin-left: 14px;
+  border-radius: 2px;
+  background: var(--ps-line);
+  overflow: hidden;
+}
+
+.ps-progress i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ps-ink);
+  transition: width 260ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-progress i {
+    transition: none;
+  }
+}
+
 /* A barra de botões ------------------------------------------------------- */
 
 .ps-actions {

@@ -5,14 +5,17 @@ import {
   PHOTO_SURVEYS,
   definePhotoSurvey,
   drawCards,
+  drawDuels,
   drawGroups,
   drawRound,
+  duelState,
   pairKey,
   photoSurveyById,
   photoSurveyStatus,
   publicPhotoSurvey,
   roundPairKeys,
   seenPairKeys,
+  surveyFinished,
   surveyProgress,
   totalPairCount,
   validateBracket,
@@ -827,66 +830,207 @@ test("duelo: a rodada mostra só as duplas dos duelos, pulados também; a rodada
   assert.equal(roundGroupSize(DUEL, shown, []), 2);
   assert.equal(roundGroupSize(SURVEY, shown, undefined), 4);
   assert.equal(roundGroupSize(DUEL, shown, pickIds.slice(0, 5)), 2);
-  assert.deepEqual(surveyProgress(DUEL, [{ shownIds: shown, pickIds }], "open"), { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+  const progress = surveyProgress(DUEL, [{ shownIds: shown, pickIds }], "open");
+  assert.deepEqual(coreProgress(progress), { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+  assert.equal(progress.answeredDuels, 8, "os duelos que ela já fez");
+  assert.ok(progress.remainingDuels >= 40 && progress.remainingDuels <= 90, `${progress.remainingDuels} duelos por fazer`);
 });
 
-test("duelo: a rodada nova só traz duelos que a pessoa não viu, cada carta uma vez", () => {
+// Duelo esperto (ICM 85, #371): as regras por índice estão testadas em
+// duel-order.test.js; aqui, a ligação delas com as rodadas da pesquisa.
+
+// O progresso sem os números da barra (answeredDuels e remainingDuels).
+const coreProgress = ({ answeredRounds, seenPairs, totalPairs, canContinue }) => ({ answeredRounds, seenPairs, totalPairs, canContinue });
+
+// Uma pessoa responde a pesquisa de duelo até o fim. `choose(a, b)` devolve a
+// carta escolhida ou "" (pulou). Confere cada lote e o progresso.
+function playDuels(survey, generator, choose) {
+  const rounds = [];
+  const played = new Set();
+  let duels = 0;
+  for (;;) {
+    const shown = rounds.length === 0 ? drawCards(survey, generator) : drawDuels(survey, rounds, generator);
+    if (!shown.length) break;
+    assert.equal(shown.length % 2, 0, "em pares");
+    assert.ok(shown.length <= survey.drawSize);
+    assert.equal(new Set(shown).size, shown.length, "cada carta uma vez por lote");
+    assert.ok(shown.every((id) => survey.cardIds.includes(id)));
+    const groups = drawGroups(shown, 2);
+    for (const [a, b] of groups) {
+      assert.equal(played.has(pairKey(a, b)), false, `duelo repetido no lote ${rounds.length + 1}`);
+      played.add(pairKey(a, b));
+    }
+    const pickIds = groups.map(([a, b]) => choose(a, b));
+    assert.equal(validateBracket(survey, shown, { pickIds }).ok, true);
+    duels += groups.length;
+    rounds.push({ shownIds: shown, pickIds, championId: "", superIds: [] });
+    const progress = surveyProgress(survey, rounds, "open");
+    // Toda dupla que a pessoa já fez está resolvida. Enquanto há duelo, a
+    // conta de resolvidas não passa do total menos uma; uma resposta que
+    // contradiz as outras pode reabrir duplas deduzidas, nunca as feitas.
+    assert.ok(progress.seenPairs >= Math.min(duels, progress.totalPairs - 1), `resolvidas ${progress.seenPairs}, feitas ${duels}`);
+    assert.ok(progress.seenPairs <= progress.totalPairs);
+    assert.equal(progress.canContinue, progress.seenPairs < progress.totalPairs, "o número só chega ao total quando não há mais duelo");
+    assert.equal(progress.answeredDuels, duels);
+    assert.equal(progress.remainingDuels > 0, progress.canContinue, "a estimativa é zero só no fim");
+    assert.equal(surveyFinished(survey, rounds), !progress.canContinue);
+    assert.ok(rounds.length <= totalPairCount(survey), "a pesquisa termina");
+  }
+  assert.deepEqual(surveyProgress(survey, rounds, "open"), { answeredRounds: rounds.length, seenPairs: totalPairCount(survey), totalPairs: totalPairCount(survey), canContinue: false, answeredDuels: duels, remainingDuels: 0 });
+  return { rounds, duels };
+}
+
+test("duelo: a rodada nova só traz duplas que as respostas ainda não ordenam, cada carta uma vez", () => {
   for (const generator of [seededRandomInt(833), (limit) => randomInt(limit)]) {
     const first = drawCards(DUEL, generator);
-    const seen = roundPairKeys(DUEL, first, drawGroups(first, 2).map((group) => group[0]));
-    const before = new Set(seen);
-    const shown = drawRound(DUEL, seen, generator);
-    assert.deepEqual(seen, before, "o que foi visto não muda");
+    const rounds = [{ shownIds: first, pickIds: drawGroups(first, 2).map((group) => group[0]), championId: "", superIds: [] }];
+    const copy = JSON.stringify(rounds);
+    const shown = drawDuels(DUEL, rounds, generator);
+    assert.equal(JSON.stringify(rounds), copy, "as rodadas não mudam");
     assert.equal(shown.length, 16);
     assert.equal(new Set(shown).size, 16);
     assert.ok(shown.every((id) => DUEL.cardIds.includes(id)));
-    for (const [a, b] of drawGroups(shown, 2)) assert.equal(seen.has(pairKey(a, b)), false, `${a} x ${b}`);
-  }
-});
-
-test("duelo: perto do fim a rodada encurta e nenhum duelo se repete; sem duelo por ver, sorteio simples", () => {
-  const all = [];
-  for (let left = 0; left < DUEL.cardIds.length; left += 1) {
-    for (let right = left + 1; right < DUEL.cardIds.length; right += 1) all.push(pairKey(DUEL.cardIds[left], DUEL.cardIds[right]));
-  }
-  // Falta uma dupla: a rodada é ela, e só ela.
-  for (const missing of [all[0], all[97], all.at(-1)]) {
-    const shown = drawRound(DUEL, new Set(all.filter((key) => key !== missing)), seededRandomInt(834));
-    assert.equal(shown.length, 2);
-    assert.equal(pairKey(shown[0], shown[1]), missing);
-  }
-  // Faltam três duplas com a mesma carta: uma por rodada.
-  const [hub, ...rest] = DUEL.cardIds;
-  const three = rest.slice(0, 3).map((id) => pairKey(hub, id));
-  const shown = drawRound(DUEL, new Set(all.filter((key) => !three.includes(key))), seededRandomInt(835));
-  assert.equal(shown.length, 2);
-  assert.ok(three.includes(pairKey(shown[0], shown[1])));
-  assert.equal(drawRound(DUEL, new Set(all), seededRandomInt(836)).length, 16, "sem dupla por ver, o sorteio simples");
-  assert.throws(() => drawRound(DUEL, new Set(), () => 999), RangeError);
-});
-
-test("duelo, simulação: a pessoa vê os 190 confrontos sem repetir nenhum", () => {
-  for (const seed of [1, 2, 3]) {
-    const generator = seededRandomInt(8300 + seed);
-    const rounds = [];
-    let duels = 0;
-    const played = new Set();
-    for (let round = 1; round <= 200; round += 1) {
-      const seen = seenPairKeys(DUEL, rounds);
-      if (seen.size >= totalPairCount(DUEL)) break;
-      const shown = round === 1 ? drawCards(DUEL, generator) : drawRound(DUEL, seen, generator);
-      const groups = drawGroups(shown, 2);
-      for (const [a, b] of groups) {
-        assert.equal(played.has(pairKey(a, b)), false, `duelo repetido na rodada ${round}`);
-        played.add(pairKey(a, b));
-      }
-      duels += groups.length;
-      rounds.push({ shownIds: shown, pickIds: groups.map((group) => (generator(4) === 0 ? "" : group[generator(2)])) });
+    const state = duelState(DUEL, rounds);
+    const index = (id) => DUEL.cardIds.indexOf(id);
+    for (const [a, b] of drawGroups(shown, 2)) {
+      assert.equal(state.direct[index(a)][index(b)], 0, `${a} x ${b} já foi visto`);
+      assert.equal(state.above[index(a)][index(b)] + state.above[index(b)][index(a)], 0, `${a} x ${b} já tem ordem`);
     }
-    assert.equal(seenPairKeys(DUEL, rounds).size, 190);
-    assert.equal(duels, 190, "190 duelos, nenhum a mais");
-    assert.ok(rounds.length <= 60, `${rounds.length} rodadas`);
   }
+  assert.throws(() => drawDuels(DUEL, [], () => 999), RangeError);
+});
+
+test("duelo: o que as respostas já ordenam não é perguntado, e conta como resolvido", () => {
+  const [a, b, c, d] = DUEL.cardIds;
+  // a venceu b, e b venceu c: a contra c já tem ordem.
+  const rounds = [
+    { shownIds: [a, b], pickIds: [a], championId: "", superIds: [] },
+    { shownIds: [b, c], pickIds: [b], championId: "", superIds: [] },
+  ];
+  assert.equal(seenPairKeys(DUEL, rounds).size, 2, "a pessoa viu duas duplas");
+  assert.deepEqual(coreProgress(surveyProgress(DUEL, rounds, "open")), { answeredRounds: 2, seenPairs: 3, totalPairs: 190, canContinue: true }, "e três estão resolvidas");
+  assert.equal(surveyProgress(DUEL, rounds, "open").answeredDuels, 2);
+  for (let seed = 1; seed <= 30; seed += 1) {
+    const shown = drawDuels(DUEL, rounds, seededRandomInt(8500 + seed));
+    for (const pair of drawGroups(shown, 2)) assert.notEqual(pairKey(...pair), pairKey(a, c), "a contra c não volta");
+  }
+  // Duelo pulado e rodada de antes do duelo: vistos, não voltam, e não ordenam mais nada.
+  const skipped = [...rounds, { shownIds: [c, d], pickIds: [""], championId: "", superIds: [] }];
+  assert.equal(surveyProgress(DUEL, skipped, "open").seenPairs, 4);
+  const old = drawCards(SURVEY, seededRandomInt(851));
+  const oldRound = { shownIds: old, pickIds: drawGroups(old, 4).map((group) => group[0]), championId: drawGroups(old, 4)[0][0] };
+  assert.equal(surveyProgress(DUEL, [oldRound], "open").seenPairs, 30, "as 30 duplas da rodada de antes");
+  assert.equal(duelState(DUEL, [oldRound]).wins.reduce((sum, value) => sum + value, 0), 0, "rodada de antes não entra na dedução");
+  // Fora da janela não cabe rodada nova; sem rodada respondida, também não.
+  assert.equal(surveyProgress(DUEL, rounds, "closed").canContinue, false);
+  const empty = surveyProgress(DUEL, [], "open");
+  assert.deepEqual(coreProgress(empty), { answeredRounds: 0, seenPairs: 0, totalPairs: 190, canContinue: false });
+  assert.equal(empty.answeredDuels, 0);
+  assert.ok(empty.remainingDuels >= 55 && empty.remainingDuels <= 95, `${empty.remainingDuels} duelos do começo ao fim`);
+  assert.deepEqual(surveyProgress(DUEL, [], "open"), empty, "a estimativa não muda de uma chamada para outra");
+  // Pesquisa de antes do duelo: sem os números da barra.
+  assert.equal("remainingDuels" in surveyProgress(SURVEY, [], "open"), false);
+  assert.equal(surveyFinished(DUEL, []), false);
+  assert.equal(surveyFinished(DUEL, rounds), false);
+});
+
+test("duelo, simulação: quem responde de forma coerente termina com a ordem inteira em bem menos de 190 duelos", async () => {
+  const { personalRanking } = await import("./photo-survey.js");
+  for (const seed of [1, 2, 3, 4]) {
+    const generator = seededRandomInt(8500 + seed);
+    // O gosto da pessoa: uma ordem sorteada das 20 cartas.
+    const taste = drawCards({ ...DUEL, drawSize: DUEL.cardIds.length }, generator);
+    const rank = new Map(taste.map((id, index) => [id, index]));
+    const { rounds, duels } = playDuels(DUEL, generator, (a, b) => (rank.get(a) < rank.get(b) ? a : b));
+    assert.ok(duels <= 90, `${duels} duelos`);
+    assert.ok(rounds.length <= 24, `${rounds.length} lotes`);
+    const ranking = personalRanking(DUEL, rounds);
+    // Da primeira à penúltima, na ordem do gosto: 19, 18, ... 1 ponto. A última não deixou ninguém para trás.
+    assert.deepEqual(ranking.map((entry) => entry.cardId), taste.slice(0, 19));
+    assert.deepEqual(ranking.map((entry) => entry.points), Array.from({ length: 19 }, (_value, index) => 19 - index));
+    assert.equal(ranking.reduce((sum, entry) => sum + entry.screenWins, 0), duels, "os votos são os duelos vencidos");
+  }
+});
+
+test("duelo, simulação: respostas ao acaso e duelos pulados terminam sem repetir duelo; a pesquisa de 16 cartas também", () => {
+  for (const survey of [DUEL, photoSurveyById("roupas-demo-01")]) {
+    const generator = seededRandomInt(8600 + survey.cardIds.length);
+    const { duels } = playDuels(survey, generator, (a, b) => (generator(4) === 0 ? "" : generator(2) ? a : b));
+    assert.ok(duels <= totalPairCount(survey), `${survey.id}: ${duels} duelos`);
+  }
+  // Quem pula tudo vê todas as duplas, como antes.
+  const small = definePhotoSurvey({ id: "pequena", subject: "Teste", question: "Qual?", cardIds: ["a", "b", "c", "d", "e", "f"], drawSize: 6, groupSize: 2 });
+  assert.equal(playDuels(small, seededRandomInt(861), () => "").duels, 15);
+});
+
+test("duelo: carta que saiu da pesquisa não entra na dedução nem no total", () => {
+  const [a, b, c, gone] = DUEL.cardIds;
+  const smaller = Object.freeze({ ...DUEL, cardIds: DUEL.cardIds.filter((id) => id !== gone) });
+  // a venceu a que saiu, e a que saiu venceu c: sem ela, a e c seguem sem ordem.
+  const rounds = [
+    { shownIds: [a, gone], pickIds: [a], championId: "", superIds: [] },
+    { shownIds: [gone, c], pickIds: [gone], championId: "", superIds: [] },
+    { shownIds: [a, b], pickIds: [a], championId: "", superIds: [] },
+  ];
+  assert.deepEqual(coreProgress(surveyProgress(smaller, rounds, "open")), { answeredRounds: 3, seenPairs: 1, totalPairs: 171, canContinue: true });
+  assert.equal(surveyProgress(smaller, rounds, "open").answeredDuels, 1);
+  assert.equal(surveyProgress(DUEL, rounds, "open").seenPairs, 4, "com a carta, a contra c sai por dedução");
+});
+
+test("duelo: 1 ponto por carta deixada para trás, direto ou por dedução; a resposta direta vale mais; o pulado não pontua", async () => {
+  const { personalRanking, sumRankings } = await import("./photo-survey.js");
+  const survey = definePhotoSurvey({ id: "letras", subject: "Teste", question: "Qual?", cardIds: ["a", "b", "c", "d"], drawSize: 4, groupSize: 2 });
+  const duel = (shownIds, pickIds, superIds = []) => ({ shownIds, pickIds, championId: "", superIds });
+  const points = (rounds) => personalRanking(survey, rounds).map((entry) => [entry.cardId, entry.points, entry.screenWins, entry.superLikes]);
+  // a venceu b e c venceu d: 1 ponto cada.
+  const first = duel(["a", "b", "c", "d"], ["a", "c"]);
+  assert.deepEqual(points([first]), [["a", 1, 1, 0], ["c", 1, 1, 0]]);
+  // a venceu c: a deixa também d para trás, por dedução. Os votos seguem sendo os duelos vencidos.
+  const second = duel(["a", "c", "b", "d"], ["a", ""]);
+  assert.deepEqual(points([first, second]), [["a", 3, 2, 0], ["c", 1, 1, 0]]);
+  // b e d pulado: nenhum ponto para as duas, mesmo quando b vence c depois e d sairia por dedução.
+  const third = duel(["b", "c"], ["b"], ["b"]);
+  assert.deepEqual(points([first, second, third]), [["b", 3, 1, 1], ["a", 3, 2, 0], ["c", 1, 1, 0]], "b: c por vitória e 2 do superlike; d não entra, a dupla foi pulada");
+  // Resposta direta contra a dedução: d vence a num duelo. d fica com esse
+  // ponto, e a perde o de d. c, que venceu d, passa a ter b para trás por
+  // dedução (c, d, a, b); a contra c segue com a, que venceu o duelo.
+  const upset = duel(["d", "a"], ["d"]);
+  assert.deepEqual(points([first, second, upset]), [["a", 2, 2, 0], ["c", 2, 1, 0], ["d", 1, 1, 0]]);
+  // Quem viu todas as duplas tem a conta de antes: 1 ponto por duelo vencido.
+  const all = [duel(["a", "b", "c", "d"], ["a", "c"]), duel(["a", "c", "b", "d"], ["a", "b"]), duel(["a", "d", "b", "c"], ["a", "c"])];
+  const withOrder = personalRanking(survey, all);
+  const noOrder = personalRanking(survey, all.map(({ pickIds, championId, superIds }) => ({ pickIds, championId, superIds })));
+  assert.deepEqual(withOrder, noOrder);
+  assert.deepEqual(withOrder.map((entry) => [entry.cardId, entry.points]), [["a", 3], ["c", 2], ["b", 1]]);
+  // Rodada de antes do duelo junto: os pontos dela seguem a regra dela, sem dedução entre as duas.
+  const before = { shownIds: ["a", "b", "c", "d"], pickIds: ["d"], championId: "d" };
+  assert.deepEqual(points([before, duel(["a", "b"], ["a"])]), [["d", 4, 1, 0], ["a", 1, 1, 0]]);
+  // A soma de duas pessoas é a soma dos resultados de cada uma, não o resultado das rodadas juntas.
+  const one = [duel(["a", "b"], ["a"])];
+  const other = [duel(["b", "c"], ["b"])];
+  assert.deepEqual(sumRankings(survey, [personalRanking(survey, one), personalRanking(survey, other)]).map((entry) => [entry.cardId, entry.points]), [["a", 1], ["b", 1]]);
+  assert.deepEqual(personalRanking(survey, [...one, ...other]).map((entry) => [entry.cardId, entry.points]), [["a", 2], ["b", 1]], "de uma pessoa só, a dedução vale");
+  assert.deepEqual(sumRankings(survey, [null, [{ cardId: "saiu", points: 3 }], personalRanking(survey, one)]).map((entry) => entry.cardId), ["a"]);
+  assert.deepEqual(sumRankings(survey, undefined), []);
+});
+
+test("duelo no resultado geral: com a dedução, quem só fez duelos segue pondo 7 pontos", async () => {
+  const { overallResult } = await import("./photo-survey.js");
+  const survey = definePhotoSurvey({ id: "letras", subject: "Teste", question: "Qual?", cardIds: ["a", "b", "c", "d"], drawSize: 4, groupSize: 2 });
+  const duel = (shownIds, pickIds, superIds = []) => ({ shownIds, pickIds, championId: "", superIds });
+  const byCard = (result) => Object.fromEntries(result.ranking.map((entry) => [entry.cardId, entry.points]));
+  // a, b, c, d por três duelos: a 3 (b direto, c e d por dedução), b 2, c 1 = 6 pontos, que viram 7.
+  const chain = { rounds: [duel(["a", "b", "c", "d"], ["a", "c"]), duel(["b", "c"], ["b"])] };
+  const pure = overallResult(survey, [chain, chain, chain, chain, chain]);
+  assert.deepEqual([pure.people, pure.rankedPeople, pure.votes], [5, 5, 15]);
+  assert.deepEqual(byCard(pure), { a: 17.5, b: 11.7, c: 5.8 }, "35 pontos de 5 pessoas");
+  // Uma rodada de antes do duelo (aqui 4 pontos, da campeã d; peso 1) e um
+  // duelo depois (1 ponto, peso 1/7): os pontos da pessoa são divididos por
+  // 1 + 1/7. A rodada de antes não entra na dedução.
+  const mixed = { rounds: [{ shownIds: ["a", "b", "c", "d"], pickIds: ["d"], championId: "d" }, duel(["a", "b"], ["a"])] };
+  const result = overallResult(survey, [chain, chain, chain, chain, mixed]);
+  assert.deepEqual([result.people, result.rankedPeople], [5, 5]);
+  assert.deepEqual(byCard(result), { a: 14.9, b: 9.3, c: 4.7, d: 3.5 });
 });
 
 test("duelo: 1 ponto por duelo vencido, 3 com superlike; o pulado não pontua", async () => {

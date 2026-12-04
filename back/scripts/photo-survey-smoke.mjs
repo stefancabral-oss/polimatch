@@ -951,14 +951,18 @@ try {
   assert.deepEqual([duelAnswer.pickIds, duelAnswer.championId, duelAnswer.superIds], [duelPicks, "", duelSupers]);
   assert.deepEqual((await audit.query("SELECT pick_ids, champion_id, super_ids FROM photo_survey_responses WHERE survey_id = $1", [DUEL.id])).rows,
     [{ pick_ids: duelPicks, champion_id: "", super_ids: duelSupers }], "uma linha: o pulo é '', a campeã fica vazia e os superlikes na ordem dos duelos");
-  assert.deepEqual(duelTabs[0].progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+  // Com os números da barra (ICM 85, #371): oito duelos feitos e a estimativa dos que faltam.
+  const duelLeft = duelTabs[0].progress.remainingDuels;
+  assert.ok(duelLeft >= 40 && duelLeft <= 90, `${duelLeft} duelos por fazer`);
+  assert.deepEqual(duelTabs[0].progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true, answeredDuels: 8, remainingDuels: duelLeft });
   await rejectsWith(store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: [] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
   await assert.rejects(audit.query("UPDATE photo_survey_responses SET super_ids = '{}'"), /imutáveis/);
   const danaResult = await store.photoSurveyResult(dana.recoveryKey, DUEL.id);
   assert.deepEqual(danaResult.ranking.slice(0, 2).map((entry) => [entry.points, entry.superLikes]), [[3, 1], [3, 1]]);
   assert.equal(danaResult.ranking.reduce((sum, entry) => sum + entry.points, 0), 7 + 4);
 
-  // As rodadas seguintes só trazem duelos que a pessoa não viu. Na segunda, o
+  // As rodadas seguintes só perguntam o que as respostas ainda não ordenam
+  // (duelo esperto, ICM 85, #371), sem repetir duelo. Na segunda, o
   // aplicativo de antes manda uma campeã: vale como superlike.
   const seenDuels = new Set(duelOne.draw.groups.map(([a, b]) => pairKey(a, b)));
   const duelTwo = await nextRound(dana, DUEL.id);
@@ -970,7 +974,8 @@ try {
   const duelTwoPicks = duelTwo.draw.groups.map((group) => group[1]);
   const duelTwoAnswer = await store.photoSurveyRespond({ recoveryKey: dana.recoveryKey, surveyId: DUEL.id, answerId: randomUUID(), pickIds: duelTwoPicks, championId: duelTwoPicks[3], round: 2 });
   assert.deepEqual([duelTwoAnswer.response.championId, duelTwoAnswer.response.superIds], ["", [duelTwoPicks[3]]]);
-  assert.equal(duelTwoAnswer.progress.seenPairs, seenDuels.size);
+  assert.equal(duelTwoAnswer.progress.answeredDuels, seenDuels.size);
+  assert.ok(duelTwoAnswer.progress.seenPairs >= seenDuels.size, "resolvidas: as vistas e as deduzidas");
   assert.deepEqual((await audit.query("SELECT champion_id, super_ids FROM photo_survey_round_responses WHERE survey_id = $1", [DUEL.id])).rows,
     [{ champion_id: "", super_ids: [duelTwoPicks[3]] }]);
   await assert.rejects(audit.query("UPDATE photo_survey_round_responses SET super_ids = '{}'"), /imutáveis/);
@@ -990,12 +995,17 @@ try {
     })).progress;
     assert.ok(duelRounds < 200, "o duelo não termina");
   }
-  assert.equal(seenDuels.size, 190);
-  assert.deepEqual([duelProgress.seenPairs, duelProgress.totalPairs], [190, 190]);
-  assert.equal((await store.photoSurveyResult(dana.recoveryKey, DUEL.id)).seenAll, true);
-  assert.equal((await nextRound(dana, DUEL.id)).round, duelRounds, "sem duelo por ver, não há rodada nova");
+  // A ordem inteira fecha sem a pessoa ver as 190 duplas.
+  assert.ok(seenDuels.size < 150, `${seenDuels.size} duelos`);
+  assert.deepEqual(duelProgress, { answeredRounds: duelRounds, seenPairs: 190, totalPairs: 190, canContinue: false, answeredDuels: seenDuels.size, remainingDuels: 0 });
+  const danaEnd = await store.photoSurveyResult(dana.recoveryKey, DUEL.id);
+  assert.equal(danaEnd.seenAll, true);
+  // Cada dupla com ordem dá 1 ponto a uma carta: 190 menos a dupla pulada, mais 2 por superlike (3).
+  assert.equal(danaEnd.ranking.reduce((sum, entry) => sum + entry.points, 0), 189 + 3 * 2);
+  assert.equal(danaEnd.ranking.reduce((sum, entry) => sum + entry.screenWins, 0), seenDuels.size - 1, "os votos são os duelos vencidos");
+  assert.equal((await nextRound(dana, DUEL.id)).round, duelRounds, "sem duelo por fazer, não há rodada nova");
 
-  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até os 190.");
+  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até a ordem inteira fechar, com menos duelos que as 190 duplas.");
 } finally {
   await audit.end();
   await store.close();

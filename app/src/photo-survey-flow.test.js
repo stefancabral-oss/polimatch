@@ -927,7 +927,7 @@ test("duelo: retoma o que estava salvo até o primeiro duelo sem decisão válid
   assert.deepEqual([noStep.picks, noStep.supers, noStep.step, noStep.answerId], [["", "b1", null], [], 2, UUID]);
 });
 
-test("duelo: o resultado diz os superlikes de cada carta", () => {
+test("duelo: o resultado diz os superlikes e os pontos de cada carta", () => {
   const summary = resultSummary({
     answeredRounds: 1,
     ranking: [
@@ -939,7 +939,11 @@ test("duelo: o resultado diz os superlikes de cada carta", () => {
   assert.deepEqual([summary.first, summary.rest], ["a", ["b", "c"]]);
   assert.deepEqual(summary.votes, { a: 1, b: 2, c: 1 });
   assert.deepEqual(summary.superLikes, { a: 1, b: 0, c: 0 });
+  assert.deepEqual(summary.points, { a: 3, b: 2, c: 1 });
   assert.equal(summary.totalVotes, 4);
+  // Pontos tortos do servidor valem zero: a tela não mostra o número.
+  const odd = resultSummary({ ranking: [{ cardId: "a", points: -1, screenWins: 1 }, { cardId: "b", points: "9", screenWins: 1 }, { cardId: "c", screenWins: 1 }] }, NO_ROUNDS);
+  assert.deepEqual(odd.points, { a: 0, b: 0, c: 0 });
 });
 
 test("lote só com duelos pulados conta como começado; o registro de um lote mais novo é reconhecido (ICM 83)", async () => {
@@ -959,4 +963,87 @@ test("lote só com duelos pulados conta como começado; o registro de um lote ma
   assert.equal(savedLaterRound({ progress: freshDuel() }, 1), false, "sem número de rodada é a primeira");
   assert.equal(savedLaterRound({ progress: skippedTwo }, 0), true, "servidor que não diz a rodada vale como a primeira");
   for (const empty of [null, undefined, {}, { progress: null }]) assert.equal(savedLaterRound(empty, 1), false);
+});
+
+// Duelo esperto (ICM 85, #371) ----------------------------------------------
+
+test("duelo esperto: os números da barra só entram quando o servidor manda os dois, inteiros", () => {
+  const base = { answeredRounds: 2, seenPairs: 40, totalPairs: 190, canContinue: true };
+  const state = (extra) => roundState({ round: 3, progress: { ...base, ...extra } }).progress;
+  assert.deepEqual(state({ answeredDuels: 16, remainingDuels: 55 }), { ...base, answeredDuels: 16, remainingDuels: 55 });
+  // Servidor de antes, ou número torto: o progresso é o de sempre, sem barra.
+  for (const extra of [{}, { answeredDuels: 16 }, { remainingDuels: 55 }, { answeredDuels: -1, remainingDuels: 55 }, { answeredDuels: 16, remainingDuels: "55" }, { answeredDuels: 1.5, remainingDuels: 2 }]) {
+    assert.deepEqual(state(extra), base, JSON.stringify(extra));
+  }
+});
+
+test("duelo esperto: a barra anda em todo duelo, não volta de um lote para o outro e não enche antes do fim", async () => {
+  const { DUEL_BAR_CEILING, duelBar } = await import("./photo-survey-flow.js");
+  const progress = (answeredDuels, remainingDuels) => ({ answeredRounds: 1, seenPairs: 0, totalPairs: 190, canContinue: true, answeredDuels, remainingDuels });
+  const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-12, `${message || ""} ${actual} para ${expected}`);
+  // Sem os números do servidor não há barra.
+  assert.equal(duelBar(null, 8, 0), null);
+  assert.equal(duelBar({ answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true }, 8, 0), null);
+  assert.equal(duelBar(progress(0, 0), 0, 0), null, "nada feito e nada por fazer");
+  // Primeiro lote: 8 duelos de uns 72. Cada duelo decidido anda o mesmo tanto,
+  // e a conta guarda um duelo a mais: a barra não enche antes do fim.
+  const first = progress(0, 72);
+  assert.deepEqual(duelBar(first, 8, 0), { value: 0, left: 72 });
+  near(duelBar(first, 8, 4).value, 4 / 73);
+  near(duelBar(first, 8, 8).value, 8 / 73);
+  assert.equal(duelBar(first, 8, 8).left, 64);
+  assert.deepEqual(duelBar(first, 8, 99), duelBar(first, 8, 8), "mais decididos do que o lote tem: vale o lote");
+  assert.deepEqual(duelBar(first, 8, -1), duelBar(first, 8, 0));
+  // Com a estimativa certa, o lote seguinte começa onde este acabou.
+  near(duelBar(progress(8, 64), 8, 0).value, duelBar(first, 8, 8).value);
+  // A estimativa cresceu (a pessoa se contradisse): o lote parte de onde a
+  // barra estava e segue andando em todo duelo, em passos menores.
+  const grown = progress(40, 60);
+  assert.equal(duelBar(grown, 8, 0, 0.5).value, 0.5);
+  near(duelBar(grown, 8, 1, 0.5).value, 0.5 + 0.5 / 61);
+  near(duelBar(grown, 8, 8, 0.5).value, 0.5 + (0.5 * 8) / 61);
+  near(duelBar(grown, 8, 0).value, 40 / 101, "sem piso, é a conta do servidor");
+  // Perto do fim: a barra não chega ao fim enquanto há duelo, e falta ao menos o que o lote tem.
+  const last = progress(70, 1);
+  assert.deepEqual(duelBar(last, 3, 0), { value: 70 / 74, left: 3 });
+  near(duelBar(last, 3, 3).value, 73 / 74);
+  assert.equal(duelBar(last, 3, 3).left, 0);
+  assert.equal(duelBar(last, 3, 0, 5).value, DUEL_BAR_CEILING, "piso torto fica no teto");
+  assert.equal(duelBar(last, 3, 0, Number.NaN).value, 70 / 74);
+  // Dentro do lote a barra cresce a cada duelo, de qualquer piso, e não passa do teto.
+  for (const [done, left, lot] of [[0, 77, 8], [8, 63, 8], [62, 6, 5], [130, 2, 2], [150, 1, 1]]) {
+    for (const floor of [0, 0.3, 0.9, 0.98]) {
+      let before = -1;
+      for (let answered = 0; answered <= lot; answered += 1) {
+        const { value } = duelBar(progress(done, left), lot, answered, floor);
+        assert.ok(value > before && value < 1 && value <= DUEL_BAR_CEILING, `${done}+${left}, piso ${floor}, duelo ${answered}: ${before} -> ${value}`);
+        before = value;
+      }
+    }
+  }
+  // Quem se contradiz lote após lote: a barra segue andando, sem chegar ao fim.
+  let shown = 0;
+  for (let lot = 0; lot < 12; lot += 1) {
+    const end = duelBar(progress(8 * lot, 20), 8, 8, shown).value;
+    assert.ok(end > shown && end < 1);
+    shown = end;
+  }
+});
+
+test("duelo esperto: os textos dizem quantos duelos faltam, e não quantos confrontos a pessoa viu", () => {
+  const progress = (remainingDuels, seenPairs = 40) => ({ answeredRounds: 2, seenPairs, totalPairs: 190, canContinue: remainingDuels > 0, answeredDuels: 16, remainingDuels });
+  const state = (value) => roundState({ round: 2, response: { answerId: "x" }, lastAnswered: { round: 2, response: { answerId: "x" } }, progress: value });
+  assert.equal(registeredCopy(state(progress(55)), "open").line, "Faltam cerca de 55 duelos.");
+  assert.equal(registeredCopy(state(progress(55)), "open").next, 3);
+  assert.equal(registeredCopy(state(progress(1)), "open").line, "Falta cerca de 1 duelo.");
+  assert.deepEqual(registeredCopy(state(progress(0, 190)), "open"), {
+    hint: "A escolha desta rodada está registrada e não pode ser trocada.", line: "Você concluiu esta pesquisa.", next: 0,
+  });
+  const result = { ranking: [{ cardId: "a", points: 3, screenWins: 3, finalWins: 0 }], answeredRounds: 2 };
+  assert.equal(resultSummary(result, state(progress(55))).seenLine, "Faltam cerca de 55 duelos.");
+  assert.equal(resultSummary(result, state(progress(0, 190))).seenLine, "", "concluída: a tela já diz isso");
+  // Servidor de antes do duelo esperto: os textos de sempre.
+  const old = state({ answeredRounds: 2, seenPairs: 40, totalPairs: 190, canContinue: true });
+  assert.equal(registeredCopy(old, "open").line, "Você já viu 40 de 190 confrontos.");
+  assert.equal(resultSummary(result, old).seenLine, "Você viu 40 de 190 confrontos.");
 });

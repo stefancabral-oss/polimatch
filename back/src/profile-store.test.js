@@ -612,7 +612,8 @@ test("resultado final com duelos: superlike soma, duelo pulado não, e cada pess
       const pickIds = drawn.draw.groups.map((group, duel) => (duel === index ? "" : group[(duel + index) % 2]));
       const superIds = [pickIds[index + 1]];
       const answered = await store.photoSurveyRespond({ recoveryKey: player.key, surveyId: DUEL_WINDOW.id, answerId: randomUUID(), pickIds, superIds, round: drawn.round });
-      rounds.push(answered.response);
+      // Com as cartas mostradas, como o servidor guarda: é delas que sai a dedução (ICM 85).
+      rounds.push({ ...answered.response, shownIds: drawn.draw.groups.flat() });
     }
     people.push({ player, rounds });
   }

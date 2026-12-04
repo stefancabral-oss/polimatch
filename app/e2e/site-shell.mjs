@@ -2027,9 +2027,9 @@ try {
     await resultShown(page);
     // Sem as rodadas, o resultado do feed oferece continuar.
     await page.getByRole("button", { name: "Continuar votando" }).click();
-    await page.locator("#ps-notice:not([hidden])", { hasText: "Você já viu todos os confrontos desta pesquisa." }).waitFor();
+    await page.locator("#ps-notice:not([hidden])", { hasText: "Você já concluiu esta pesquisa." }).waitFor();
     await resultShown(page);
-    assert.equal(await page.locator("#ps-notice").innerText(), "Você já viu todos os confrontos desta pesquisa.");
+    assert.equal(await page.locator("#ps-notice").innerText(), "Você já concluiu esta pesquisa.");
     assert.equal(await page.getByRole("button", { name: "Continuar votando" }).count(), 0, "sem confronto por ver, o botão some");
     assert.deepEqual(server.last("/draw").body, { next: true });
     assert.equal(server.roundsOf(GOOGLE_KEY, SURVEY).length, rounds, "nenhuma rodada nova");
