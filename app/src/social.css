@@ -84,7 +84,8 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.sp-btn--primary {
+.sp-btn--primary,
+.sp-main a.sp-btn--primary {
   background: var(--ps-ink);
   color: #fff;
 }
@@ -817,7 +818,20 @@
   gap: 8px;
   min-height: 36px;
   min-width: 0;
+  color: var(--ps-ink);
   text-decoration: none;
+}
+
+.sp-byline-self {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  min-width: 0;
+}
+
+.sp-byline a.sp-report-link {
+  color: var(--ps-muted);
 }
 
 .sp-report-link,

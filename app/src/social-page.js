@@ -659,15 +659,17 @@ export function createSocialPages(host) {
   /**
    * Lê a pesquisa criada. Devolve `{ view }` para quem vai responder (a
    * página joga com ela) ou mostra a tela de quem criou e devolve
-   * `{ handled: true }`. Uma recusa vai para quem chamou.
+   * `{ handled: true }`. Com `answer`, quem criou também joga (ICM 84, #369),
+   * a não ser que a pesquisa tenha saído do ar. Uma recusa vai para quem
+   * chamou.
    */
-  async function openCreated(id) {
+  async function openCreated(id, { answer = false } = {}) {
     leave();
     owner = key();
     const mineRun = fresh();
     const view = await loadCreatedSurvey(key(), id);
     if (mineRun !== run) return { stale: true };
-    if (!view?.mine) return { view };
+    if (!view?.mine || (answer && view.status === "active")) return { view };
     screen = "insights";
     mine = view;
     insights = null;
@@ -712,6 +714,7 @@ export function createSocialPages(host) {
         ${removed ? '<p class="sp-callout"><b>A equipe tirou esta pesquisa do ar.</b> Só você ainda a vê.</p>' : ""}
         ${myProfile && !myProfile.enabled && !removed ? '<p class="sp-callout"><b>Seu perfil está desligado.</b> Ninguém vê esta pesquisa até você ligar o perfil. <a href="./meu-perfil.html">Ligar o perfil</a></p>' : ""}
         ${noticeMarkup()}
+        ${removed ? "" : `<div class="sp-actions"><a class="sp-btn sp-btn--primary" id="sp-answer" href="${socialHref.answerCreated(view.id)}" aria-describedby="sp-answer-note">Responder</a></div><p class="sp-note" id="sp-answer-note">Você também pode responder. Sua resposta não entra nos insights.</p>`}
         <h2 class="sp-section">Insights</h2>
         ${insights === null ? '<p class="sp-empty">Carregando…</p>' : `<div class="sp-insights"><span class="sp-stat"><b>${formatCount(copy.people)}</b><small>${copy.people === 1 ? "pessoa respondeu" : "pessoas responderam"}</small></span><span class="sp-stat"><b>${formatCount(copy.rounds)}</b><small>${copy.rounds === 1 ? "rodada" : "rodadas"}</small></span></div>
           ${copy.notice ? `<p class="sp-callout sp-callout--quiet" id="sp-insights-wait">${escapeText(copy.notice)}</p>` : `<p class="sp-note">${escapeText(copy.rankedNote)}</p><ol class="sp-rank">${ranking}</ol>`}`}

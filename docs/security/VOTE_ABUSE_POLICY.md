@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 10, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362 e #367.
+Status: política normativa da API do PoliMatch, versão 11, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367 e #369.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -118,7 +118,7 @@ A versão 8 acrescenta a parte social do protótipo ([ICM 80] #358, decisão 001
 - **Perfil privado.** Perfil público ganha seguidor na hora; privado recebe pedido. Sem aceite, só o cabeçalho (nome de perfil, foto do Google e os números de seguidores e seguindo) aparece. O perfil público da versão 7 (`GET /api/profiles/:handle`) passa a responder 404 para perfil privado, igual a desligado.
 - **Muda a versão 7:** o perfil social mostra a foto da conta Google e os números de seguidores, seguindo e pesquisas (desenho 8 da decisão 0010). A busca, as sugestões, o feed e a atividade mostram nome de perfil e foto. Nada disso mostra nome da conta, CPF, faixa de idade, gênero ou estado.
 - **Pesquisa criada.** De 4 a 20 fotos, cada uma de até 2 MB, só JPEG, PNG ou WebP. O tipo declarado precisa bater com o tipo lido nos primeiros bytes (HTTP 415, `SOCIAL_PHOTO_TYPE_INVALID`); acima de 2 MB, HTTP 413. A sessão e o cadastro são conferidos antes de o corpo ser lido. Limites por conta: 40 fotos esperando pesquisa, 120 fotos em 24 horas e 20 pesquisas em 24 horas (HTTP 429). Foto sem pesquisa sai depois de 24 horas. A foto é servida com o tipo gravado, `nosniff`, `sandbox` e sem cache.
-- **Responder a criada** usa o sorteio, as rodadas, a validação da chave, o recibo único e a imutabilidade das pesquisas do site, nas mesmas tabelas, com o id da pesquisa criada. Só responde quem vê a pesquisa: perfil de quem criou ligado e, se privado, seguido. Quem criou não responde a própria (HTTP 403, `SOCIAL_ANSWER_OWN`). As respostas não consomem cota nem tocam ranking e Elo.
+- **Responder a criada** usa o sorteio, as rodadas, a validação da chave, o recibo único e a imutabilidade das pesquisas do site, nas mesmas tabelas, com o id da pesquisa criada. Só responde quem vê a pesquisa: perfil de quem criou ligado e, se privado, seguido. Quem criou não responde a própria (HTTP 403, `SOCIAL_ANSWER_OWN`); a versão 11 tirou essa recusa. As respostas não consomem cota nem tocam ranking e Elo.
 - **Muda a versão 7: insights com soma.** Quem criou vê quantas pessoas responderam, quantas rodadas e o ranking somado da pesquisa dela. O ranking só conta pessoas em blocos de 5, pela ordem da primeira resposta, e cada bloco é congelado quando fecha: entram só as rodadas respondidas até a primeira resposta da quinta pessoa do bloco. Com menos de 5 pessoas, o ranking vem vazio. Uma rodada nova de quem já está no ranking muda a contagem de rodadas e não muda o ranking, então duas leituras seguidas não isolam a escolha de uma pessoa. Ninguém além de quem criou vê essa soma. As pesquisas do site continuam sem soma, e o [gate de publicação agregada](../legal/AGGREGATE_PUBLICATION_GATE.md) continua valendo para elas.
 - A atividade de quem criou diz quem respondeu (nome de perfil, se o perfil estiver ligado), nunca o que respondeu.
 - Denúncia: uma por conta e pesquisa. A equipe tira do ar pelo script `back/scripts/social-takedown.mjs`, sem rota na API. Apagar remove as fotos do banco; as respostas imutáveis ficam.
@@ -152,6 +152,17 @@ A versão 10 troca as telas de quatro cartas e a final pelo duelo de duas fotos 
 - **Muda as versões 8 e 9:** os blocos de 5 pessoas, do resultado geral e dos insights de quem criou, passam a ser de quem escolheu ao menos uma foto. Quem só pulou aparece na contagem de quem respondeu e fica fora dos blocos: assim a soma nunca é a escolha de menos de 5 pessoas. Nos insights, a ordem do bloco é a da primeira rodada com escolha de cada pessoa, e o bloco fecha nesse instante.
 - Banco: migração só de acréscimo, `2026-12-04-photo-survey-duels-v1`, com a coluna `super_ids` em `photo_survey_responses` e `photo_survey_round_responses`.
 - Os smokes `back/scripts/photo-survey-smoke.mjs`, `cpf-registration-smoke.mjs`, `profile-smoke.mjs` e `social-smoke.mjs` provam estas regras num PostgreSQL de verdade.
+
+
+## Quem criou responde a própria pesquisa (versão 11)
+
+A versão 11 deixa quem criou responder a pesquisa dela ([ICM 84] #369, decisão 0013).
+
+- **Muda a versão 8:** a recusa HTTP 403, `SOCIAL_ANSWER_OWN`, sai. Quem criou sorteia, responde e lê o próprio resultado com as mesmas regras de quem responde a pesquisa de outra pessoa: sessão, cadastro com CPF, sorteio do servidor, recibo único, uma resposta por lote. A pesquisa tirada do ar segue sem voto para todos.
+- **Os insights não contam quem criou.** A contagem de pessoas, a de rodadas e o ranking somado deixam de fora as respostas de quem criou, pela identidade dela (o jogador e os incorporados a ele). O bloco de 5 continua sendo de 5 outras pessoas.
+- **A ordem do feed também não.** As respostas das últimas 24 horas que fazem a pesquisa subir no feed de quem segue e nas indicações não contam as de quem criou.
+- A resposta de quem criou não gera item na atividade dela.
+- O smoke `back/scripts/social-smoke.mjs` prova estas regras num PostgreSQL de verdade.
 
 ## Origem e proxy
 

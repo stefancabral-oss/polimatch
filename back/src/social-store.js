@@ -365,11 +365,18 @@ export function socialStore({
 
   async function responsesSince(client, surveyIds, since) {
     if (!surveyIds.length) return new Map();
-    const result = await client.query(`SELECT survey_id, count(*)::integer AS total FROM (
-        SELECT survey_id FROM photo_survey_responses WHERE survey_id = ANY($1::text[]) AND responded_at > $2
+    // As respostas de quem criou não contam (ICM 84, #369): responder a
+    // própria pesquisa não a faz subir no feed de quem segue.
+    const result = await client.query(`SELECT a.survey_id, count(*)::integer AS total FROM (
+        SELECT survey_id, player_id FROM photo_survey_responses WHERE survey_id = ANY($1::text[]) AND responded_at > $2
         UNION ALL
-        SELECT survey_id FROM photo_survey_round_responses WHERE survey_id = ANY($1::text[]) AND responded_at > $2
-      ) answers GROUP BY survey_id`, [surveyIds, since]);
+        SELECT survey_id, player_id FROM photo_survey_round_responses WHERE survey_id = ANY($1::text[]) AND responded_at > $2
+      ) a
+      JOIN created_surveys c ON c.id::text = a.survey_id
+      LEFT JOIN player_history_links l ON l.source_player_id = a.player_id
+      LEFT JOIN player_identities i ON i.player_id = COALESCE(l.player_id, a.player_id) AND i.provider = c.provider AND i.subject = c.subject
+      WHERE i.player_id IS NULL
+      GROUP BY a.survey_id`, [surveyIds, since]);
     return new Map(result.rows.map((row) => [row.survey_id, Number(row.total)]));
   }
 
@@ -440,11 +447,11 @@ export function socialStore({
       requireRegistration: async (client, playerId) => {
         if (!(await hasRegistration(client, playerId))) throw registrationRequiredError();
         const viewer = await accountOf(client, playerId);
-        const { row: current, mine } = await visibleSurvey(client, viewer, surveyId);
+        // Quem criou também responde (ICM 84, #369), com as mesmas regras. As
+        // respostas dela ficam fora dos insights e das respostas das últimas
+        // 24 h do feed: ver `surveyInsights` e `responsesSince`.
+        const { row: current } = await visibleSurvey(client, viewer, surveyId);
         if (current.status !== "active") throw surveyNotFound();
-        // Quem criou não responde a própria pesquisa: as respostas dela, que
-        // ela conhece, não entram no ranking somado dos insights.
-        if (mine) throw socialError("quem criou não responde a própria pesquisa", 403, "SOCIAL_ANSWER_OWN");
       },
     });
     return { row, engine };
@@ -857,7 +864,8 @@ export function socialStore({
     /**
      * O resultado da própria pessoa na pesquisa criada (ICM 81, #360): o mesmo
      * de `GET /api/photo-surveys/:id/result`, só com as escolhas dela. As
-     * recusas são as do sorteio (sessão, cadastro, quem vê, quem criou).
+     * recusas são as do sorteio (sessão, cadastro, quem vê). Quem criou
+     * também tem o dela (ICM 84, #369).
      */
     async createdSurveyResult(recoveryKey, surveyId) {
       const { row, engine } = await createdSurveyEngine(surveyId);
@@ -867,14 +875,16 @@ export function socialStore({
     /**
      * Insights de quem criou (escolha 4): pessoas, rodadas e ranking somado em
      * blocos de 5 pessoas. Cada pessoa é a identidade (jogador mais os
-     * incorporados a ele), e em cada rodada vale a resposta mais antiga.
+     * incorporados a ele), e em cada rodada vale a resposta mais antiga. As
+     * respostas de quem criou ficam de fora (ICM 84, #369): ela as conhece, e
+     * com elas o bloco de 5 seria a soma de 4 outras pessoas.
      */
     async surveyInsights(recoveryKey, surveyId) {
       return withClient(async (client) => {
-        const { account } = await actor(client, recoveryKey, { account: true });
+        const { player, account } = await actor(client, recoveryKey, { account: true });
         const row = await createdSurveyRow(client, surveyId);
         if (!sameAccount(row, account)) throw surveyNotFound();
-        const people = await surveyPeople(client, row.id);
+        const people = await surveyPeople(client, row.id, null, player.id);
         const definition = createdPhotoSurvey({ id: row.id, title: row.title, photoIds: row.photo_ids });
         const summary = insightsSummary(definition, people);
         return { surveyId: row.id, status: row.status, ...summary };
