@@ -19,8 +19,14 @@ import { photoSurveyStore } from "./photo-survey-store.js";
 // back/scripts/photo-survey-smoke.mjs.
 
 const NOW = new Date("2026-11-26T15:00:00.000Z");
-const POLITICS = photoSurveyById("politica-2026-01");
-const CLOTHES = photoSurveyById("roupas-demo-01");
+// As pesquisas do site passaram ao duelo de duas fotos (ICM 83, #367). Os
+// testes das rodadas de quatro fotos e final seguem valendo para as rodadas
+// já gravadas e para o aplicativo antigo: rodam sobre cópias no formato
+// antigo. Os testes do duelo, no fim do arquivo, usam as pesquisas de verdade.
+const DUEL = photoSurveyById("politica-2026-01");
+const LEGACY_SURVEYS = PHOTO_SURVEYS.map((survey) => Object.freeze({ ...survey, groupSize: 4 }));
+const POLITICS = LEGACY_SURVEYS.find((survey) => survey.id === "politica-2026-01");
+const CLOTHES = LEGACY_SURVEYS.find((survey) => survey.id === "roupas-demo-01");
 const WINDOWED = Object.freeze({
   ...POLITICS,
   id: "teste-janela",
@@ -41,7 +47,7 @@ function seededRandomInt(seed) {
   };
 }
 
-function setup({ surveys = [...PHOTO_SURVEYS, WINDOWED], seed = 75 } = {}) {
+function setup({ surveys = [...LEGACY_SURVEYS, WINDOWED], seed = 75 } = {}) {
   const db = createPhotoSurveyMemoryDb();
   const clock = { now: NOW };
   const build = (list) => photoSurveyStore({
@@ -110,7 +116,7 @@ test("sem round: a resposta grava uma vez, repete sem gravar e recusa outra esco
   assert.equal(created.status, "created");
   assert.deepEqual(created.survey, first.survey);
   assert.deepEqual(created.draw, first.draw);
-  assert.deepEqual(created.response, { answerId, pickIds, championId: pickIds[3], respondedAt: NOW.toISOString() });
+  assert.deepEqual(created.response, { answerId, pickIds, championId: pickIds[3], superIds: [], respondedAt: NOW.toISOString() });
   assert.equal(created.round, 1);
   assert.deepEqual(created.progress, { answeredRounds: 1, seenPairs: 30, totalPairs: 190, canContinue: true });
   assert.deepEqual(created.lastAnswered, { round: 1, response: created.response });
@@ -120,7 +126,7 @@ test("sem round: a resposta grava uma vez, repete sem gravar e recusa outra esco
     status: "created",
     survey: publicPhotoSurvey(POLITICS, NOW),
     draw: first.draw,
-    response: { answerId, pickIds, championId: pickIds[3], respondedAt: NOW.toISOString() },
+    response: { answerId, pickIds, championId: pickIds[3], superIds: [], respondedAt: NOW.toISOString() },
   });
 
   // O mesmo pedido de novo, e a mesma escolha com outro recibo: o recibo original.
@@ -273,7 +279,7 @@ test("pela rota, quem não manda os campos novos recebe os corpos de antes mais 
     const answerId = randomUUID();
     const created = await post("response", { answerId, pickIds, championId: pickIds[1] });
     assert.equal(created.status, 200);
-    const response = { answerId, pickIds, championId: pickIds[1], respondedAt: NOW.toISOString() };
+    const response = { answerId, pickIds, championId: pickIds[1], superIds: [], respondedAt: NOW.toISOString() };
     assert.deepEqual(created.body, {
       status: "created",
       survey: drawn.body.survey,
@@ -399,11 +405,11 @@ test("uma resposta por rodada: grava, repete sem gravar e recusa outra escolha",
   assert.equal(created.status, "created");
   assert.equal(created.round, 2);
   assert.deepEqual(created.draw, second.draw);
-  assert.deepEqual(created.response, { answerId: request.answerId, pickIds, championId: pickIds[2], respondedAt: NOW.toISOString() });
+  assert.deepEqual(created.response, { answerId: request.answerId, pickIds, championId: pickIds[2], superIds: [], respondedAt: NOW.toISOString() });
   assert.equal(created.progress.answeredRounds, 2);
   assert.deepEqual(db.rows("roundResponses"), [{
     survey_id: POLITICS.id, player_id: ana.id, round: 2, answer_id: request.answerId,
-    shown_ids: second.draw.groups.flat(), pick_ids: pickIds, champion_id: pickIds[2], responded_at: NOW,
+    shown_ids: second.draw.groups.flat(), pick_ids: pickIds, champion_id: pickIds[2], super_ids: [], responded_at: NOW,
   }]);
 
   // Repetição idempotente da rodada 2: com o mesmo recibo ou com outro, o recibo original.
@@ -605,7 +611,7 @@ test("lastAnswered é a última rodada que a pessoa respondeu: a devolvida, ou a
   assert.equal(second.response, null);
   assert.deepEqual(second.lastAnswered, { round: 1, response: one.response });
   assert.deepEqual(Object.keys(second.lastAnswered), ["round", "response"]);
-  assert.deepEqual(Object.keys(second.lastAnswered.response), ["answerId", "pickIds", "championId", "respondedAt"]);
+  assert.deepEqual(Object.keys(second.lastAnswered.response), ["answerId", "pickIds", "championId", "superIds", "respondedAt"]);
   assert.deepEqual((await store.photoSurveyDraw(ana.key, WINDOWED.id)).lastAnswered, second.lastAnswered, "sem next também");
   // A repetição da rodada 1 com a rodada 2 aberta também diz que a última respondida é a 1.
   const replayOpen = await store.photoSurveyRespond(body(ana, WINDOWED.id, { pickIds: one.response.pickIds, championId: one.response.championId, round: 1 }));
@@ -825,9 +831,9 @@ test("o sorteio e a resposta não devolvem soma de respostas", async () => {
     assert.deepEqual(Object.keys(rest.progress), ["answeredRounds", "seenPairs", "totalPairs", "canContinue"]);
     assert.ok(rest.progress.answeredRounds <= 2, "o progresso é de uma pessoa: três pessoas responderam, e ele não passa das rodadas dela");
     assert.deepEqual(Object.keys(rest.lastAnswered), ["round", "response"]);
-    assert.deepEqual(Object.keys(rest.lastAnswered.response), ["answerId", "pickIds", "championId", "respondedAt"]);
+    assert.deepEqual(Object.keys(rest.lastAnswered.response), ["answerId", "pickIds", "championId", "superIds", "respondedAt"]);
   }
-  assert.deepEqual(Object.keys(answered.response), ["answerId", "pickIds", "championId", "respondedAt"]);
+  assert.deepEqual(Object.keys(answered.response), ["answerId", "pickIds", "championId", "superIds", "respondedAt"]);
 });
 
 test("as telas de uma rodada nova vêm do gerador do servidor, não do pedido", async () => {
@@ -890,6 +896,172 @@ test("as tabelas das rodadas nascem na subida da API, junto das da rodada 1, sem
   assert.ok(sql.includes("FOREIGN KEY (survey_id, player_id, round) REFERENCES photo_survey_round_draws (survey_id, player_id, round)"));
   assert.equal((sql.match(/answer_id uuid NOT NULL UNIQUE/g) || []).length, 2);
   assert.ok(sql.includes("('2026-11-13-photo-survey-v1')") && sql.includes("('2026-11-26-photo-survey-rounds-v1')"));
-  // Migração só aditiva: nada altera nem apaga tabela, coluna ou linha.
-  assert.doesNotMatch(sql, /ALTER TABLE|DROP TABLE|DROP COLUMN|TRUNCATE|DELETE FROM|UPDATE\s+photo_survey/);
+  // Duelo (ICM 83): a única alteração é a coluna nova dos superlikes, com
+  // padrão vazio, nas duas tabelas de respostas.
+  assert.ok(sql.includes("('2026-12-04-photo-survey-duels-v1')"));
+  const alters = sql.match(/ALTER TABLE[^;]*;/g) || [];
+  assert.deepEqual(alters, [
+    "ALTER TABLE photo_survey_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';",
+    "ALTER TABLE photo_survey_round_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';",
+  ]);
+  // Migração só aditiva: nada apaga tabela, coluna ou linha, nem muda linha gravada.
+  assert.doesNotMatch(sql, /DROP TABLE|DROP COLUMN|ALTER COLUMN|RENAME|TRUNCATE|DELETE FROM|UPDATE\s+photo_survey/);
+});
+
+// --- Duelo de duas fotos (ICM 83, #367) ---
+
+const duelSetup = (options) => setup({ surveys: PHOTO_SURVEYS, ...options });
+const duelsOf = (drawn) => drawn.draw.groups;
+
+test("duelo: o sorteio traz oito duplas de cartas diferentes, e a resposta grava escolha, pulo e superlike", async () => {
+  const { db, store } = duelSetup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  assert.equal(first.survey.groupSize, 2);
+  assert.deepEqual(duelsOf(first).map((duel) => duel.length), [2, 2, 2, 2, 2, 2, 2, 2]);
+  assert.equal(new Set(duelsOf(first).flat()).size, 16);
+  assert.deepEqual(first.progress, { answeredRounds: 0, seenPairs: 0, totalPairs: 190, canContinue: false });
+
+  // Escolhe a primeira foto de cada duelo, pula o terceiro e dá superlike
+  // no sexto e no segundo, mandados fora da ordem.
+  const pickIds = duelsOf(first).map((duel, index) => (index === 2 ? "" : duel[0]));
+  const answerId = randomUUID();
+  const request = { recoveryKey: ana.key, surveyId: DUEL.id, answerId, pickIds, superIds: [pickIds[5], pickIds[1]], round: 1 };
+  const created = await store.photoSurveyRespond(request);
+  assert.equal(created.status, "created");
+  assert.deepEqual(created.response, {
+    answerId, pickIds, championId: "", superIds: [pickIds[1], pickIds[5]], respondedAt: NOW.toISOString(),
+  });
+  assert.deepEqual(db.rows("responses"), [{
+    survey_id: DUEL.id, player_id: ana.id, answer_id: answerId, shown_ids: duelsOf(first).flat(),
+    pick_ids: pickIds, champion_id: "", super_ids: [pickIds[1], pickIds[5]], responded_at: NOW,
+  }]);
+  // Cada duelo visto é uma dupla vista, inclusive o pulado.
+  assert.deepEqual(created.progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+
+  // A mesma resposta de novo, com os superlikes em outra ordem: o recibo original.
+  for (const repeat of [request, { ...request, answerId: randomUUID(), superIds: [pickIds[1], pickIds[5]] }]) {
+    assert.deepEqual(await store.photoSurveyRespond(repeat), { ...created, status: "alreadyProcessed" });
+  }
+  // Outra escolha, ou os mesmos duelos com outro superlike: não regrava.
+  const otherPicks = duelsOf(first).map((duel) => duel[1]);
+  for (const other of [{ pickIds: otherPicks, superIds: [] }, { pickIds, superIds: [pickIds[0]] }, { pickIds, superIds: [] }]) {
+    await rejectsWith(store.photoSurveyRespond({ ...request, answerId: randomUUID(), ...other }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
+  }
+  assert.equal(db.counts().responses, 1);
+});
+
+test("duelo: o resultado da pessoa soma 1 ponto por duelo vencido e 3 com superlike", async () => {
+  const { db, store } = duelSetup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  const pickIds = duelsOf(first).map((duel, index) => (index === 7 ? "" : duel[1]));
+  await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds, superIds: [pickIds[0]], round: 1 }));
+  const result = await store.photoSurveyResult(ana.key, DUEL.id);
+  assert.equal(result.answeredRounds, 1);
+  assert.equal(result.seenAll, false);
+  assert.deepEqual(result.ranking.map((entry) => [entry.cardId, entry.points, entry.superLikes]), [
+    [pickIds[0], 3, 1],
+    ...DUEL.cardIds.filter((id) => pickIds.slice(1, 7).includes(id)).map((id) => [id, 1, 0]),
+  ]);
+});
+
+test("duelo: o aplicativo de antes manda uma campeã, e ela vale como superlike", async () => {
+  const { db, store } = duelSetup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  const pickIds = duelsOf(first).map((duel) => duel[0]);
+  const request = body(ana, DUEL.id, { pickIds, championId: pickIds[4] });
+  const created = await store.photoSurveyRespond(request);
+  assert.equal(created.response.championId, "");
+  assert.deepEqual(created.response.superIds, [pickIds[4]]);
+  // A repetição do aplicativo de antes, com a mesma campeã, é a mesma resposta.
+  assert.equal((await store.photoSurveyRespond({ ...request, answerId: randomUUID() })).status, "alreadyProcessed");
+  await rejectsWith(store.photoSurveyRespond({ ...request, answerId: randomUUID(), championId: pickIds[0] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
+});
+
+test("duelo: recusa escolha fora do duelo, lista de tamanho errado e superlike em foto não escolhida", async () => {
+  const { db, store } = duelSetup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  const duels = duelsOf(first);
+  const pickIds = duels.map((duel) => duel[0]);
+  const refuse = (extra, reason) => rejectsWith(
+    store.photoSurveyRespond(body(ana, DUEL.id, { pickIds, round: 1, ...extra })), 400, "PHOTO_SURVEY_RESPONSE_INVALID", reason,
+  );
+  await refuse({ pickIds: [duels[1][0], ...pickIds.slice(1)] }, "pick-outside-group");
+  await refuse({ pickIds: pickIds.slice(0, 7) }, "picks");
+  await refuse({ pickIds: [null, ...pickIds.slice(1)] }, "picks");
+  await refuse({ superIds: [duels[0][1]] }, "supers");
+  await refuse({ superIds: [pickIds[0], pickIds[0]] }, "supers");
+  await refuse({ superIds: "todas" }, "supers");
+  await refuse({ championId: duels[0][1] }, "champion");
+  assert.equal(db.counts().responses, 0);
+  // Pular todos os duelos é uma resposta válida: nada pontua, tudo conta como visto.
+  const skipped = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds: duels.map(() => ""), round: 1 }));
+  assert.equal(skipped.status, "created");
+  assert.equal(skipped.progress.seenPairs, 8);
+  assert.deepEqual((await store.photoSurveyResult(ana.key, DUEL.id)).ranking, []);
+});
+
+test("duelo: as rodadas seguintes só trazem duelos novos, até a pessoa ver os 190", async () => {
+  const { db, store } = duelSetup({ seed: 83 });
+  const ana = db.addPlayer();
+  const seen = new Set();
+  let drawn = await store.photoSurveyDraw(ana.key, DUEL.id);
+  let last = null;
+  for (let round = 1; round <= 200; round += 1) {
+    assert.equal(drawn.round, round);
+    const duels = duelsOf(drawn);
+    assert.ok(duels.length >= 1 && duels.length <= 8, `rodada ${round}: ${duels.length} duelos`);
+    assert.ok(duels.every((duel) => duel.length === 2));
+    assert.equal(new Set(duels.flat()).size, duels.length * 2, "nenhuma carta em dois duelos da mesma rodada");
+    for (const [a, b] of duels) {
+      assert.ok(!seen.has(pairKey(a, b)), `rodada ${round}: duelo repetido`);
+      seen.add(pairKey(a, b));
+    }
+    last = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds: duels.map((duel) => duel[round % 2]), round }));
+    assert.equal(last.progress.seenPairs, seen.size);
+    if (!last.progress.canContinue) break;
+    drawn = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
+  }
+  assert.equal(seen.size, 190);
+  assert.equal(last.progress.canContinue, false);
+  assert.equal((await store.photoSurveyResult(ana.key, DUEL.id)).seenAll, true);
+  // Sem dupla por ver, `next` devolve a última rodada respondida.
+  const after = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
+  assert.equal(after.round, last.round);
+  assert.deepEqual(after.response, last.response);
+});
+
+test("duelo: a rodada de quatro fotos já gravada segue valendo depois que a pesquisa vira duelo", async () => {
+  const db = createPhotoSurveyMemoryDb();
+  const build = (surveys) => photoSurveyStore({
+    pool: db.pool, findPlayer: db.findPlayer, requireRegistration: db.requireRegistration,
+    clock: () => NOW, surveys, randomInt: seededRandomInt(7),
+  });
+  const ana = db.addPlayer();
+  const before = build(LEGACY_SURVEYS);
+  const first = await before.photoSurveyDraw(ana.key, POLITICS.id);
+  const oldPicks = picksOf(first.draw);
+  const old = await before.photoSurveyRespond(body(ana, POLITICS.id, { pickIds: oldPicks, championId: oldPicks[2] }));
+  assert.equal(old.progress.seenPairs, 30);
+
+  // A mesma pesquisa, agora no formato de duelo.
+  const store = build(PHOTO_SURVEYS);
+  const now = await store.photoSurveyDraw(ana.key, DUEL.id);
+  assert.equal(now.round, 1);
+  assert.deepEqual(now.draw.groups.map((group) => group.length), [4, 4, 4, 4], "a rodada gravada volta com as telas em que foi respondida");
+  assert.deepEqual(now.response, old.response);
+  assert.deepEqual(now.progress, { answeredRounds: 1, seenPairs: 30, totalPairs: 190, canContinue: true });
+  const result = await store.photoSurveyResult(ana.key, DUEL.id);
+  assert.equal(result.ranking[0].cardId, oldPicks[2]);
+  assert.equal(result.ranking[0].points, 4);
+
+  // A rodada seguinte já é de duelos, sem repetir dupla da rodada antiga.
+  const second = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
+  assert.equal(second.round, 2);
+  assert.ok(second.draw.groups.every((group) => group.length === 2));
+  const seen = seenPairKeys(POLITICS, [{ shownIds: first.draw.groups.flat(), pickIds: oldPicks, championId: oldPicks[2] }]);
+  assert.ok(second.draw.groups.every(([a, b]) => !seen.has(pairKey(a, b))));
 });

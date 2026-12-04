@@ -205,10 +205,12 @@ test("a grade do perfil é a mesma marcação no perfil público e em Meu perfil
   assert.doesNotMatch(myPage, /Ver como os outros veem/, "sai o botão de ver como os outros veem");
 });
 
-test("Como funciona diz que a escolha da final registra a rodada (ICM 77)", () => {
+test("Como funciona fala do duelo de duas fotos, do pular e do superlike (ICM 83)", () => {
   const page = readFileSync(new URL("../como-funciona.html", import.meta.url), "utf8");
-  assert.match(page, /<li><b>3<\/b><span>São quatro telas e uma final; a escolha da final registra a rodada\.<\/span><\/li>/);
-  assert.match(page, /<li><b>4<\/b><span>Dá para voltar e trocar até a final\.<\/span><\/li>/);
+  assert.match(page, /<li><b>2<\/b><span>Aparecem duas fotos por vez: toque na que você prefere\.<\/span><\/li>/);
+  assert.match(page, /<li><b>3<\/b><span>Não quer escolher\? Pule\. Gostou muito\? Dê um superlike, que vale mais\.<\/span><\/li>/);
+  assert.match(page, /<li><b>4<\/b><span>Dá para voltar ao duelo anterior e trocar de pesquisa quando quiser\.<\/span><\/li>/);
+  assert.doesNotMatch(page, /quatro telas|final/);
   assert.doesNotMatch(page, /confirma/);
 });
 

@@ -94,5 +94,5 @@ test("todo roteiro de app/e2e roda no CI", () => {
   const reachedByCi = reach(runsInCi);
   const idle = walk(at("app/e2e")).filter((file) => !reachedByCi.has(file)).map(relative).sort();
   assert.deepEqual(idle, [], `roteiros que o CI não roda:\n${idle.join("\n")}`);
-  assert.deepEqual([...runsInCi].map(relative).sort(), ["app/e2e/client-error-report.mjs", "app/e2e/photo-survey.mjs", "app/e2e/site-shell.mjs", "app/e2e/social.mjs"]);
+  assert.deepEqual([...runsInCi].map(relative).sort(), ["app/e2e/client-error-report.mjs", "app/e2e/photo-duel.mjs", "app/e2e/photo-survey.mjs", "app/e2e/site-shell.mjs", "app/e2e/social.mjs"]);
 });

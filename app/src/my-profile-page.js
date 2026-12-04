@@ -366,7 +366,7 @@ async function savePrivacy(checked) {
   render({ target: "#pf-private" });
 }
 
-const mixMarkup = () => `<h2 class="ps-me-title">Votação</h2><label class="ps-check ps-mix"><input type="checkbox" id="pf-mix"${mixEnabled() ? " checked" : ""}><span>Misturar pesquisas: a próxima rodada pode ser de outra pesquisa.</span></label>`;
+const mixMarkup = () => `<h2 class="ps-me-title">Votação</h2><label class="ps-check ps-mix"><input type="checkbox" id="pf-mix"${mixEnabled() ? " checked" : ""}><span>Misturar pesquisas: de tempos em tempos, os duelos passam para outra pesquisa aberta.</span></label>`;
 
 main.addEventListener("change", (event) => {
   if (event.target.id === "pf-private") {

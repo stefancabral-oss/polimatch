@@ -53,11 +53,11 @@ test("pesquisa criada: título de 1 a 80 e de 4 a 20 fotos sem repetir", () => {
   }
 });
 
-test("o sorteio da criada é o total arredondado para baixo a múltiplo de 4", () => {
-  assert.deepEqual([4, 5, 7, 8, 11, 12, 19, 20].map(createdSurveyDrawSize), [4, 4, 4, 8, 8, 12, 16, 20]);
+test("o sorteio da criada é o total arredondado para baixo a número par, em duelos de 2", () => {
+  assert.deepEqual([4, 5, 7, 8, 11, 12, 19, 20].map(createdSurveyDrawSize), [4, 4, 6, 8, 10, 12, 18, 20]);
   for (let count = 4; count <= 20; count += 1) {
     const survey = createdPhotoSurvey({ id: uuid(99), title: "Qual?", photoIds: photos(count) });
-    assert.equal(survey.groupSize, 4);
+    assert.equal(survey.groupSize, 2);
     assert.equal(survey.drawSize, createdSurveyDrawSize(count));
     assert.equal(survey.question, "Qual?");
     assert.deepEqual([...survey.cardIds], [...photos(count)].sort());
@@ -65,8 +65,8 @@ test("o sorteio da criada é o total arredondado para baixo a múltiplo de 4", (
     let seed = count;
     const shown = drawCards(survey, (limit) => (seed += 7) % limit);
     assert.equal(shown.length, survey.drawSize);
-    const picks = drawGroups(shown, 4).map((group) => group[0]);
-    assert.equal(validateBracket(survey, shown, { pickIds: picks, championId: picks.at(-1) }).ok, true);
+    const picks = drawGroups(shown, 2).map((group) => group[0]);
+    assert.equal(validateBracket(survey, shown, { pickIds: picks, superIds: [picks.at(-1)] }).ok, true);
   }
 });
 
@@ -135,7 +135,7 @@ test("insights: pessoas e rodadas sempre; ranking somado só em blocos de 5 pess
   assert.deepEqual([summary.people, summary.rounds, summary.rankedPeople], [7, 9, 5]);
   assert.equal(summary.ranking[0].cardId, a);
   assert.deepEqual(Object.keys(summary).sort(), ["people", "rankedPeople", "ranking", "rounds"]);
-  for (const entry of summary.ranking) assert.deepEqual(Object.keys(entry), ["cardId", "points", "finalWins", "screenWins"]);
+  for (const entry of summary.ranking) assert.deepEqual(Object.keys(entry), ["cardId", "points", "finalWins", "screenWins", "superLikes"]);
   assert.deepEqual(insightsSummary(survey, []), { people: 0, rounds: 0, rankedPeople: 0, ranking: [] });
 
   // O bloco congela quando fecha: uma rodada nova de quem já está no ranking

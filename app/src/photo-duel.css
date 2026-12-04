@@ -1,0 +1,305 @@
+/* Duelo de duas fotos (ICM 83, #367, decisão 0012).
+   Duas fotos lado a lado, no meio da altura livre, e a barra com os quatro
+   botões presa ao pé da tela: voltar, pular, superlike e trocar de pesquisa.
+   Este arquivo entra depois de photo-survey.css e de site-menu.css: as regras
+   daqui valem sobre as da grade de quatro cartas. */
+
+.ps-shell {
+  /* Altura da tela do duelo que não é foto: cabeçalho, pergunta e barra. */
+  --ps-duel-chrome: 316px;
+  --ps-skip: #e5484d;
+  --ps-super: #2563eb;
+}
+
+body.pm-has-tabbar .ps-shell {
+  --ps-duel-chrome: 292px;
+}
+
+/* Com aviso na tela, as fotos encolhem o tanto que o aviso ocupa. */
+.ps-shell .ps-main:has(.ps-notice:not([hidden])) {
+  --ps-duel-chrome: 412px;
+}
+
+body.pm-has-tabbar .ps-shell .ps-main:has(.ps-notice:not([hidden])) {
+  --ps-duel-chrome: 388px;
+}
+
+.ps-shell .ps-grid--duel {
+  grid-template-columns: 1fr 1fr;
+  /* A largura acompanha a altura livre: as duas fotos cabem sem rolar. As
+     regras da grade de quatro cartas são mais específicas (rodapé, aviso):
+     aqui a medida do duelo vale sobre todas. */
+  max-width: max(168px, calc((var(--ps-view) - var(--ps-duel-chrome)) * 1.4286 + 12px)) !important;
+}
+
+/* As fotos ficam no meio do espaço entre a pergunta e a barra. */
+.ps-shell .ps-main--play .ps-grid--duel {
+  margin-top: auto;
+  margin-bottom: auto;
+  padding: 14px 0;
+}
+
+/* Superlike armado: as duas fotos ganham o contorno da estrela. */
+.ps-grid--duel.is-super button.ps-card:not(:disabled) {
+  outline: 2px solid color-mix(in srgb, var(--ps-super) 45%, transparent);
+  outline-offset: 3px;
+}
+
+/* A foto que levou superlike: contorno e selo azuis, com a estrela. */
+.ps-shell button.ps-card.ps-card--super[aria-pressed="true"] {
+  outline-color: var(--ps-super);
+}
+
+.ps-shell button.ps-card.ps-card--super[aria-pressed="true"]::after {
+  content: "★";
+  background: var(--ps-super);
+  font-size: 15px;
+}
+
+/* A barra de botões ------------------------------------------------------- */
+
+.ps-actions {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 16px;
+  min-height: 104px;
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+
+body.pm-has-tabbar .ps-actions {
+  min-height: 94px;
+  padding-bottom: 8px;
+}
+
+.ps-act {
+  appearance: none;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  width: 66px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--ps-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ps-act i {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  /* Os dois botões menores ficam na linha do meio dos maiores. */
+  margin: 6px 0;
+  border: 1px solid var(--ps-line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ps-ink);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 6px 16px rgba(16, 24, 40, 0.08);
+  transition: transform 0.12s ease, background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.ps-act svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ps-act--skip i,
+.ps-act--super i {
+  width: 60px;
+  height: 60px;
+  margin: 0;
+}
+
+.ps-act--skip svg,
+.ps-act--super svg {
+  width: 28px;
+  height: 28px;
+}
+
+.ps-act--skip i {
+  color: var(--ps-skip);
+}
+
+.ps-act--super i {
+  color: var(--ps-super);
+}
+
+.ps-act--super[aria-pressed="true"] {
+  color: var(--ps-super);
+}
+
+.ps-act--super[aria-pressed="true"] i {
+  border-color: var(--ps-super);
+  background: var(--ps-super);
+  color: #fff;
+}
+
+.ps-act--super[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+
+.ps-act:not(:disabled):active i {
+  transform: scale(0.93);
+}
+
+.ps-act:focus-visible {
+  outline: none;
+}
+
+.ps-act:focus-visible i {
+  outline: 3px solid var(--ps-ink);
+  outline-offset: 3px;
+}
+
+.ps-act:disabled {
+  cursor: default;
+  color: #c4c9d1;
+}
+
+.ps-act:disabled i {
+  color: #c4c9d1;
+  box-shadow: none;
+}
+
+/* Telas baixas: a barra encolhe para as duas fotos continuarem à vista. */
+@media (max-height: 600px) {
+  .ps-shell,
+  body.pm-has-tabbar .ps-shell {
+    --ps-duel-chrome: 236px;
+  }
+
+  .ps-shell .ps-main:has(.ps-notice:not([hidden])),
+  body.pm-has-tabbar .ps-shell .ps-main:has(.ps-notice:not([hidden])) {
+    --ps-duel-chrome: 326px;
+  }
+
+  .ps-shell .ps-main--play .ps-grid--duel {
+    padding: 8px 0;
+  }
+
+  .ps-actions,
+  body.pm-has-tabbar .ps-actions {
+    gap: 12px;
+    min-height: 0;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .ps-act i {
+    width: 40px;
+    height: 40px;
+    margin: 4px 0;
+  }
+
+  .ps-act--skip i,
+  .ps-act--super i {
+    width: 48px;
+    height: 48px;
+    margin: 0;
+  }
+
+  .ps-act--skip svg,
+  .ps-act--super svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Trocar de pesquisa: uma folha que sobe do pé da tela --------------------- */
+
+/* Fica fora de .ps-shell, como a prévia da imagem: as cores são repetidas. */
+.ps-switch {
+  --ps-green: #08805a;
+  --ps-ink: #111418;
+  --ps-muted: #6b7280;
+  --ps-line: #e5e7eb;
+  --ps-soft: #f3f4f6;
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 440px;
+  max-height: 86vh;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: #fff;
+  color: var(--ps-ink);
+  overflow-y: auto;
+  box-shadow: 0 -8px 30px rgba(16, 24, 40, 0.18);
+}
+
+.ps-switch * {
+  box-sizing: border-box;
+}
+
+.ps-switch:not([open]) {
+  display: none;
+}
+
+.ps-switch::backdrop {
+  background: rgba(17, 20, 24, 0.45);
+}
+
+.ps-switch-body {
+  display: grid;
+  gap: 8px;
+  padding: 22px max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.ps-switch-title {
+  margin: 0 0 2px;
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+}
+
+.ps-switch-list {
+  display: grid;
+}
+
+.ps-switch .ps-survey > i {
+  flex: none;
+  font-style: normal;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ps-muted);
+}
+
+.ps-switch-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ps-switch-foot .ps-link:only-child {
+  margin-left: auto;
+  padding-right: 0;
+}
+
+.ps-switch-foot .ps-link:last-child {
+  padding-right: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-act i {
+    transition: none;
+  }
+}

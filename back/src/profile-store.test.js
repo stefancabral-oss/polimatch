@@ -14,9 +14,15 @@ import { checkProfileUpdate, profileStore } from "./profile-store.js";
 
 const NOW = new Date("2026-11-26T15:00:00.000Z");
 const LATER = new Date("2026-11-26T16:00:00.000Z");
-const POLITICS = photoSurveyById("politica-2026-01");
-const CELEBRITIES = photoSurveyById("famosos-01");
-const CLOTHES = photoSurveyById("roupas-demo-01");
+// As pesquisas do site passaram ao duelo de duas fotos (ICM 83, #367). Estes
+// testes provam a conta das rodadas de quatro fotos e final, que seguem
+// valendo para o que já foi gravado: rodam sobre cópias no formato antigo.
+// O duelo é provado em photo-survey-store.test.js e no fim deste arquivo.
+const LEGACY_SURVEYS = PHOTO_SURVEYS.map((survey) => Object.freeze({ ...survey, groupSize: 4 }));
+const legacy = (id) => photoSurveyById(id, LEGACY_SURVEYS);
+const POLITICS = legacy("politica-2026-01");
+const CELEBRITIES = legacy("famosos-01");
+const CLOTHES = legacy("roupas-demo-01");
 const CLOSED = Object.freeze({ ...POLITICS, id: "teste-fechada", opensAt: "2026-11-01T03:00:00.000Z", closesAt: "2026-11-02T03:00:00.000Z" });
 
 function seededRandomInt(seed) {
@@ -30,7 +36,7 @@ function seededRandomInt(seed) {
   };
 }
 
-function setup({ surveys = PHOTO_SURVEYS } = {}) {
+function setup({ surveys = LEGACY_SURVEYS } = {}) {
   const db = createPhotoSurveyMemoryDb();
   const clock = { now: NOW };
   const common = { pool: db.pool, findPlayer: db.findPlayer, clock: () => clock.now, surveys };
@@ -69,7 +75,7 @@ function expectedRanking(survey, answers) {
   const table = new Map();
   for (const { pickIds, championId } of answers) {
     for (const id of pickIds) {
-      const entry = table.get(id) || { cardId: id, points: 0, finalWins: 0, screenWins: 0 };
+      const entry = table.get(id) || { cardId: id, points: 0, finalWins: 0, screenWins: 0, superLikes: 0 };
       entry.points += 1;
       entry.screenWins += 1;
       table.set(id, entry);
@@ -135,7 +141,7 @@ test("resultado segue a identidade da decisão 0007: as rodadas do anônimo inco
 });
 
 test("resultado tem as recusas do sorteio e continua legível com a pesquisa fechada", async () => {
-  const { db, store } = setup({ surveys: [...PHOTO_SURVEYS, CLOSED] });
+  const { db, store } = setup({ surveys: [...LEGACY_SURVEYS, CLOSED] });
   const ana = db.addPlayer();
   await rejectsWith(store.photoSurveyResult(ana.key, "nao-existe"), 404, "PHOTO_SURVEY_NOT_FOUND");
   await assert.rejects(store.photoSurveyResult("pms_desconhecida", POLITICS.id), (error) => error.status === 401);
@@ -159,7 +165,7 @@ test("resultado tem as recusas do sorteio e continua legível com a pesquisa fec
 
 test("resultado final: aberta não traz o geral; fechada traz a soma de todos, em blocos de 5, sem escolha de ninguém", async () => {
   const WINDOW = Object.freeze({ ...POLITICS, id: "teste-janela", closesAt: "2026-11-27T03:00:00.000Z" });
-  const { db, clock, store } = setup({ surveys: [...PHOTO_SURVEYS, WINDOW] });
+  const { db, clock, store } = setup({ surveys: [...LEGACY_SURVEYS, WINDOW] });
   // Seis pessoas, uma resposta depois da outra. A terceira é um anônimo
   // incorporado a uma conta que seguiu jogando: conta como uma pessoa só.
   const people = [];
@@ -364,7 +370,7 @@ test("perfil público: só pesquisas marcadas com rodada respondida, na ordem da
   const ana = db.addPlayer();
   const clothes = await play(store, ana, CLOTHES.id, 2, { offset: 1 });
   const politics = await play(store, ana, POLITICS.id, 1);
-  await play(store, ana, PHOTO_SURVEYS[1].id, 1);
+  await play(store, ana, LEGACY_SURVEYS[1].id, 1);
   // Famosos marcada sem rodada respondida; política 2 respondida e não marcada.
   await store.photoSurveyDraw(ana.key, CELEBRITIES.id);
   await enable(store, ana, { surveys: [CLOTHES.id, CELEBRITIES.id, POLITICS.id] });
@@ -586,4 +592,42 @@ test("pelas rotas: sessão exigida, corpo do PUT só com os quatro campos, respo
       });
     }
   });
+});
+
+// --- Duelo de duas fotos (ICM 83, #367) ---
+
+test("resultado final com duelos: superlike soma, duelo pulado não, e cada pessoa segue pesando 7 pontos", async () => {
+  const DUEL_WINDOW = Object.freeze({ ...photoSurveyById("politica-2026-01"), id: "teste-duelo", closesAt: "2026-11-27T03:00:00.000Z" });
+  const { db, clock, store } = setup({ surveys: [...PHOTO_SURVEYS, DUEL_WINDOW] });
+  const people = [];
+  for (let index = 0; index < 5; index += 1) {
+    const player = db.addPlayer();
+    clock.now = new Date(NOW.getTime() + (index + 1) * 1000);
+    const rounds = [];
+    // A primeira pessoa joga duas rodadas; as outras, uma.
+    for (let turn = 0; turn < (index === 0 ? 2 : 1); turn += 1) {
+      const drawn = await store.photoSurveyDraw(player.key, DUEL_WINDOW.id, { next: true });
+      assert.ok(drawn.draw.groups.every((group) => group.length === 2));
+      // Pula o duelo de número igual ao da pessoa e dá superlike no seguinte.
+      const pickIds = drawn.draw.groups.map((group, duel) => (duel === index ? "" : group[(duel + index) % 2]));
+      const superIds = [pickIds[index + 1]];
+      const answered = await store.photoSurveyRespond({ recoveryKey: player.key, surveyId: DUEL_WINDOW.id, answerId: randomUUID(), pickIds, superIds, round: drawn.round });
+      rounds.push(answered.response);
+    }
+    people.push({ player, rounds });
+  }
+  const mine = await store.photoSurveyResult(people[3].player.key, DUEL_WINDOW.id);
+  assert.equal("overall" in mine, false);
+  const [answer] = people[3].rounds;
+  assert.deepEqual(mine.ranking[0], { cardId: answer.superIds[0], points: 3, finalWins: 0, screenWins: 1, superLikes: 1 });
+  assert.equal(mine.ranking.length, 7, "o duelo pulado não pontua ninguém");
+  assert.equal(mine.ranking.reduce((sum, entry) => sum + entry.points, 0), 9);
+
+  clock.now = new Date(DUEL_WINDOW.closesAt);
+  const closed = await store.photoSurveyResult(people[3].player.key, DUEL_WINDOW.id);
+  assert.deepEqual([closed.overall.people, closed.overall.rankedPeople], [5, 5]);
+  // Sete duelos escolhidos por rodada; a primeira pessoa jogou duas.
+  assert.equal(closed.overall.votes, 6 * 7);
+  assert.ok(Math.abs(closed.overall.ranking.reduce((sum, entry) => sum + entry.points, 0) - 35) < 0.5, "uma pessoa, um peso");
+  assert.deepEqual(closed.overall, overallResult(DUEL_WINDOW, people.map(({ rounds }) => ({ rounds }))));
 });

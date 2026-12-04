@@ -74,6 +74,11 @@ jobs:
           POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
         run: node app/e2e/photo-survey.mjs
 
+      - name: Validate the two-photo duel (ICM 83, pick, skip, superlike, undo and switch survey)
+        env:
+          POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
+        run: node app/e2e/photo-duel.mjs
+
       - name: Validate the social screens (ICM 79 and 81, profile, feed, search, create, activity)
         env:
           POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}

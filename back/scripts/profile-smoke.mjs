@@ -72,32 +72,35 @@ async function newAccount({ registered = true, currentToken = "" } = {}) {
   return { subject, token: login.sessionToken, login };
 }
 
-// Joga `rounds` rodadas respondidas e devolve as respostas.
+// Joga `rounds` lotes de duelos (uma foto por duelo, um superlike por lote) e
+// devolve as respostas.
 async function play(token, survey, rounds, offset = 0) {
   const answers = [];
   for (let index = 0; index < rounds; index += 1) {
     const drawn = await store.photoSurveyDraw(token, survey.id, { next: true });
     const pickIds = picksOf(drawn.draw, offset + index);
-    const championId = pickIds[(offset + index) % pickIds.length];
-    answers.push((await store.photoSurveyRespond({ recoveryKey: token, surveyId: survey.id, answerId: randomUUID(), pickIds, championId, round: drawn.round })).response);
+    const superIds = [pickIds[(offset + index) % pickIds.length]];
+    answers.push((await store.photoSurveyRespond({ recoveryKey: token, surveyId: survey.id, answerId: randomUUID(), pickIds, superIds, round: drawn.round })).response);
   }
   return answers;
 }
 
-// A regra de pontos feita à mão: 1 por vitória em tela, 3 pela final.
+// A regra de pontos feita à mão: 1 por duelo vencido, 3 com superlike.
 function expectedRanking(survey, answers) {
   const table = new Map();
-  for (const { pickIds, championId } of answers) {
+  for (const { pickIds, superIds } of answers) {
     for (const id of pickIds) {
-      const entry = table.get(id) || { cardId: id, points: 0, finalWins: 0, screenWins: 0 };
+      const entry = table.get(id) || { cardId: id, points: 0, finalWins: 0, screenWins: 0, superLikes: 0 };
       entry.points += 1;
       entry.screenWins += 1;
       table.set(id, entry);
     }
-    table.get(championId).points += 3;
-    table.get(championId).finalWins += 1;
+    for (const id of superIds) {
+      table.get(id).points += 2;
+      table.get(id).superLikes += 1;
+    }
   }
-  return [...table.values()].sort((a, b) => b.points - a.points || b.finalWins - a.finalWins || b.screenWins - a.screenWins
+  return [...table.values()].sort((a, b) => b.points - a.points || b.finalWins - a.finalWins || b.superLikes - a.superLikes || b.screenWins - a.screenWins
     || survey.cardIds.indexOf(a.cardId) - survey.cardIds.indexOf(b.cardId));
 }
 

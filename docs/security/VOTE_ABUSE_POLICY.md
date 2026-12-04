@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 9, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358 e #362.
+Status: política normativa da API do PoliMatch, versão 10, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362 e #367.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -136,6 +136,21 @@ A versão 9 acrescenta o resultado geral das pesquisas do site encerradas ([ICM 
 - O geral não traz jogador, rodada nem resposta de ninguém. Risco aceito: com exatamente 5 pessoas, 4 contas combinadas descobrem a escolha da quinta.
 - A pesquisa criada não encerra e não tem geral.
 - O smoke `back/scripts/photo-survey-smoke.mjs` prova estas regras num PostgreSQL de verdade.
+
+## Duelo de duas fotos (versão 10)
+
+A versão 10 troca as telas de quatro cartas e a final pelo duelo de duas fotos ([ICM 83] #367, decisão 0012). Vale para as pesquisas do site e para as criadas.
+
+- **Muda a versão 6:** uma rodada passa a ser um lote de duelos. O sorteio da rodada é lido em duplas, na ordem em que foi emitido (16 cartas, 8 duelos). A resposta do lote é uma só e vai de uma vez.
+- A resposta traz `pickIds`, com uma entrada por duelo na ordem do sorteio: a carta escolhida ou `""` no duelo pulado. O servidor recusa com HTTP 400, `PHOTO_SURVEY_RESPONSE_INVALID`, a escolha fora da dupla em que a carta foi mostrada e o número errado de entradas.
+- `superIds` são as escolhidas com superlike. Só vale superlike em carta escolhida naquele lote, sem repetição; fora disso, HTTP 400. Não há limite de superlikes por lote.
+- Pontos: 1 por duelo vencido, 3 com superlike. Duelo pulado não pontua, e a dupla pulada conta como vista: não volta em outro lote.
+- Não há campeã: `champion_id` fica vazio. Um aplicativo de antes do duelo que mande `championId` entre as escolhidas tem essa carta gravada como superlike.
+- Seguem valendo, por lote, as regras das rodadas: uma resposta por identidade, pesquisa e rodada; repetir a mesma resposta devolve o recibo original; outra resposta depois da primeira é recusada com HTTP 409; o recibo é único.
+- As rodadas respondidas antes do duelo ficam gravadas como estão e continuam contando com a regra delas (1 ponto por vitória em tela, 3 pela final). Um sorteio de antes ainda sem resposta é servido em duplas.
+- **Muda a versão 9:** no resultado geral, as rodadas de duelo de uma pessoa pesam os pontos delas divididos por 7, o total de uma rodada de antes. Cada pessoa continua pondo o mesmo total. Quem só pulou conta como pessoa e não soma ponto.
+- Banco: migração só de acréscimo, `2026-12-04-photo-survey-duels-v1`, com a coluna `super_ids` em `photo_survey_responses` e `photo_survey_round_responses`.
+- Os smokes `back/scripts/photo-survey-smoke.mjs`, `cpf-registration-smoke.mjs`, `profile-smoke.mjs` e `social-smoke.mjs` provam estas regras num PostgreSQL de verdade.
 
 ## Origem e proxy
 

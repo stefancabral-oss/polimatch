@@ -18,7 +18,12 @@ import {
   validateBracket,
 } from "./photo-survey.js";
 
-const SURVEY = photoSurveyById("politica-2026-01");
+// A primeira pesquisa, como está no ar: duelos de 2 cartas (ICM 83, #367).
+const DUEL = photoSurveyById("politica-2026-01");
+// A mesma pesquisa com 4 cartas por tela e final, como era antes do duelo: as
+// rodadas gravadas nesse formato continuam valendo, e as regras dele seguem
+// testadas aqui.
+const SURVEY = Object.freeze({ ...DUEL, groupSize: 4 });
 
 // Gerador com semente (mulberry32): o teste de uniformidade precisa ser
 // reproduzível.
@@ -39,8 +44,8 @@ function validBracket(shownIds) {
   return { groups, pickIds, championId: pickIds[2] };
 }
 
-test("a primeira pesquisa tem 20 cartas de política, sorteio de 16 e telas de 4", () => {
-  assert.equal(PHOTO_SURVEYS[0], SURVEY);
+test("a primeira pesquisa tem 20 cartas de política, sorteio de 16 e duelos de 2", () => {
+  assert.equal(PHOTO_SURVEYS[0], DUEL);
   assert.equal(SURVEY.id, "politica-2026-01");
   assert.equal(SURVEY.subject, "Política");
   assert.equal(SURVEY.question, "Quem você prefere?");
@@ -50,8 +55,9 @@ test("a primeira pesquisa tem 20 cartas de política, sorteio de 16 e telas de 4
   assert.equal(new Set(SURVEY.cardIds).size, 20);
   assert.deepEqual(SURVEY.cardIds, [...SURVEY.cardIds].sort());
   assert.equal(SURVEY.drawSize, 16);
-  assert.equal(SURVEY.groupSize, 4);
-  assert.ok(Object.isFrozen(SURVEY) && Object.isFrozen(SURVEY.cardIds));
+  assert.equal(DUEL.groupSize, 2);
+  assert.ok(PHOTO_SURVEYS.every((survey) => survey.groupSize === 2), "toda pesquisa do site é de duelo");
+  assert.ok(Object.isFrozen(DUEL) && Object.isFrozen(DUEL.cardIds));
   assert.equal(photoSurveyById("nao-existe"), null);
   assert.equal(photoSurveyById(undefined), null);
 });
@@ -65,7 +71,7 @@ test("a segunda pesquisa faz outra pergunta sobre as mesmas 20 cartas", () => {
   assert.equal(second.people, true);
   assert.deepEqual(second.cardIds, SURVEY.cardIds);
   assert.equal(second.drawSize, 16);
-  assert.equal(second.groupSize, 4);
+  assert.equal(second.groupSize, 2);
   assert.equal(second.opensAt, null);
   assert.equal(second.closesAt, null);
   assert.ok(Object.isFrozen(second) && Object.isFrozen(second.cardIds));
@@ -86,7 +92,7 @@ test("a terceira pesquisa é a de famosos, com 20 cartas de pessoas e sorteio de
   assert.deepEqual(celebrities.cardIds, [...celebrities.cardIds].sort());
   for (const id of celebrities.cardIds) assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, id);
   assert.equal(celebrities.drawSize, 16);
-  assert.equal(celebrities.groupSize, 4);
+  assert.equal(celebrities.groupSize, 2);
   assert.equal(celebrities.opensAt, null);
   assert.equal(celebrities.closesAt, null, "sem data para fechar");
   assert.ok(Object.isFrozen(celebrities) && Object.isFrozen(celebrities.cardIds));
@@ -101,8 +107,8 @@ test("a terceira pesquisa é a de famosos, com 20 cartas de pessoas e sorteio de
     assert.equal(new Set(shown).size, 16);
     assert.ok(shown.every((id) => celebrities.cardIds.includes(id)));
     const groups = drawGroups(shown, celebrities.groupSize);
-    assert.deepEqual(groups.map((group) => group.length), [4, 4, 4, 4]);
-    const pickIds = groups.map((group) => group[2]);
+    assert.deepEqual(groups.map((group) => group.length), [2, 2, 2, 2, 2, 2, 2, 2]);
+    const pickIds = groups.map((group) => group[1]);
     assert.equal(validateBracket(celebrities, shown, { pickIds, championId: pickIds[0] }).ok, true);
     // Uma carta de outra pesquisa não entra numa resposta desta.
     const foreign = [SURVEY.cardIds[0], ...pickIds.slice(1)];
@@ -128,7 +134,7 @@ test("a quarta pesquisa é a demonstração de roupas, com 16 cartas que todo mu
     "moletom-arco", "moletom-estrela", "moletom-folha", "moletom-lua",
   ]);
   assert.equal(clothes.drawSize, 16);
-  assert.equal(clothes.groupSize, 4);
+  assert.equal(clothes.groupSize, 2);
   assert.equal(clothes.opensAt, null);
   assert.equal(clothes.closesAt, null);
   assert.ok(Object.isFrozen(clothes) && Object.isFrozen(clothes.cardIds));
@@ -139,7 +145,7 @@ test("a quarta pesquisa é a demonstração de roupas, com 16 cartas que todo mu
     const shown = drawCards(clothes, generator);
     assert.deepEqual([...shown].sort(), clothes.cardIds, "todas as cartas aparecem, uma vez cada");
     const groups = drawGroups(shown, clothes.groupSize);
-    assert.equal(groups.length, 4);
+    assert.equal(groups.length, 8);
     const pickIds = groups.map((group) => group[1]);
     assert.equal(validateBracket(clothes, shown, { pickIds, championId: pickIds[3] }).ok, true);
   }
@@ -169,14 +175,14 @@ test("a definição diz se as cartas são pessoas: verdadeiro em política e fam
   assert.throws(() => definePhotoSurvey({ ...base, question: "" }), /falta o assunto ou a pergunta/);
 });
 
-test("as duas pesquisas do ICM 78 têm 20 cartas de pessoas, sorteio de 16 e telas de 4", () => {
+test("as duas pesquisas do ICM 78 têm 20 cartas de pessoas, sorteio de 16 e duelos de 2", () => {
   const politics = photoSurveyById("politica-2026-03");
   const celebrities = photoSurveyById("famosos-02");
   assert.deepEqual([politics.subject, politics.question], ["Política 2026", "De quem você gosta mais?"]);
   assert.deepEqual([celebrities.subject, celebrities.question], ["Famosos 2026", "Quem você mais curte?"]);
   for (const survey of [politics, celebrities]) {
     assert.equal(survey.cardIds.length, 20, survey.id);
-    assert.deepEqual([survey.drawSize, survey.groupSize, survey.people, survey.note], [16, 4, true, "Fotos de licença livre."], survey.id);
+    assert.deepEqual([survey.drawSize, survey.groupSize, survey.people, survey.note], [16, 2, true, "Fotos de licença livre."], survey.id);
     assert.deepEqual([survey.opensAt, survey.closesAt], [null, null], survey.id);
     assert.ok(Object.isFrozen(survey) && Object.isFrozen(survey.cardIds), survey.id);
     for (const generator of [seededRandomInt(78), (limit) => randomInt(limit)]) {
@@ -286,7 +292,7 @@ test("as telas são fatias de quatro na ordem do sorteio", () => {
 test("uma chave válida é aceita e devolvida normalizada", () => {
   const shown = drawCards(SURVEY, seededRandomInt(11));
   const { pickIds, championId } = validBracket(shown);
-  assert.deepEqual(validateBracket(SURVEY, shown, { pickIds, championId }), { ok: true, pickIds, championId });
+  assert.deepEqual(validateBracket(SURVEY, shown, { pickIds, championId }), { ok: true, pickIds, championId, superIds: [] });
 });
 
 test("chave forjada é recusada com o motivo", () => {
@@ -341,7 +347,7 @@ test("a visão pública traz só a definição e o estado, sem contagem de respo
   assert.equal(publicPhotoSurvey(photoSurveyById("roupas-demo-01"), new Date("2026-11-23T12:00:00Z")).note, "Peças de demonstração, desenhadas com IA pelo PoliMatch.");
   const celebrities = publicPhotoSurvey(photoSurveyById("famosos-01"), new Date("2026-11-24T12:00:00Z"));
   assert.equal(celebrities.note, "Fotos de licença livre.");
-  assert.deepEqual([celebrities.subject, celebrities.cardIds.length, celebrities.drawSize, celebrities.screens, celebrities.status], ["Famosos", 20, 16, 4, "open"]);
+  assert.deepEqual([celebrities.subject, celebrities.cardIds.length, celebrities.drawSize, celebrities.screens, celebrities.status], ["Famosos", 20, 16, 8, "open"]);
   // `people` fica na definição: a visão pública não muda de formato por causa dele.
   assert.deepEqual(Object.keys(celebrities).sort(), Object.keys(view).sort());
   assert.ok(!("people" in view) && !("people" in celebrities));
@@ -354,7 +360,7 @@ test("a visão pública traz só a definição e o estado, sem contagem de respo
 
 // --- Rodadas (ICM 75, #350) ---
 
-const CLOTHES = photoSurveyById("roupas-demo-01");
+const CLOTHES = Object.freeze({ ...photoSurveyById("roupas-demo-01"), groupSize: 4 });
 const FIRST_SCREEN_PAIRS = 6; // quatro cartas numa tela: seis duplas
 
 // Duplas ainda não vistas dentro das telas de voto de um sorteio.
@@ -741,4 +747,215 @@ test("resultado geral: pontos com uma casa e só as pessoas dos blocos de 5, pel
   const gone = overallResult({ cardIds: ["a", "b", "c"] }, Array.from({ length: 5 }, () => ({ rounds: [round(["a", "b", "c", "saiu"], "saiu")] })));
   assert.deepEqual(gone.ranking.map(({ cardId, points: value, votes }) => [cardId, value, votes]), [["a", 5, 5], ["b", 5, 5], ["c", 5, 5]]);
   assert.equal(gone.votes, 15);
+});
+
+// Duelo (ICM 83, #367, decisão 0012) ----------------------------------------
+
+test("duelo: escolha, duelo pulado e superlike são aceitos e voltam normalizados", async () => {
+  const { validateDuels, isDuelSurvey, DUEL_GROUP_SIZE } = await import("./photo-survey.js");
+  assert.equal(DUEL_GROUP_SIZE, 2);
+  assert.equal(isDuelSurvey(DUEL), true);
+  assert.equal(isDuelSurvey(SURVEY), false);
+  const shown = drawCards(DUEL, seededRandomInt(83));
+  const groups = drawGroups(shown, 2);
+  assert.equal(groups.length, 8);
+  // Escolhe a primeira de cada duelo, pula o terceiro e o último.
+  const pickIds = groups.map((group, index) => (index === 2 || index === 7 ? "" : group[0]));
+  const superIds = [pickIds[4], pickIds[0]];
+  const answer = validateBracket(DUEL, shown, { pickIds, superIds });
+  assert.deepEqual(answer, { ok: true, pickIds, championId: "", superIds: [pickIds[0], pickIds[4]] }, "sem campeã; superlikes na ordem dos duelos");
+  assert.deepEqual(validateDuels(shown, { pickIds, superIds }), answer);
+  // Sem superlike, e tudo pulado: valem.
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds }).superIds, []);
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds, championId: "", superIds: [] }).ok, true);
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds, championId: null, superIds: null }).ok, true);
+  assert.equal(validateBracket(DUEL, shown, { pickIds: groups.map(() => "") }).ok, true);
+  // Um aplicativo de antes do duelo manda uma campeã: conta como superlike.
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds, championId: pickIds[1] }).superIds, [pickIds[1]]);
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds, championId: pickIds[1], superIds: [pickIds[1], pickIds[3]] }).superIds, [pickIds[1], pickIds[3]]);
+});
+
+test("duelo: resposta forjada é recusada com o motivo", () => {
+  const shown = drawCards(DUEL, seededRandomInt(831));
+  const groups = drawGroups(shown, 2);
+  const pickIds = groups.map((group) => group[1]);
+  const outside = DUEL.cardIds.find((id) => !shown.includes(id));
+  const reason = (shownIds, body) => validateBracket(DUEL, shownIds, body).reason;
+  assert.equal(reason(shown.slice(0, 15), { pickIds }), "picks", "com número ímpar de cartas a última fica sem par: são sete duelos");
+  assert.equal(reason(shown.slice(0, 1), { pickIds: [] }), "shown", "uma carta só não faz duelo");
+  assert.equal(reason([...shown.slice(0, 15), shown[0]], { pickIds }), "shown", "carta repetida");
+  assert.equal(reason([], { pickIds: [] }), "shown");
+  assert.equal(reason("abc", { pickIds }), "shown");
+  assert.equal(reason(shown, { pickIds: pickIds.slice(0, 7) }), "picks");
+  assert.equal(reason(shown, { pickIds: [...pickIds.slice(0, 7), null] }), "picks", "o pulado é texto vazio, não nulo");
+  assert.equal(reason(shown, { pickIds: "abc" }), "picks");
+  assert.equal(reason(shown, {}), "picks");
+  assert.equal(reason(shown, { pickIds: [groups[1][0], ...pickIds.slice(1)] }), "pick-outside-group", "carta de outro duelo");
+  assert.equal(reason(shown, { pickIds: [outside, ...pickIds.slice(1)] }), "pick-outside-group", "carta fora do sorteio");
+  assert.equal(reason(shown, { pickIds, superIds: [groups[0][0]] }), "supers", "superlike em quem perdeu o duelo");
+  assert.equal(reason(shown, { pickIds, superIds: [pickIds[0], pickIds[0]] }), "supers", "superlike repetido");
+  assert.equal(reason(shown, { pickIds, superIds: [""] }), "supers");
+  assert.equal(reason(shown, { pickIds, superIds: "abc" }), "supers");
+  assert.equal(reason(shown, { pickIds, championId: groups[0][0] }), "champion");
+  assert.equal(reason(shown, { pickIds, championId: 7 }), "champion");
+});
+
+test("duelo: o sorteio gravado vale no tamanho que tiver, em pares", () => {
+  // Rodada curta do fim da pesquisa, e sorteio de uma criada de antes do duelo.
+  for (const size of [2, 4, 12]) {
+    const shown = DUEL.cardIds.slice(0, size);
+    const pickIds = drawGroups(shown, 2).map((group) => group[0]);
+    assert.equal(validateBracket(DUEL, shown, { pickIds }).ok, true, String(size));
+  }
+});
+
+test("duelo: a rodada mostra só as duplas dos duelos, pulados também; a rodada de antes segue com as dela", async () => {
+  const { roundGroupSize } = await import("./photo-survey.js");
+  const shown = drawCards(DUEL, seededRandomInt(832));
+  const groups = drawGroups(shown, 2);
+  const pickIds = groups.map((group, index) => (index % 3 === 0 ? "" : group[0]));
+  assert.equal(roundGroupSize(DUEL, shown, pickIds), 2);
+  const keys = roundPairKeys(DUEL, shown, pickIds);
+  assert.deepEqual([...keys].sort(), groups.map(([a, b]) => pairKey(a, b)).sort(), "8 duelos, 8 duplas, sem final");
+  // Uma rodada de antes do duelo (4 escolhas em 16 cartas) guardada na mesma
+  // pesquisa: 24 duplas das telas e 6 da final, como era.
+  const old = drawGroups(shown, 4).map((group) => group[0]);
+  assert.equal(roundGroupSize(DUEL, shown, old), 4);
+  assert.equal(roundPairKeys(DUEL, shown, old).size, 30);
+  assert.equal(seenPairKeys(DUEL, [{ shownIds: shown, pickIds: old }, { shownIds: shown, pickIds }]).size, 30 + [...keys].filter((key) => !roundPairKeys(DUEL, shown, old).has(key)).length);
+  // Sem conta que feche, vale o formato atual da pesquisa.
+  assert.equal(roundGroupSize(DUEL, shown, []), 2);
+  assert.equal(roundGroupSize(SURVEY, shown, undefined), 4);
+  assert.equal(roundGroupSize(DUEL, shown, pickIds.slice(0, 5)), 2);
+  assert.deepEqual(surveyProgress(DUEL, [{ shownIds: shown, pickIds }], "open"), { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+});
+
+test("duelo: a rodada nova só traz duelos que a pessoa não viu, cada carta uma vez", () => {
+  for (const generator of [seededRandomInt(833), (limit) => randomInt(limit)]) {
+    const first = drawCards(DUEL, generator);
+    const seen = roundPairKeys(DUEL, first, drawGroups(first, 2).map((group) => group[0]));
+    const before = new Set(seen);
+    const shown = drawRound(DUEL, seen, generator);
+    assert.deepEqual(seen, before, "o que foi visto não muda");
+    assert.equal(shown.length, 16);
+    assert.equal(new Set(shown).size, 16);
+    assert.ok(shown.every((id) => DUEL.cardIds.includes(id)));
+    for (const [a, b] of drawGroups(shown, 2)) assert.equal(seen.has(pairKey(a, b)), false, `${a} x ${b}`);
+  }
+});
+
+test("duelo: perto do fim a rodada encurta e nenhum duelo se repete; sem duelo por ver, sorteio simples", () => {
+  const all = [];
+  for (let left = 0; left < DUEL.cardIds.length; left += 1) {
+    for (let right = left + 1; right < DUEL.cardIds.length; right += 1) all.push(pairKey(DUEL.cardIds[left], DUEL.cardIds[right]));
+  }
+  // Falta uma dupla: a rodada é ela, e só ela.
+  for (const missing of [all[0], all[97], all.at(-1)]) {
+    const shown = drawRound(DUEL, new Set(all.filter((key) => key !== missing)), seededRandomInt(834));
+    assert.equal(shown.length, 2);
+    assert.equal(pairKey(shown[0], shown[1]), missing);
+  }
+  // Faltam três duplas com a mesma carta: uma por rodada.
+  const [hub, ...rest] = DUEL.cardIds;
+  const three = rest.slice(0, 3).map((id) => pairKey(hub, id));
+  const shown = drawRound(DUEL, new Set(all.filter((key) => !three.includes(key))), seededRandomInt(835));
+  assert.equal(shown.length, 2);
+  assert.ok(three.includes(pairKey(shown[0], shown[1])));
+  assert.equal(drawRound(DUEL, new Set(all), seededRandomInt(836)).length, 16, "sem dupla por ver, o sorteio simples");
+  assert.throws(() => drawRound(DUEL, new Set(), () => 999), RangeError);
+});
+
+test("duelo, simulação: a pessoa vê os 190 confrontos sem repetir nenhum", () => {
+  for (const seed of [1, 2, 3]) {
+    const generator = seededRandomInt(8300 + seed);
+    const rounds = [];
+    let duels = 0;
+    const played = new Set();
+    for (let round = 1; round <= 200; round += 1) {
+      const seen = seenPairKeys(DUEL, rounds);
+      if (seen.size >= totalPairCount(DUEL)) break;
+      const shown = round === 1 ? drawCards(DUEL, generator) : drawRound(DUEL, seen, generator);
+      const groups = drawGroups(shown, 2);
+      for (const [a, b] of groups) {
+        assert.equal(played.has(pairKey(a, b)), false, `duelo repetido na rodada ${round}`);
+        played.add(pairKey(a, b));
+      }
+      duels += groups.length;
+      rounds.push({ shownIds: shown, pickIds: groups.map((group) => (generator(4) === 0 ? "" : group[generator(2)])) });
+    }
+    assert.equal(seenPairKeys(DUEL, rounds).size, 190);
+    assert.equal(duels, 190, "190 duelos, nenhum a mais");
+    assert.ok(rounds.length <= 60, `${rounds.length} rodadas`);
+  }
+});
+
+test("duelo: 1 ponto por duelo vencido, 3 com superlike; o pulado não pontua", async () => {
+  const { personalRanking, SUPER_LIKE_BONUS } = await import("./photo-survey.js");
+  assert.equal(SUPER_LIKE_BONUS, 2);
+  const survey = { cardIds: ["a", "b", "c", "d", "e", "f", "g", "h"] };
+  const ranking = personalRanking(survey, [
+    { pickIds: ["a", "", "e", "g"], championId: "", superIds: ["e"] },
+    { pickIds: ["a", "c", "", "g"], championId: "", superIds: [] },
+    { pickIds: ["b", "c", "e", ""], championId: "" },
+  ]);
+  assert.deepEqual(ranking, [
+    { cardId: "e", points: 4, finalWins: 0, screenWins: 2, superLikes: 1 },
+    { cardId: "a", points: 2, finalWins: 0, screenWins: 2, superLikes: 0 },
+    { cardId: "c", points: 2, finalWins: 0, screenWins: 2, superLikes: 0 },
+    { cardId: "g", points: 2, finalWins: 0, screenWins: 2, superLikes: 0 },
+    { cardId: "b", points: 1, finalWins: 0, screenWins: 1, superLikes: 0 },
+  ]);
+  // Superlike em carta que não venceu o duelo, repetido ou de fora: não conta.
+  assert.deepEqual(personalRanking(survey, [{ pickIds: ["a", "c"], championId: "", superIds: ["b", "a", "a", "saiu"] }]).map(({ cardId, points, superLikes }) => [cardId, points, superLikes]), [["a", 3, 1], ["c", 1, 0]]);
+  // Empate em pontos: o superlike vem antes de quem só venceu duelos.
+  const tie = personalRanking(survey, [
+    { pickIds: ["a", "b"], championId: "", superIds: ["b"] },
+    { pickIds: ["a", "c"], championId: "" },
+    { pickIds: ["a", "d"], championId: "" },
+  ]);
+  assert.deepEqual(tie.map((entry) => entry.cardId), ["b", "a", "c", "d"]);
+  // Só pulou: sem ranking.
+  assert.deepEqual(personalRanking(survey, [{ pickIds: ["", "", "", ""], championId: "", superIds: [] }]), []);
+});
+
+test("duelo no resultado geral: cada pessoa põe 7 pontos, pule ou dê superlike; quem só pulou não soma", async () => {
+  const { overallResult, PERSON_POINTS } = await import("./photo-survey.js");
+  assert.equal(PERSON_POINTS, 7);
+  const duel = (pickIds, superIds = []) => ({ pickIds, championId: "", superIds });
+  // Uma pessoa de duelos com superlike em "a": a 3, b 1, c 1 => 5 pontos, que viram 7.
+  const fan = { rounds: [duel(["a", "b", "c", ""], ["a"])] };
+  // Uma pessoa com muitas rodadas de duelo, sempre "e" e "f".
+  const heavy = { rounds: Array.from({ length: 6 }, () => duel(["e", "f"])) };
+  // Uma pessoa com uma rodada de antes do duelo e uma de duelos.
+  const mixed = { rounds: [round(["a", "b", "c", "d"], "a"), duel(["g", "h", "", ""], ["g"])] };
+  // Uma pessoa que só pulou e uma só com rodada de antes.
+  const skipper = { rounds: [duel(["", "", "", ""])] };
+  const old = { rounds: [round(["a", "b", "c", "d"], "d")] };
+  const result = overallResult(OVERALL_SURVEY, [fan, heavy, mixed, skipper, old]);
+  assert.deepEqual([result.people, result.rankedPeople], [5, 5]);
+  const points = Object.fromEntries(result.ranking.map(({ cardId, points: value }) => [cardId, value]));
+  // fan: a 4,2 b 1,4 c 1,4. heavy: e 3,5 f 3,5. mixed (peso 1 + 4/7): a 2,5 b,c,d 0,6 g 1,9 h 0,6. old: d 4, a b c 1.
+  assert.deepEqual(points, { a: 7.7, d: 4.6, e: 3.5, f: 3.5, b: 3, c: 3, g: 1.9, h: 0.6 });
+  // Quatro pessoas com pontos, 7 de cada uma (o arredondamento a uma casa mexe em décimos).
+  assert.ok(Math.abs(result.ranking.reduce((sum, entry) => sum + entry.points, 0) - 28) < 0.5);
+  // Votos: duelos vencidos, sem peso; o superlike não é voto a mais.
+  assert.equal(result.votes, 3 + 12 + (5 + 2) + 0 + 5);
+});
+
+test("duelo: sorteio de número ímpar, de pesquisa criada antes do duelo, vale em pares e a última carta fica de fora", async () => {
+  const { duelGroups, roundGroupSize, validateDuels } = await import("./photo-survey.js");
+  const shown = DUEL.cardIds.slice(0, 5);
+  assert.deepEqual(duelGroups(shown), [[shown[0], shown[1]], [shown[2], shown[3]]]);
+  assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], ""], superIds: [shown[1]] }), {
+    ok: true, pickIds: [shown[1], ""], championId: "", superIds: [shown[1]],
+  });
+  assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], shown[4]] }), { ok: false, reason: "pick-outside-group" });
+  assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], "", shown[4]] }), { ok: false, reason: "picks" });
+  assert.deepEqual(validateDuels(shown.slice(0, 1), { pickIds: [] }), { ok: false, reason: "shown" });
+  // O tamanho da tela de uma rodada gravada, quando a última tela era incompleta.
+  assert.equal(roundGroupSize(DUEL, shown, [shown[1], ""]), 2);
+  assert.equal(roundGroupSize(DUEL, shown, [shown[0], shown[4]], shown[0]), 4, "com campeã, a rodada é de antes do duelo: telas de 4 e de 1");
+  assert.equal(roundGroupSize(DUEL, DUEL.cardIds.slice(0, 16), DUEL.cardIds.slice(0, 4), DUEL.cardIds[0]), 4);
+  assert.equal(roundGroupSize(DUEL, DUEL.cardIds.slice(0, 16), DUEL.cardIds.slice(0, 8)), 2);
+  assert.deepEqual([...roundPairKeys(DUEL, shown, [shown[1], ""])].sort(), [pairKey(shown[0], shown[1]), pairKey(shown[2], shown[3])].sort());
 });

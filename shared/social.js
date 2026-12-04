@@ -3,12 +3,13 @@
 // pesquisa criada, definição de pesquisa a partir dela, ordem do feed e
 // contagem dos insights. Nada aqui lê relógio, banco ou rede.
 
-import { definePhotoSurvey, personalRanking } from "./photo-survey.js";
+import { DUEL_GROUP_SIZE, definePhotoSurvey, personalRanking } from "./photo-survey.js";
 
 // Escolha 2: de 4 a 20 fotos, até 2 MB cada, só JPEG, PNG ou WebP.
 export const CREATED_SURVEY_MIN_PHOTOS = 4;
 export const CREATED_SURVEY_MAX_PHOTOS = 20;
-export const CREATED_SURVEY_GROUP_SIZE = 4;
+// Duas fotos por tela, como nas pesquisas do site (ICM 83, #367).
+export const CREATED_SURVEY_GROUP_SIZE = DUEL_GROUP_SIZE;
 export const SOCIAL_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 export const SOCIAL_PHOTO_TYPES = Object.freeze(["image/jpeg", "image/png", "image/webp"]);
 export const CREATED_SURVEY_TITLE_MAX = 80;
@@ -75,14 +76,14 @@ export function validateCreatedSurvey({ title, photoIds } = {}) {
   return { ok: true, value: { title: clean, photoIds: ids } };
 }
 
-/** O sorteio da pesquisa criada: o total de fotos arredondado para baixo a múltiplo de 4. */
+/** O sorteio da pesquisa criada: o total de fotos arredondado para baixo a número par. */
 export function createdSurveyDrawSize(photoCount) {
   return Math.floor(photoCount / CREATED_SURVEY_GROUP_SIZE) * CREATED_SURVEY_GROUP_SIZE;
 }
 
 /**
  * A pesquisa definida a partir da criada, no formato de shared/photo-survey.js:
- * as cartas são os ids das fotos, a pergunta é o título, 4 cartas por tela.
+ * as cartas são os ids das fotos, a pergunta é o título, 2 cartas por tela.
  * Sorteio, rodadas e validação da chave são os mesmos das pesquisas do site.
  */
 export function createdPhotoSurvey({ id, title, photoIds }) {

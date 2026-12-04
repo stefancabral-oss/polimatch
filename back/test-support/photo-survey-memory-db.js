@@ -42,13 +42,14 @@ export function createPhotoSurveyMemoryDb() {
     shown_ids: row.shown_ids,
     pick_ids: row.pick_ids,
     champion_id: row.champion_id,
+    super_ids: row.super_ids,
     responded_at: row.responded_at,
   });
 
   function run(sql, values) {
     if (sql.includes("pg_advisory_xact_lock")) return result([{}]);
 
-    if (sql.startsWith("SELECT answer_id, shown_ids, pick_ids, champion_id, responded_at FROM photo_survey_responses") && sql.includes("player_history_links")) {
+    if (sql.startsWith("SELECT answer_id, shown_ids, pick_ids, champion_id, super_ids, responded_at FROM photo_survey_responses") && sql.includes("player_history_links")) {
       const [surveyId, playerId] = values;
       const identity = new Set([playerId, ...tables.links.filter((link) => link.player_id === playerId).map((link) => link.source_player_id)]);
       const rows = tables.responses
@@ -69,17 +70,17 @@ export function createPhotoSurveyMemoryDb() {
       return result([]);
     }
 
-    if (sql.startsWith("INSERT INTO photo_survey_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at)")) {
-      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt] = values;
+    if (sql.startsWith("INSERT INTO photo_survey_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids)")) {
+      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, superIds] = values;
       if (tables.responses.some((row) => row.answer_id === answerId)) return result([]);
       if (tables.responses.some((row) => row.survey_id === surveyId && row.player_id === playerId)) throw constraint("photo_survey_responses_pkey");
       if (!tables.draws.some((row) => row.survey_id === surveyId && row.player_id === playerId)) throw constraint("resposta sem sorteio");
-      const row = { survey_id: surveyId, player_id: playerId, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, responded_at: respondedAt };
+      const row = { survey_id: surveyId, player_id: playerId, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, super_ids: [...superIds], responded_at: respondedAt };
       tables.responses.push(row);
       return result([receiptRow(row)]);
     }
 
-    if (sql.startsWith("SELECT d.round, d.player_id AS owner_id, d.shown_ids AS draw_ids, r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.responded_at FROM photo_survey_round_draws d LEFT JOIN photo_survey_round_responses r") && sql.includes("player_history_links")) {
+    if (sql.startsWith("SELECT d.round, d.player_id AS owner_id, d.shown_ids AS draw_ids, r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.super_ids, r.responded_at FROM photo_survey_round_draws d LEFT JOIN photo_survey_round_responses r") && sql.includes("player_history_links")) {
       const [surveyId, playerId] = values;
       const identity = new Set([playerId, ...tables.links.filter((link) => link.player_id === playerId).map((link) => link.source_player_id)]);
       const rows = tables.roundDraws
@@ -93,7 +94,7 @@ export function createPhotoSurveyMemoryDb() {
           || left.draw.issued_at - right.draw.issued_at
           || left.draw.player_id.localeCompare(right.draw.player_id))
         .map(({ draw, response }) => {
-          const empty = { answer_id: null, shown_ids: null, pick_ids: null, champion_id: null, responded_at: null };
+          const empty = { answer_id: null, shown_ids: null, pick_ids: null, champion_id: null, super_ids: null, responded_at: null };
           return { round: draw.round, owner_id: draw.player_id, draw_ids: draw.shown_ids, ...(response ? receiptRow(response) : empty) };
         });
       return result(rows);
@@ -107,13 +108,13 @@ export function createPhotoSurveyMemoryDb() {
       return result([]);
     }
 
-    if (sql.startsWith("INSERT INTO photo_survey_round_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, round)")) {
-      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, round] = values;
+    if (sql.startsWith("INSERT INTO photo_survey_round_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, round)")) {
+      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, superIds, round] = values;
       if (tables.roundResponses.some((row) => row.answer_id === answerId)) return result([]);
       if (!Number.isInteger(round) || round < 2) throw constraint("photo_survey_round_responses_round_check");
       if (tables.roundResponses.some((row) => sameRound(row, surveyId, playerId, round))) throw constraint("photo_survey_round_responses_pkey");
       if (!tables.roundDraws.some((row) => sameRound(row, surveyId, playerId, round))) throw constraint("resposta sem sorteio da rodada");
-      const row = { survey_id: surveyId, player_id: playerId, round, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, responded_at: respondedAt };
+      const row = { survey_id: surveyId, player_id: playerId, round, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, super_ids: [...superIds], responded_at: respondedAt };
       tables.roundResponses.push(row);
       return result([receiptRow(row)]);
     }
@@ -127,7 +128,7 @@ export function createPhotoSurveyMemoryDb() {
     // Resultado geral (ICM 82): todas as respostas da pesquisa, das duas
     // tabelas, com a pessoa (o jogador a que a resposta foi ligada, ou o
     // próprio), na ordem da resposta e do recibo.
-    if (sql.startsWith("SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id FROM photo_survey_responses r LEFT JOIN player_history_links l")) {
+    if (sql.startsWith("SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids FROM photo_survey_responses r LEFT JOIN player_history_links l")) {
       const [surveyId, until] = values;
       // Com `until`, só respostas e ligações anteriores a ele; ligação sem
       // instante conta como antiga.
@@ -139,7 +140,7 @@ export function createPhotoSurveyMemoryDb() {
         ...tables.roundResponses.filter((row) => row.survey_id === surveyId),
       ].filter((row) => before(row.responded_at))
         .sort((left, right) => left.responded_at - right.responded_at || left.answer_id.localeCompare(right.answer_id))
-        .map((row) => ({ person: personOf(row.player_id), round: row.round, responded_at: row.responded_at, answer_id: row.answer_id, pick_ids: row.pick_ids, champion_id: row.champion_id }));
+        .map((row) => ({ person: personOf(row.player_id), round: row.round, responded_at: row.responded_at, answer_id: row.answer_id, pick_ids: row.pick_ids, champion_id: row.champion_id, super_ids: row.super_ids }));
       return result(rows);
     }
 

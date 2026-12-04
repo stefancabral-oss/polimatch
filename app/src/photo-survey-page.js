@@ -2,10 +2,11 @@ import "./install-error-reporter.js";
 import "./photo-survey.css";
 import "./site-menu.css";
 import "./social.css";
+import "./photo-duel.css";
 import CELEBRITIES from "./celebrity-cards.json" with { type: "json" };
 import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
-import { PHOTO_SURVEYS, photoSurveyById } from "../../shared/photo-survey.js";
+import { PHOTO_SURVEYS, photoSurveyById, photoSurveyStatus } from "../../shared/photo-survey.js";
 import { mixEnabled, mixQueue } from "./mix-preference.js";
 import { formatCpf } from "../../shared/registration.js";
 import { signInWithGoogleCredential } from "./account-session.js";
@@ -25,12 +26,17 @@ import {
   answeredSurveyIds,
   chooseChampion,
   coverFeature,
+  duelPick,
+  duelSkip,
+  duelUndo,
+  duelView,
   entryCardIdsFor,
   finalTabOnOpen,
   finalTitleFor,
   goBack,
   identityTag,
   inProgressSurveyIds,
+  isDuelProgress,
   isFinalResult,
   nextRoundNumber,
   nextSurveyId,
@@ -101,10 +107,21 @@ import { accountKind, menuButtonMarkup, mountSiteMenu, upcomingSectionMarkup } f
 // mesma página (`history.pushState`), e o feed volta onde estava; quem não
 // entrou navega como antes, com recarga. O rodapé com "Início" e "Perfil" é
 // montado pelo menu (site-menu.js).
+//
+// Desde a ICM 83 (#367, decisão 0012) a pesquisa é um duelo: duas fotos por
+// vez e, embaixo, quatro botões (voltar ao duelo anterior, pular, superlike e
+// trocar de pesquisa). Não há final: decidido o último duelo do lote, as
+// escolhas vão para o servidor e o lote seguinte entra sem aviso. Quem diz
+// que o sorteio é de duelos é o próprio sorteio (toda tela com duas cartas);
+// um sorteio de telas de quatro cartas segue pelo caminho de antes.
 
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const GRID_SIZES = "(max-width: 440px) 45vw, 198px";
 const ADVANCE_MS = 220;
+// No duelo a foto escolhida fica marcada um instante antes de o próximo
+// entrar; com superlike, um pouco mais, para a estrela ser vista.
+const DUEL_ADVANCE_MS = 240;
+const SUPER_ADVANCE_MS = 520;
 // Quanto tempo, no mínimo, o aviso "Rodada registrada" fica na tela.
 const REGISTERED_MS = 900;
 const GRID_TIMEOUT_MS = 12000;
@@ -203,6 +220,11 @@ let switched = false;
 let epoch = 0;
 let gridToken = 0;
 let advanceTimer = 0;
+// Duelo (ICM 83, #367): o superlike está armado, e o próximo toque numa foto
+// leva a estrela. Desarma a cada decisão e ao trocar de tela.
+let superArmed = false;
+// A folha "Trocar de pesquisa", criada no primeiro toque.
+let switchSheet = null;
 // Cresce a cada "Tentar de novo" das cartas: muda o endereço das imagens.
 let imageRetry = 0;
 
@@ -216,6 +238,10 @@ const count = (value, fallback) => (Number.isInteger(value) && value > 0 && valu
 const drawSize = () => count(survey?.drawSize, definition.drawSize);
 const groupSize = () => count(survey?.groupSize, definition.groupSize);
 const screens = () => Math.max(1, Math.round(drawSize() / groupSize()));
+// A pesquisa é de duelos (ICM 83, #367): duas fotos por tela.
+const duelMode = () => groupSize() === 2;
+// A grade de espera, com o mesmo tamanho da que vem: duas ou quatro cartas.
+const placeholderGrid = () => `<div class="ps-grid${duelMode() ? " ps-grid--duel" : ""}" data-ready="false" aria-hidden="true">${Array.from({ length: groupSize() }, () => '<span class="ps-card"></span>').join("")}</div>`;
 const WORDS = { 2: "duas", 3: "três", 4: "quatro", 5: "cinco", 6: "seis" };
 const inWords = (number) => WORDS[number] || String(number);
 const subject = () => (created ? `@${created.owner?.handle || ""}` : (typeof survey?.subject === "string" && survey.subject) || definition.subject);
@@ -332,8 +358,10 @@ const footHint = (text) => (safeStorage.persistent ? text : "Este navegador não
 // `fit`: a tela tem a altura exata da janela e a carta escolhida ocupa o que sobra.
 function shell({ step, filled = null, mainClass = "", body, focus = false, fit = false }) {
   gridToken += 1;
-  // Uma tela nova fecha a prévia da imagem, que é da tela anterior.
+  // Uma tela nova fecha a prévia da imagem, que é da tela anterior, e a
+  // folha de trocar de pesquisa.
   closeSharePreview();
+  closeSwitch();
   const segments = screens() + 1;
   // A barra de telas saiu do topo (pedido de 02/12/2026): sem contagem à
   // vista, a pessoa vota sem pensar em quanto falta. `filled` fica para a
@@ -431,7 +459,7 @@ function renderEntry({ pending = "", action = "", label = "", focus = false } = 
     ? `${byline}${heading(kicker(), question(), copy.hint, surveyNote(), hasPhotoCredits())}
       <div class="ps-fan" aria-hidden="true">${entryCards().map((id) => staticCard(id, "176px")).join("")}</div>
       <div class="ps-cta"><button class="ps-btn" id="ps-action" data-action="${action || copy.action}" type="button"${pending ? " disabled" : ""}>${escapeText(pending || label || copy.label)}</button>
-        <p class="ps-muted ps-cta-note">${signedIn() ? "A escolha da final registra a rodada." : "Para responder, entre com Google e cadastre o CPF."}</p></div>`
+        <p class="ps-muted ps-cta-note">${signedIn() ? (duelMode() ? "Duas fotos por vez: toque na que você prefere." : "A escolha da final registra a rodada.") : "Para responder, entre com Google e cadastre o CPF."}</p></div>`
     : heading("Pesquisas", homeViews.some((view) => view.status === "open") ? "Você respondeu todas as pesquisas abertas." : "Nenhuma pesquisa aberta agora.", "Quando abrir outra, ela aparece aqui.");
   shell({
     step: "Pesquisa",
@@ -448,7 +476,7 @@ function renderOpening(hint = "Abrindo de onde você parou…") {
     filled: 0,
     mainClass: "ps-main--play",
     body: `${heading(kicker(), question(), hint)}
-      <div class="ps-grid" data-ready="false" aria-hidden="true">${Array.from({ length: groupSize() }, () => '<span class="ps-card"></span>').join("")}</div>`,
+      ${placeholderGrid()}${duelMode() ? '<div class="ps-actions" aria-hidden="true"></div>' : ""}`,
   });
 }
 
@@ -460,6 +488,12 @@ const RESULT_LINK = '<button class="ps-link ps-result-link" data-action="result"
 const hasResult = () => Boolean(rounds.lastAnswered) || (rounds.progress?.answeredRounds ?? 0) > 0;
 
 function renderPlay({ focus = false, sending = false } = {}) {
+  // Sem sorteio na mão não há o que desenhar (um lote de duelos a caminho).
+  if (!progress) return;
+  if (isDuelProgress(progress)) {
+    renderDuel({ focus, sending });
+    return;
+  }
   const current = progressView(progress);
   const total = screens();
   // Da segunda rodada em diante a etapa e o rótulo de cima dizem a rodada. A
@@ -513,6 +547,208 @@ function renderPlay({ focus = false, sending = false } = {}) {
   });
 }
 
+
+// Duelo de duas fotos (ICM 83, #367) ----------------------------------------
+
+const ACT_ICON = Object.freeze({
+  undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  skip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  super: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.4l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.7l6-.8z"/></svg>',
+  switch: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 3 8l4 4"/><path d="M3 8h14"/><path d="M17 20l4-4-4-4"/><path d="M21 16H7"/></svg>',
+});
+
+const DUEL_HINT = "Toque na foto que você prefere.";
+const SUPER_HINT = "Superlike ligado: toque na sua favorita.";
+
+// Um botão da barra do duelo: o desenho num círculo e o nome embaixo.
+function actButton(kind, action, label, name, { disabled = false, pressed = null } = {}) {
+  return `<button class="ps-act ps-act--${kind}" data-action="${action}" type="button" aria-label="${name}"${pressed === null ? "" : ` aria-pressed="${pressed}"`}${disabled ? " disabled" : ""}><i>${ACT_ICON[kind]}</i><span>${label}</span></button>`;
+}
+
+function duelCard(id, current) {
+  const chosen = id === current.pickId;
+  return `<button class="ps-card${chosen && current.superlike ? " ps-card--super" : ""}" type="button" data-card="${escapeText(id)}" aria-pressed="${chosen}" aria-label="Escolher ${escapeText(cardName(id))}" disabled>${cardImage(id, GRID_SIZES)}</button>`;
+}
+
+/**
+ * O duelo na tela: as duas fotos e, embaixo, a barra com voltar, pular,
+ * superlike e trocar de pesquisa. Decidido o último duelo do lote, as
+ * escolhas vão para o servidor: a tela fica como está, com "Registrando…".
+ * Se a resposta falha (ou a página reabre com o lote todo decidido), o último
+ * duelo fica na tela, travado, com "Tentar de novo" e o voltar.
+ */
+function renderDuel({ focus = false, sending = false } = {}) {
+  const current = duelView(progress);
+  const done = current.complete;
+  if (done) superArmed = false;
+  const failed = done && !sending && Boolean(notice);
+  const hint = !done
+    ? superArmed ? SUPER_HINT : DUEL_HINT
+    : sending ? "Registrando as suas escolhas…" : failed ? "As suas escolhas continuam aqui." : "Falta registrar as suas escolhas.";
+  const position = sending ? "Registrando" : `Duelo ${current.index + 1} de ${current.total}`;
+  const idle = sending || uncertain;
+  const foot = done && !sending
+    ? `<div class="ps-foot ps-foot--duel"><button class="ps-link" data-action="duel-undo" type="button"${uncertain ? " disabled" : ""}>← Voltar</button><button class="ps-link ps-retry" data-action="confirm" type="button">${failed ? "Tentar de novo" : "Registrar"}</button></div>`
+    : `<div class="ps-actions" role="group" aria-label="Ações do duelo">
+        ${actButton("undo", "duel-undo", "Voltar", "Voltar ao duelo anterior", { disabled: idle || !current.canUndo })}
+        ${actButton("skip", "duel-skip", "Pular", "Pular este duelo", { disabled: idle })}
+        ${actButton("super", "duel-super", "Superlike", "Superlike", { disabled: idle, pressed: superArmed })}
+        ${actButton("switch", "switch", "Trocar", "Trocar de pesquisa", { disabled: sending })}
+      </div>`;
+  shell({
+    step: rounds.round >= 2 ? `Rodada ${rounds.round} · ${position}` : position,
+    mainClass: `ps-main--play ps-main--duel${sending ? " ps-main--sending" : ""}`,
+    focus,
+    body: `${heading(roundKicker(), question(), hint)}
+      <div class="ps-grid ps-grid--duel${current.pickId ? " has-choice" : ""}${superArmed ? " is-super" : ""}" data-ready="false"${done ? ' data-locked="true"' : ""}>${current.cards.map((id) => duelCard(id, current)).join("")}</div>
+      ${foot}`,
+  });
+  if (!done) preload(progress.groups[current.index + 1]);
+}
+
+/**
+ * As escolhas do lote estão a caminho do servidor e a tela do último duelo
+ * continua como está: só o texto de apoio muda e a barra trava. Sem redesenhar,
+ * as fotos não piscam entre um lote e o seguinte.
+ */
+function duelSendingInPlace() {
+  const hint = root.querySelector(".ps-main--duel .ps-hint");
+  const bar = root.querySelector(".ps-actions");
+  if (!hint || !bar) return false;
+  hint.textContent = "Registrando as suas escolhas…";
+  root.querySelector(".ps-grid")?.setAttribute("data-locked", "true");
+  for (const button of root.querySelectorAll(".ps-grid button, .ps-actions button")) button.disabled = true;
+  const step = root.querySelector("#ps-step");
+  if (step) step.textContent = "Registrando";
+  return true;
+}
+
+/** Depois de decidir um duelo: o próximo entra; decidido o último, as escolhas vão. */
+function afterDuel() {
+  if (duelView(progress).complete) submit();
+  else renderPlay({ focus: true });
+}
+
+/** O toque numa das duas fotos: ela vence o duelo, com estrela se o superlike estava armado. */
+function chooseDuel(cardId, button) {
+  if (duelView(progress).complete) return;
+  const superlike = superArmed;
+  const next = duelPick(progress, cardId, { superlike });
+  if (next === progress) return;
+  busy = true;
+  notice = "";
+  superArmed = false;
+  progress = next;
+  persist();
+  const grid = button.closest(".ps-grid");
+  grid.classList.add("has-choice");
+  grid.classList.remove("is-super");
+  for (const card of grid.querySelectorAll("button")) card.setAttribute("aria-pressed", String(card === button));
+  if (superlike) button.classList.add("ps-card--super");
+  root.querySelector('[data-action="duel-super"]')?.setAttribute("aria-pressed", "false");
+  const run = epoch;
+  advanceTimer = window.setTimeout(() => {
+    if (run !== epoch) return;
+    busy = false;
+    afterDuel();
+  }, superlike ? SUPER_ADVANCE_MS : DUEL_ADVANCE_MS);
+}
+
+/** "Pular": o duelo fica sem escolha e o próximo entra. */
+function skipDuel() {
+  if (busy || uncertain || view !== "play" || !isDuelProgress(progress) || duelView(progress).complete) return;
+  notice = "";
+  superArmed = false;
+  progress = duelSkip(progress);
+  persist();
+  afterDuel();
+}
+
+/** "Voltar": o duelo anterior volta à tela, para decidir de novo. */
+function undoDuel() {
+  if (busy || uncertain || view !== "play" || !isDuelProgress(progress)) return;
+  const previous = duelUndo(progress);
+  if (previous === progress) return;
+  notice = "";
+  superArmed = false;
+  progress = previous;
+  persist();
+  renderPlay({ focus: true });
+}
+
+/** "Superlike": arma (ou desarma) a estrela para o próximo toque numa foto. A tela não é redesenhada. */
+function toggleSuper(button) {
+  if (busy || uncertain || view !== "play" || !isDuelProgress(progress) || duelView(progress).complete) return;
+  superArmed = !superArmed;
+  button.setAttribute("aria-pressed", String(superArmed));
+  root.querySelector(".ps-grid")?.classList.toggle("is-super", superArmed);
+  const hint = root.querySelector(".ps-main--duel .ps-hint");
+  if (hint) hint.textContent = superArmed ? SUPER_HINT : DUEL_HINT;
+}
+
+// Trocar de pesquisa (ICM 83, #367): uma folha com as outras pesquisas
+// abertas do site, as do mesmo assunto primeiro. O toque numa delas é um
+// link de sempre (`./?p=`); o que a pessoa já decidiu neste lote fica
+// guardado no aparelho, como em qualquer saída da tela de voto.
+
+const subjectFamily = (text) => String(text || "").trim().split(/\s+/)[0].toLowerCase();
+
+function switchMarkup() {
+  const now = new Date();
+  const family = created ? "" : subjectFamily(definition.subject);
+  const open = PHOTO_SURVEYS.filter((item) => item.id !== surveyId && photoSurveyStatus(item, now) === "open");
+  const ordered = [...open.filter((item) => subjectFamily(item.subject) === family), ...open.filter((item) => subjectFamily(item.subject) !== family)];
+  const rows = ordered.map((item) => `<a class="ps-survey" href="${surveyHref(item.id)}"><span class="ps-survey-text"><b>${escapeText(item.question)}</b><small>${escapeText(item.subject)}</small></span><i aria-hidden="true">›</i></a>`).join("");
+  return `<div class="ps-switch-body">
+    <h2 class="ps-switch-title" id="ps-switch-title">Trocar de pesquisa</h2>
+    ${rows ? `<nav class="ps-switch-list" aria-label="Pesquisas abertas">${rows}</nav>` : '<p class="ps-muted">Não há outra pesquisa aberta agora.</p>'}
+    <div class="ps-switch-foot">${hasResult() ? '<button class="ps-link" data-switch="result" type="button">Ver meu resultado</button>' : ""}<a class="ps-link" href="./">Ir para o início</a></div>
+    <button class="ps-btn ps-btn--ghost" data-switch="close" type="button">Continuar nesta</button>
+  </div>`;
+}
+
+const switchOpen = () => Boolean(switchSheet?.hasAttribute("open"));
+
+function closeSwitch() {
+  if (!switchOpen()) return;
+  if (typeof switchSheet.close === "function") switchSheet.close();
+  else switchSheet.removeAttribute("open");
+}
+
+function openSwitch() {
+  if (busy || view !== "play" || !progress || switchOpen()) return;
+  if (!switchSheet) {
+    switchSheet = document.createElement("dialog");
+    switchSheet.className = "ps-switch";
+    switchSheet.setAttribute("aria-labelledby", "ps-switch-title");
+    document.body.append(switchSheet);
+    switchSheet.addEventListener("click", (event) => {
+      // O toque fora da folha (no fundo) fecha.
+      if (event.target === switchSheet) {
+        closeSwitch();
+        return;
+      }
+      const action = event.target.closest("[data-switch]")?.dataset.switch;
+      if (action === "result") {
+        closeSwitch();
+        showResult();
+      } else if (action === "close" || event.target.closest("a[href]")) {
+        // O link segue o caminho de sempre; a folha só sai da frente.
+        closeSwitch();
+      }
+    });
+    // Sem `showModal` o navegador não fecha no Esc: o Esc é ouvido no documento.
+    if (typeof switchSheet.showModal !== "function") {
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeSwitch();
+      });
+    }
+  }
+  switchSheet.innerHTML = switchMarkup();
+  if (typeof switchSheet.showModal === "function") switchSheet.showModal();
+  else switchSheet.setAttribute("open", "");
+}
+
 /**
  * A resposta registrada, como era antes das rodadas contínuas: a escolha, as
  * finalistas, o compartilhar e o caminho para as outras pesquisas. Desde a
@@ -524,8 +760,14 @@ function renderPlay({ focus = false, sending = false } = {}) {
 function renderDone({ focus = false } = {}) {
   view = "done";
   const picks = Array.isArray(response?.pickIds) ? response.pickIds.filter((id) => artById.has(id)) : [];
-  const champion = artById.has(response?.championId) ? response.championId : "";
-  const others = picks.filter((id) => id !== champion);
+  // A resposta de um lote de duelos (ICM 83, #367) não tem escolhida da
+  // final: em destaque fica o primeiro superlike, se houve, e embaixo as
+  // outras escolhidas (até seis).
+  const duel = !response?.championId && Array.isArray(response?.superIds);
+  const champion = artById.has(response?.championId)
+    ? response.championId
+    : duel ? response.superIds.find((id) => picks.includes(id)) || "" : "";
+  const others = picks.filter((id) => id !== champion).slice(0, duel ? 6 : picks.length);
   const copy = registeredCopy(NO_ROUNDS, survey?.status);
   const shareButton = (ghost) => (champion
     ? `<button class="ps-btn${ghost ? " ps-btn--ghost" : ""}" data-action="share" type="button" aria-label="Compartilhar minha escolha" aria-busy="true" disabled>Compartilhar</button>`
@@ -537,12 +779,13 @@ function renderDone({ focus = false } = {}) {
     mainClass: "ps-main--summary",
     fit: true,
     focus,
-    body: `${registeredHeading("Escolha registrada", champion ? cardName(champion) : "Sua resposta está registrada.", copy)}
+    body: `${registeredHeading(duel ? "Escolhas registradas" : "Escolha registrada", champion ? cardName(champion) : "Sua resposta está registrada.", copy)}
       ${champion ? `<div class="ps-hero">${staticCard(champion, "176px")}</div>` : ""}
-      ${others.length ? `<p class="ps-label">Também na final</p><div class="ps-row">${others.map((id) => staticCard(id, "84px", cardName(id))).join("")}</div>` : ""}
+      ${others.length ? `<p class="ps-label">${duel ? (champion ? "Também escolhidas" : "Suas escolhas") : "Também na final"}</p><div class="ps-row">${others.map((id) => staticCard(id, "84px", cardName(id))).join("")}</div>` : ""}
       ${actions}`,
   });
-  prepareShare(champion, others);
+  // No duelo a imagem leva só a foto do superlike: as outras não foram a uma final.
+  prepareShare(champion, duel ? [] : others);
 }
 
 /**
@@ -558,7 +801,7 @@ function renderRegistered({ mixing = false } = {}) {
     mainClass: "ps-main--play ps-main--registered",
     focus: true,
     body: `${heading(roundKicker(), "Rodada registrada", "Abrindo a próxima rodada…")}
-      <div class="ps-grid" data-ready="false" aria-hidden="true">${Array.from({ length: groupSize() }, () => '<span class="ps-card"></span>').join("")}</div>
+      ${placeholderGrid()}
       <div class="ps-foot">${mixing ? "" : RESULT_LINK}</div>`,
   });
 }
@@ -585,8 +828,12 @@ function renderResult({ focus = false } = {}) {
   const first = summary.first;
   const more = canKeepVoting();
   const title = loading ? "Seu resultado" : first ? cardName(first) : "Ainda sem resultado";
-  const lines = [summary.votesLine, summary.roundsLine].filter(Boolean).join(" ");
-  const votesLabel = (id) => (summary.votes[id] ? ` · ${summary.votes[id] === 1 ? "1 voto" : `${summary.votes[id]} votos`}` : "");
+  // No duelo (ICM 83, #367) a pessoa não conta rodadas: a linha diz os votos
+  // e quantos confrontos ela já viu. E o superlike aparece ao lado dos votos,
+  // porque é ele que põe uma foto com menos votos à frente.
+  const lines = [summary.votesLine, duelMode() ? summary.seenLine : summary.roundsLine].filter(Boolean).join(" ");
+  const superLabel = (id) => (summary.superLikes[id] ? ` · ${summary.superLikes[id] === 1 ? "1 superlike" : `${summary.superLikes[id]} superlikes`}` : "");
+  const votesLabel = (id) => `${summary.votes[id] ? ` · ${summary.votes[id] === 1 ? "1 voto" : `${summary.votes[id]} votos`}` : ""}${superLabel(id)}`;
   const hint = loading
     ? "Carregando…"
     : first
@@ -1107,8 +1354,13 @@ function applyDraw(result, { next = false, auto = false, mix = [] } = {}) {
   // volta direto para o voto. O toque em "Continuar votando" abre essa rodada.
   if (resultOnOpen(rounds, { auto, hasPicks: hasSavedPicksFor(groups) })) {
     response = rounds.lastAnswered.response;
-    progress = null;
+    // O lote emitido e ainda não tocado pode estar aberto em outra aba: o que
+    // ela guardou dele continua guardado. Sem isso, esta aba apagaria o
+    // registro e a outra entenderia que o lote foi respondido (ICM 83, #367).
+    const kept = savedRecord();
+    progress = kept && kept.identity === identityTag(identity) && sameGroups(kept.progress?.groups, groups) ? kept.progress : null;
     persist();
+    progress = null;
     openResult();
     return;
   }
@@ -1116,6 +1368,7 @@ function applyDraw(result, { next = false, auto = false, mix = [] } = {}) {
   // seja qual for a identidade.
   progress = restoreProgress(savedRecord()?.progress, groups, undefined, rounds.round);
   response = null;
+  superArmed = false;
   persist();
   view = "play";
   renderPlay({ focus: true });
@@ -1458,8 +1711,9 @@ function failStart(error) {
 }
 
 async function submit() {
+  if (busy || !progress || view !== "play") return;
   const body = responseBody(progress, rounds.round);
-  if (busy || !body || view !== "play") return;
+  if (!body) return;
   busy = true;
   notice = "";
   const run = ++epoch;
@@ -1468,7 +1722,9 @@ async function submit() {
   // resposta ainda no caminho (ICM 77, #356).
   const sent = surveyId;
   const visit = visits;
-  renderPlay({ sending: true });
+  // No duelo a tela do último duelo fica como está enquanto as escolhas viajam.
+  const duel = isDuelProgress(progress);
+  if (!duel || !duelSendingInPlace()) renderPlay({ sending: true });
   let result;
   try {
     result = await surveyApi.respond(surveyId, key, body);
@@ -1499,9 +1755,15 @@ async function submit() {
     // pede a rodada seguinte. Foi a pessoa quem confirmou: é o toque dela.
     // A pesquisa criada não entra na votação misturada: ela é de uma pessoa.
     const queue = mixEnabled() && !created ? mixQueue(surveyId, PHOTO_SURVEYS, new Date()) : [];
-    renderRegistered({ mixing: queue.length > 1 });
-    if (queue.length > 1) mixTo(queue, REGISTERED_MS);
-    else start({ next: true, hold: REGISTERED_MS });
+    // No duelo (ICM 83, #367) não há aviso de rodada registrada: o último
+    // duelo fica na tela até o lote seguinte chegar, e a pessoa só segue.
+    const hold = duel ? 1 : REGISTERED_MS;
+    // Para o resto da página o estado é o mesmo do aviso: a rodada está
+    // registrada e a seguinte está abrindo.
+    if (duel) view = "registered";
+    else renderRegistered({ mixing: queue.length > 1 });
+    if (queue.length > 1) mixTo(queue, hold);
+    else start({ next: true, hold });
   }
 }
 
@@ -1621,6 +1883,10 @@ function failSubmit(error, key) {
 
 function choose(cardId, button) {
   if (busy || uncertain || view !== "play" || button.disabled) return;
+  if (isDuelProgress(progress)) {
+    chooseDuel(cardId, button);
+    return;
+  }
   const current = progressView(progress);
   // Na final o toque registra a rodada (ICM 77, #356): a resposta vai na hora,
   // sem tela de confirmar. Depois de uma falha que não gravou, a final fica na
@@ -2383,6 +2649,10 @@ root.addEventListener("click", (event) => {
   }
   else if (action === "init") init();
   else if (action === "back") back();
+  else if (action === "duel-undo") undoDuel();
+  else if (action === "duel-skip") skipDuel();
+  else if (action === "duel-super") toggleSuper(event.target.closest("[data-action]"));
+  else if (action === "switch") openSwitch();
   else if (action === "confirm") submit();
   else if (action === "share") share();
   else if (action === "menu") siteMenu.open(event.target.closest("[data-action]"));
@@ -2399,7 +2669,7 @@ root.addEventListener("click", (event) => {
  * chegado atrasado.
  */
 function followOtherTab() {
-  if (view !== "play") return;
+  if (view !== "play" || !progress) return;
   const saved = savedRecord();
   if (!saved || saved.identity !== identityTag(identity)) return;
   // Outra aba confirmou a resposta: esta busca a resposta no servidor em vez
@@ -2523,6 +2793,7 @@ function resetSurveyState() {
   busy = false;
   uncertain = false;
   switched = false;
+  superArmed = false;
   identity = "";
   survey = null;
   progress = null;

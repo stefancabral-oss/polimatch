@@ -1,13 +1,16 @@
 import { randomInt as cryptoRandomInt } from "node:crypto";
 import {
+  DUEL_GROUP_SIZE,
   PHOTO_SURVEYS,
   drawCards,
   drawGroups,
   drawRound,
+  duelGroups,
   overallResult,
   personalRanking,
   photoSurveyById,
   publicPhotoSurvey,
+  roundGroupSize,
   seenPairKeys,
   surveyProgress,
   totalPairCount,
@@ -138,6 +141,14 @@ export async function installPhotoSurveySchema(client) {
       FOR EACH ROW EXECUTE FUNCTION reject_vote_mutation();
 
     INSERT INTO schema_migrations(id) VALUES ('2026-11-26-photo-survey-rounds-v1') ON CONFLICT DO NOTHING;
+
+    -- Duelo (ICM 83, #367): as escolhidas com superlike. Coluna nova, com
+    -- padrão vazio: as respostas de antes ficam como estão. Numa rodada de
+    -- duelos, champion_id fica vazio e pick_ids leva '' no duelo pulado.
+    ALTER TABLE photo_survey_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';
+    ALTER TABLE photo_survey_round_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';
+
+    INSERT INTO schema_migrations(id) VALUES ('2026-12-04-photo-survey-duels-v1') ON CONFLICT DO NOTHING;
   `);
 }
 
@@ -164,6 +175,7 @@ function publicResponse(row) {
     answerId: row.answer_id,
     pickIds: row.pick_ids,
     championId: row.champion_id,
+    superIds: row.super_ids || [],
     respondedAt: new Date(row.responded_at).toISOString(),
   };
 }
@@ -172,7 +184,7 @@ function publicResponse(row) {
 // Google. Vale a resposta mais antiga. As rodadas seguintes usam a mesma
 // identidade, em personRounds.
 async function identityResponse(client, surveyId, playerId) {
-  const result = await client.query(`SELECT answer_id, shown_ids, pick_ids, champion_id, responded_at
+  const result = await client.query(`SELECT answer_id, shown_ids, pick_ids, champion_id, super_ids, responded_at
     FROM photo_survey_responses
     WHERE survey_id = $1
       AND player_id IN (SELECT $2::uuid UNION ALL SELECT source_player_id FROM player_history_links WHERE player_id = $2)
@@ -201,7 +213,7 @@ export async function personRounds(client, survey, playerId) {
   const firstShown = first ? first.shown_ids : await playerDraw(client, survey.id, playerId);
   const rounds = firstShown ? [{ round: 1, shownIds: firstShown, response: first, ownerId: playerId }] : [];
   const later = await client.query(`SELECT d.round, d.player_id AS owner_id, d.shown_ids AS draw_ids,
-      r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.responded_at
+      r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.super_ids, r.responded_at
     FROM photo_survey_round_draws d
     LEFT JOIN photo_survey_round_responses r
       ON r.survey_id = d.survey_id AND r.player_id = d.player_id AND r.round = d.round
@@ -221,7 +233,12 @@ export async function personRounds(client, survey, playerId) {
 // personalRanking.
 export const answeredRounds = (rounds) => rounds
   .filter((entry) => entry.response)
-  .map((entry) => ({ shownIds: entry.response.shown_ids, pickIds: entry.response.pick_ids, championId: entry.response.champion_id }));
+  .map((entry) => ({
+    shownIds: entry.response.shown_ids,
+    pickIds: entry.response.pick_ids,
+    championId: entry.response.champion_id,
+    superIds: entry.response.super_ids || [],
+  }));
 
 // Resultado da pessoa (ICM 76, #354, decisão 0008): as mesmas rodadas
 // respondidas que o progresso usa, pontuadas por personalRanking. Só lê.
@@ -243,11 +260,11 @@ export async function personResult(client, survey, playerId) {
 // uma ligação feita depois não mude quem entra na soma (duas leituras
 // subtraídas não isolam ninguém).
 export async function surveyPeople(client, surveyId, until = null) {
-  const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id
+  const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids
       FROM photo_survey_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
       WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
     UNION ALL
-    SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id
+    SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids
       FROM photo_survey_round_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
       WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
     ORDER BY responded_at, answer_id`, [surveyId, until ? new Date(until).toISOString() : null]);
@@ -258,7 +275,9 @@ export async function surveyPeople(client, surveyId, until = null) {
     const person = people.get(answer.person);
     const round = Number(answer.round);
     // A ordem da consulta põe primeiro a resposta mais antiga de cada rodada.
-    if (!person.rounds.has(round)) person.rounds.set(round, { respondedAt, pickIds: answer.pick_ids, championId: answer.champion_id });
+    if (!person.rounds.has(round)) {
+      person.rounds.set(round, { respondedAt, pickIds: answer.pick_ids, championId: answer.champion_id, superIds: answer.super_ids || [] });
+    }
   }
   // A ordem de inserção do Map é a da primeira resposta de cada pessoa.
   return [...people.values()].map((person) => ({ first: person.first, rounds: [...person.rounds.values()] }));
@@ -279,7 +298,14 @@ export function photoSurveyStore({
   }
 
   const instant = (now) => (now instanceof Date ? now : clock());
-  const drawView = (survey, shownIds) => ({ groups: drawGroups(shownIds, survey.groupSize) });
+  // Uma rodada respondida volta com as telas em que foi respondida: as de
+  // quatro fotos gravadas antes do duelo (ICM 83) seguem com quatro.
+  // Um sorteio de duelos de número ímpar (pesquisa criada antes do duelo)
+  // sai em pares: a carta sem par no fim não aparece.
+  function drawView(survey, shownIds, response = null) {
+    const size = response ? roundGroupSize(survey, shownIds, response.pick_ids, response.champion_id) : survey.groupSize;
+    return { groups: size === DUEL_GROUP_SIZE ? duelGroups(shownIds) : drawGroups(shownIds, size) };
+  }
   const closedError = (status) => surveyError("pesquisa fechada", 409, "PHOTO_SURVEY_CLOSED", { status });
 
   // findPlayer trava `player:<id>` até o fim da transação: sorteios e
@@ -322,7 +348,7 @@ export function photoSurveyStore({
   // `lastAnswered`.
   const roundView = (view, survey, rounds, entry) => ({
     survey: view,
-    draw: drawView(survey, entry.shownIds),
+    draw: drawView(survey, entry.shownIds, entry.response),
     response: entry.response ? publicResponse(entry.response) : null,
     round: entry.round,
     progress: progressOf(survey, rounds, view.status),
@@ -406,7 +432,9 @@ export function photoSurveyStore({
     // Sem `round`, a resposta é da rodada 1: é o que manda um aplicativo de
     // antes das rodadas, que só conhece essa. Com `round`, a rodada precisa
     // existir: a aberta ou uma já respondida.
-    async photoSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, round, now } = {}) {
+    // Numa pesquisa de duelo (ICM 83, #367) `pickIds` leva "" no duelo pulado,
+    // `superIds` são as escolhidas com superlike e não há campeã.
+    async photoSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, superIds, round, now } = {}) {
       const survey = requiredSurvey(surveyId);
       if (typeof answerId !== "string" || !UUID_PATTERN.test(answerId)) throw invalidResponse("answer-id");
       if (!isPhotoSurveyRound(round)) throw invalidResponse("round");
@@ -422,8 +450,13 @@ export function photoSurveyStore({
         }
         if (target.response) {
           // A mesma escolha é uma repetição idempotente; outra escolha não
-          // regrava, nem com o mesmo recibo.
-          if (sameIds(target.response.pick_ids, pickIds) && target.response.champion_id === championId) {
+          // regrava, nem com o mesmo recibo. A resposta repetida é comparada
+          // como seria gravada: nos duelos, sem campeã e com os superlikes
+          // na ordem dos duelos.
+          const again = validateBracket(survey, target.shownIds, { pickIds, championId, superIds });
+          const sent = again.ok ? again : { pickIds, championId, superIds: Array.isArray(superIds) ? superIds : [] };
+          if (sameIds(target.response.pick_ids, sent.pickIds) && target.response.champion_id === sent.championId
+            && sameIds(target.response.super_ids || [], sent.superIds)) {
             return { status: "alreadyProcessed", ...roundView(view, survey, rounds, target) };
           }
           throw surveyError(
@@ -434,24 +467,24 @@ export function photoSurveyStore({
           );
         }
         if (view.status !== "open") throw closedError(view.status);
-        const bracket = validateBracket(survey, target.shownIds, { pickIds, championId });
+        const bracket = validateBracket(survey, target.shownIds, { pickIds, championId, superIds });
         if (!bracket.ok) throw invalidResponse(bracket.reason);
         // Se o recibo já foi usado, por qualquer pessoa e em qualquer rodada,
         // nada é gravado aqui.
         if (!(await receiptIsFree(client, receipt))) throw invalidResponse("answer-id");
         // A resposta de uma rodada nova vai no nome de quem recebeu o sorteio dela.
-        const values = [survey.id, target.round === 1 ? player.id : target.ownerId, receipt, target.shownIds, bracket.pickIds, bracket.championId, at];
+        const values = [survey.id, target.round === 1 ? player.id : target.ownerId, receipt, target.shownIds, bracket.pickIds, bracket.championId, at, bracket.superIds];
         const inserted = target.round === 1
           ? await client.query(`INSERT INTO photo_survey_responses
-              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            ON CONFLICT (answer_id) DO NOTHING
-            RETURNING answer_id, shown_ids, pick_ids, champion_id, responded_at`, values)
-          : await client.query(`INSERT INTO photo_survey_round_responses
-              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, round)
+              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             ON CONFLICT (answer_id) DO NOTHING
-            RETURNING answer_id, shown_ids, pick_ids, champion_id, responded_at`, [...values, target.round]);
+            RETURNING answer_id, shown_ids, pick_ids, champion_id, super_ids, responded_at`, values)
+          : await client.query(`INSERT INTO photo_survey_round_responses
+              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, round)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            ON CONFLICT (answer_id) DO NOTHING
+            RETURNING answer_id, shown_ids, pick_ids, champion_id, super_ids, responded_at`, [...values, target.round]);
         if (!inserted.rowCount) throw invalidResponse("answer-id");
         target.response = inserted.rows[0];
         return { status: "created", ...roundView(view, survey, rounds, target) };

@@ -2,20 +2,22 @@ import { photoSurveyStatus } from "../../shared/photo-survey.js";
 
 // Votação misturada (pedido do Stefan em 02/12/2026, decisão 0009, nota de
 // 02/12): depois de cada rodada registrada, a próxima pode vir de outra
-// pesquisa aberta, para a pessoa não cansar de uma só. Vem ligada; a pessoa
-// desliga em "Meu perfil". A escolha fica neste aparelho.
+// pesquisa aberta. Desde o ICM 83 (#367, decisão 0012) ela vem desligada: no
+// teste de 04/12/2026 a pessoa quis seguir no mesmo tema, e trocar de
+// pesquisa passou a ser um botão na tela do duelo. A pessoa liga em "Meu
+// perfil". A escolha fica neste aparelho.
 export const MIX_KEY = "polimatch:votacao-misturada";
 
-/** Ligada, a menos que a pessoa tenha desligado ("0"). */
+/** Desligada, a menos que a pessoa tenha ligado ("1"). */
 // O acesso a `localStorage` fica dentro do try: com o armazenamento
 // bloqueado, só ler a propriedade já lança erro.
 const deviceStorage = () => globalThis.localStorage;
 
 export function mixEnabled(storage) {
   try {
-    return (storage ?? deviceStorage())?.getItem(MIX_KEY) !== "0";
+    return (storage ?? deviceStorage())?.getItem(MIX_KEY) === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 

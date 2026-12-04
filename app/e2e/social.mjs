@@ -166,7 +166,7 @@ function createServer() {
     ...summary(survey),
     photoIds: [...survey.photoIds],
     drawSize: createdSurveyDrawSize(survey.photoIds.length),
-    groupSize: 4,
+    groupSize: 2,
     status: survey.status,
     mine,
   });
@@ -367,7 +367,7 @@ function createServer() {
         if (!own) return send(404, { error: "pesquisa não encontrada", code: "SOCIAL_SURVEY_NOT_FOUND" });
         const people = [...server.rounds].filter(([slot]) => slot.startsWith(`${survey.id}:`)).map(([, rounds]) => rounds.filter((entry) => entry.response))
           .filter((rounds) => rounds.length)
-          .map((rounds) => ({ first: Date.parse(rounds[0].response.respondedAt), rounds: rounds.map((entry) => ({ respondedAt: Date.parse(entry.response.respondedAt), pickIds: entry.response.pickIds, championId: entry.response.championId })) }));
+          .map((rounds) => ({ first: Date.parse(rounds[0].response.respondedAt), rounds: rounds.map((entry) => ({ respondedAt: Date.parse(entry.response.respondedAt), pickIds: entry.response.pickIds, championId: entry.response.championId, superIds: entry.response.superIds })) }));
         const extra = server.extraPeople.get(survey.id) || [];
         const all = [...extra, ...people].sort((left, right) => left.first - right.first);
         return send(200, { surveyId: survey.id, status: survey.status, ...insightsSummary(definition, all) });
@@ -376,7 +376,7 @@ function createServer() {
       const slot = `${survey.id}:${key}`;
       const rounds = roundsOf(survey.id, key);
       if (action === "result" && method === "GET") {
-        return send(200, { surveyId: survey.id, answeredRounds: rounds.filter((entry) => entry.response).length, ranking: personalRanking(definition, rounds.filter((entry) => entry.response).map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: entry.response.championId }))) });
+        return send(200, { surveyId: survey.id, answeredRounds: rounds.filter((entry) => entry.response).length, ranking: personalRanking(definition, rounds.filter((entry) => entry.response).map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: entry.response.championId, superIds: entry.response.superIds }))) });
       }
       if (action === "draw" && method === "POST") {
         const last = rounds.at(-1);
@@ -392,9 +392,9 @@ function createServer() {
         const target = body?.round === undefined ? rounds.find((entry) => !entry.response) || rounds[0] : rounds.find((entry) => entry.round === body.round);
         if (!target) return send(400, { error: "resposta não corresponde ao sorteio", code: "PHOTO_SURVEY_RESPONSE_INVALID", current: { reason: "round" } });
         if (target.response) return send(409, { error: "já respondida", code: "PHOTO_SURVEY_ALREADY_ANSWERED", current: target.response });
-        const bracket = validateBracket(definition, target.shownIds, { pickIds: body?.pickIds, championId: body?.championId });
+        const bracket = validateBracket(definition, target.shownIds, { pickIds: body?.pickIds, championId: body?.championId, superIds: body?.superIds });
         if (!bracket.ok) return send(400, { error: "resposta não corresponde ao sorteio", code: "PHOTO_SURVEY_RESPONSE_INVALID", current: { reason: "bracket" } });
-        target.response = { answerId: body.answerId, pickIds: bracket.pickIds, championId: bracket.championId, respondedAt: new Date().toISOString() };
+        target.response = { answerId: body.answerId, pickIds: bracket.pickIds, championId: bracket.championId, superIds: bracket.superIds, respondedAt: new Date().toISOString() };
         const current = roundsOf(survey.id, key);
         return send(200, { status: "created", ...roundView(definition, current, target) });
       }
@@ -608,22 +608,30 @@ try {
     assert.match(await page.locator("main").innerText(), /@ana_fotos/);
     assert.equal(await page.locator('[data-social="report"]').count(), 1, "Denunciar na tela da pesquisa de outra pessoa");
     await page.locator("#ps-action").click();
-    for (let screen = 1; screen <= 2; screen += 1) {
-      await waitStepEnd(page, `Tela ${screen} de 2`);
+    // Oito fotos: quatro duelos de duas fotos, registrados juntos no último.
+    for (let duel = 1; duel <= 4; duel += 1) {
+      await waitStepEnd(page, `Duelo ${duel} de 4`);
       await page.locator('.ps-grid[data-ready="true"]').waitFor();
       const sources = await page.locator(".ps-grid button[data-card] img").evaluateAll((images) => images.map((image) => image.currentSrc || image.src));
-      assert.equal(sources.length, 4);
+      assert.equal(sources.length, 2);
       for (const src of sources) assert.match(src, /^blob:/, "a carta é a foto pelo Blob");
-      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, "o voto cabe em 360×640");
-      await tapCard(page, 0);
+      assert.equal(await page.locator(".ps-actions .ps-act").count(), 4, "voltar, pular, superlike e trocar");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, "o duelo cabe em 360×640");
+      // O segundo duelo é pulado; o terceiro leva superlike.
+      if (duel === 2) await page.locator('[data-action="duel-skip"]').click();
+      else {
+        if (duel === 3) await page.locator('[data-action="duel-super"]').click();
+        await tapCard(page, 0);
+      }
     }
-    await waitStepEnd(page, "Final");
-    await tapCard(page, 1);
-    await page.waitForFunction(() => /Resultado|Tela 1 de 2/.test(document.querySelector("#ps-step")?.textContent || ""), null, { timeout: 15000 });
+    await page.waitForFunction(() => /Resultado|Rodada 2/.test(document.querySelector("#ps-step")?.textContent || ""), null, { timeout: 15000 });
     const responses = server.calls("POST", new RegExp(`^/api/social/surveys/${anaSurvey.id}/response$`));
     assert.equal(responses.length, 1);
-    assert.equal(responses[0].body.pickIds.length, 2);
-    assert.ok(anaSurvey.photoIds.includes(responses[0].body.championId));
+    assert.equal(responses[0].body.pickIds.length, 4);
+    assert.equal(responses[0].body.pickIds[1], "", "o duelo pulado vai vazio");
+    assert.deepEqual(responses[0].body.superIds, [responses[0].body.pickIds[2]]);
+    assert.equal(responses[0].body.championId, undefined, "o duelo não tem final");
+    for (const id of responses[0].body.pickIds.filter(Boolean)) assert.ok(anaSurvey.photoIds.includes(id));
     assert.equal(server.calls("POST", /^\/api\/photo-surveys\//).length, 0, "nada vai para as rotas do site");
     assert.equal(await page.evaluate(() => window.__mesmaPagina), true);
     const blobs = await page.locator(".ps-grid img, .ps-result img, main img").evaluateAll((images) => images.map((image) => image.src).filter((src) => src.startsWith("blob:")));
@@ -661,7 +669,7 @@ try {
       await page.locator("#ps-action:not([disabled])").waitFor({ timeout: 15000 });
       if (midVote) {
         await page.locator("#ps-action").click();
-        await waitStepEnd(page, "Tela 1 de 2");
+        await waitStepEnd(page, "Duelo 1 de 4");
         await page.locator('.ps-grid[data-ready="true"]').waitFor();
       }
       const blobs = await page.locator("main img").evaluateAll((images) => images.map((image) => image.src).filter((src) => src.startsWith("blob:")));
@@ -747,8 +755,8 @@ try {
     const definition = createdPhotoSurvey({ id: mine.id, title: mine.title, photoIds: mine.photoIds });
     const people = Array.from({ length: 5 }, (_, index) => {
       const shownIds = drawCards(definition, (limit) => randomInt(limit));
-      const pickIds = drawGroups(shownIds, 4).map((group) => group[0]);
-      return { first: Date.now() - (10 - index) * 60000, rounds: [{ respondedAt: Date.now() - (10 - index) * 60000, pickIds, championId: pickIds[0] }] };
+      const pickIds = drawGroups(shownIds, 2).map((group) => group[0]);
+      return { first: Date.now() - (10 - index) * 60000, rounds: [{ respondedAt: Date.now() - (10 - index) * 60000, shownIds, pickIds, championId: "", superIds: [pickIds[0]] }] };
     });
     server.extraPeople.set(mine.id, people);
     const page = await open(await newContext(server, { key: bia, width: 360, height: 640 }), `./?c=${mine.id}`);
