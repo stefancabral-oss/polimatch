@@ -10,10 +10,16 @@ import { requireDisposableDatabase } from "../test-support/disposable-db.js";
 // Roda só contra o banco descartável do workflow de integração.
 const connection = requireDisposableDatabase();
 
-const SURVEY = PHOTO_SURVEYS[0];
-const SECOND = PHOTO_SURVEYS[1];
-const CELEBRITIES = PHOTO_SURVEYS.find((survey) => survey.id === "famosos-01");
-const CLOTHES = PHOTO_SURVEYS.find((survey) => survey.id === "roupas-demo-01");
+// As pesquisas do site passaram ao duelo de duas fotos (ICM 83, #367). O
+// que este smoke já provava (rodadas de quatro fotos e final, gravadas antes
+// do duelo e ainda válidas) roda sobre cópias no formato antigo; o duelo tem
+// a pesquisa própria dele, no fim.
+const legacy = (survey) => Object.freeze({ ...survey, groupSize: 4 });
+const SURVEY = legacy(PHOTO_SURVEYS[0]);
+const SECOND = legacy(PHOTO_SURVEYS[1]);
+const CELEBRITIES = legacy(PHOTO_SURVEYS.find((survey) => survey.id === "famosos-01"));
+const CLOTHES = legacy(PHOTO_SURVEYS.find((survey) => survey.id === "roupas-demo-01"));
+const DUEL = Object.freeze({ ...PHOTO_SURVEYS[0], id: "smoke-duelo" });
 const WINDOWED = Object.freeze({
   ...SURVEY,
   id: "smoke-janela",
@@ -35,7 +41,7 @@ let now = OPEN_INSTANT;
 const options = {
   candidateRegistry: createApprovedTestRegistry(CATALOG.map((person) => person.id)),
   clock: () => now,
-  photoSurveys: [SURVEY, SECOND, CELEBRITIES, CLOTHES, WINDOWED, ROUND_WINDOW, OVERALL_WINDOW],
+  photoSurveys: [SURVEY, SECOND, CELEBRITIES, CLOTHES, WINDOWED, ROUND_WINDOW, OVERALL_WINDOW, DUEL],
   requirePhotoSurveyRegistration: async () => {},
 };
 const store = createTopicStore(connection, options);
@@ -72,7 +78,7 @@ const respond = (player, body, surveyId = SURVEY.id) => store.photoSurveyRespond
 // --- Apoio das rodadas (ICM 75) ---
 const ROUND_ONE_COLUMNS = {
   photo_survey_draws: ["survey_id", "player_id", "shown_ids", "issued_at"],
-  photo_survey_responses: ["survey_id", "player_id", "answer_id", "shown_ids", "pick_ids", "champion_id", "responded_at"],
+  photo_survey_responses: ["survey_id", "player_id", "answer_id", "shown_ids", "pick_ids", "champion_id", "responded_at", "super_ids"],
 };
 // Tudo o que as duas tabelas da rodada 1 guardam: as colunas e cada linha.
 async function roundOneFingerprint() {
@@ -166,7 +172,7 @@ try {
   const body = { recoveryKey: alice.recoveryKey, surveyId: SURVEY.id, answerId, pickIds, championId: pickIds[3] };
   const created = await store.photoSurveyRespond(body);
   assert.equal(created.status, "created");
-  assert.deepEqual(created.response, { answerId, pickIds, championId: pickIds[3], respondedAt: OPEN_INSTANT.toISOString() });
+  assert.deepEqual(created.response, { answerId, pickIds, championId: pickIds[3], superIds: [], respondedAt: OPEN_INSTANT.toISOString() });
   assert.deepEqual(created.draw, first.draw);
   const replay = await store.photoSurveyRespond(body);
   assert.equal(replay.status, "alreadyProcessed");
@@ -493,7 +499,7 @@ try {
   assert.deepEqual(created.lastAnswered, { round: 1, response: created.response });
   assert.deepEqual(
     (({ status, survey, draw, response }) => ({ status, survey, draw, response }))(created),
-    { status: "created", survey: view, draw: first.draw, response: { answerId, pickIds, championId: pickIds[3], respondedAt: OPEN_INSTANT.toISOString() } },
+    { status: "created", survey: view, draw: first.draw, response: { answerId, pickIds, championId: pickIds[3], superIds: [], respondedAt: OPEN_INSTANT.toISOString() } },
   );
 
   // Subida num banco que já tem sorteios e respostas da rodada 1 e ainda não
@@ -579,7 +585,7 @@ try {
   assert.deepEqual(sameTwice.map((result) => result.status).sort(), ["alreadyProcessed", "created"]);
   assert.deepEqual(sameTwice[0].response, sameTwice[1].response);
   const createdTwo = sameTwice.find((result) => result.status === "created");
-  assert.deepEqual(createdTwo.response, { answerId: twoBody.answerId, pickIds: twoPicks, championId: twoPicks[1], respondedAt: OPEN_INSTANT.toISOString() });
+  assert.deepEqual(createdTwo.response, { answerId: twoBody.answerId, pickIds: twoPicks, championId: twoPicks[1], superIds: [], respondedAt: OPEN_INSTANT.toISOString() });
   assert.equal(createdTwo.round, 2);
   assert.deepEqual(createdTwo.draw, aliceTwo.draw);
   aliceRounds.push({ shownIds: aliceTwoShown, pickIds: twoPicks });
@@ -881,7 +887,115 @@ try {
   }
   assert.equal(await count("schema_migrations", "WHERE id = '2026-11-26-photo-survey-rounds-v1'"), 1);
 
-  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas.");
+  // --- Duelo de duas fotos (ICM 83, #367) ---
+  // A subida num banco de antes do duelo: as duas tabelas de respostas sem a
+  // coluna dos superlikes, com as linhas que já existiam. A coluna nasce
+  // vazia e nenhuma outra coluna de nenhuma linha muda.
+  const answersHash = async () => (await audit.query(`SELECT
+    (SELECT count(*)::integer FROM photo_survey_responses) AS first_count,
+    (SELECT md5(coalesce(string_agg(concat_ws('|', survey_id, player_id, answer_id, shown_ids::text, pick_ids::text, champion_id, responded_at::text), '#' ORDER BY answer_id), '')) FROM photo_survey_responses) AS first_hash,
+    (SELECT count(*)::integer FROM photo_survey_round_responses) AS later_count,
+    (SELECT md5(coalesce(string_agg(concat_ws('|', survey_id, player_id, round::text, answer_id, shown_ids::text, pick_ids::text, champion_id, responded_at::text), '#' ORDER BY answer_id), '')) FROM photo_survey_round_responses) AS later_hash`)).rows[0];
+  const superColumns = () => count("information_schema.columns", "WHERE table_schema = current_schema() AND column_name = 'super_ids' AND table_name IN ('photo_survey_responses', 'photo_survey_round_responses')");
+  const beforeDuel = await answersHash();
+  assert.ok(beforeDuel.first_count > 0 && beforeDuel.later_count > 0);
+  await audit.query(`ALTER TABLE photo_survey_responses DROP COLUMN super_ids;
+    ALTER TABLE photo_survey_round_responses DROP COLUMN super_ids;
+    DELETE FROM schema_migrations WHERE id = '2026-12-04-photo-survey-duels-v1'`);
+  assert.equal(await superColumns(), 0);
+  const dueled = createTopicStore(connection, options);
+  try {
+    await dueled.init();
+    assert.equal(await superColumns(), 2);
+    assert.equal(await count("schema_migrations", "WHERE id = '2026-12-04-photo-survey-duels-v1'"), 1);
+    assert.deepEqual(await answersHash(), beforeDuel, "a coluna nova não muda as respostas gravadas");
+    assert.equal(await count("photo_survey_responses", "WHERE super_ids <> '{}'") + await count("photo_survey_round_responses", "WHERE super_ids <> '{}'"), 0);
+    // E de novo, com a coluna já criada.
+    await dueled.init();
+    assert.equal(await superColumns(), 2);
+    assert.equal(await count("schema_migrations", "WHERE id = '2026-12-04-photo-survey-duels-v1'"), 1);
+    assert.deepEqual(await answersHash(), beforeDuel);
+    // A resposta de quatro fotos que já existia volta como foi gravada, sem superlike.
+    const oldAlice = await dueled.photoSurveyRespond({ recoveryKey: alice.recoveryKey, surveyId: SURVEY.id, answerId: randomUUID(), pickIds, championId: pickIds[3], round: 1 });
+    assert.equal(oldAlice.status, "alreadyProcessed");
+    assert.deepEqual(oldAlice.response, created.response);
+  } finally {
+    await dueled.close();
+  }
+
+  // O duelo em si: oito duplas, com escolha, pulo e superlike, em duas abas ao mesmo tempo.
+  const dana = await newPlayer();
+  const duelOne = await store.photoSurveyDraw(dana.recoveryKey, DUEL.id);
+  assert.equal(duelOne.survey.groupSize, 2);
+  assert.deepEqual(duelOne.draw.groups.map((group) => group.length), [2, 2, 2, 2, 2, 2, 2, 2]);
+  assert.equal(new Set(duelOne.draw.groups.flat()).size, 16);
+  const duelPicks = duelOne.draw.groups.map((group, index) => (index === 2 ? "" : group[index % 2]));
+  const duelSupers = [duelPicks[1], duelPicks[5]];
+  const duelBody = { recoveryKey: dana.recoveryKey, surveyId: DUEL.id, pickIds: duelPicks, round: 1 };
+  const refusedDuel = (extra, reason) => assert.rejects(store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), ...extra }), (error) => {
+    assert.deepEqual([error.status, error.code, error.current], [400, "PHOTO_SURVEY_RESPONSE_INVALID", { reason }], error.message);
+    return true;
+  });
+  await refusedDuel({ pickIds: [duelOne.draw.groups[1][0], ...duelPicks.slice(1)] }, "pick-outside-group");
+  await refusedDuel({ pickIds: duelPicks.slice(0, 7) }, "picks");
+  await refusedDuel({ superIds: [duelOne.draw.groups[0][1]] }, "supers");
+  await refusedDuel({ superIds: [duelPicks[0], duelPicks[0]] }, "supers");
+  assert.equal(await count("photo_survey_responses", `WHERE survey_id = '${DUEL.id}'`), 0);
+  const duelTabs = await Promise.all([
+    store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: [duelPicks[5], duelPicks[1]] }),
+    store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: duelSupers }),
+  ]);
+  assert.deepEqual(duelTabs.map((entry) => entry.status).sort(), ["alreadyProcessed", "created"]);
+  assert.deepEqual(duelTabs[0].response, duelTabs[1].response);
+  const duelAnswer = duelTabs[0].response;
+  assert.deepEqual([duelAnswer.pickIds, duelAnswer.championId, duelAnswer.superIds], [duelPicks, "", duelSupers]);
+  assert.deepEqual((await audit.query("SELECT pick_ids, champion_id, super_ids FROM photo_survey_responses WHERE survey_id = $1", [DUEL.id])).rows,
+    [{ pick_ids: duelPicks, champion_id: "", super_ids: duelSupers }], "uma linha: o pulo é '', a campeã fica vazia e os superlikes na ordem dos duelos");
+  assert.deepEqual(duelTabs[0].progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+  await rejectsWith(store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: [] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
+  await assert.rejects(audit.query("UPDATE photo_survey_responses SET super_ids = '{}'"), /imutáveis/);
+  const danaResult = await store.photoSurveyResult(dana.recoveryKey, DUEL.id);
+  assert.deepEqual(danaResult.ranking.slice(0, 2).map((entry) => [entry.points, entry.superLikes]), [[3, 1], [3, 1]]);
+  assert.equal(danaResult.ranking.reduce((sum, entry) => sum + entry.points, 0), 7 + 4);
+
+  // As rodadas seguintes só trazem duelos que a pessoa não viu. Na segunda, o
+  // aplicativo de antes manda uma campeã: vale como superlike.
+  const seenDuels = new Set(duelOne.draw.groups.map(([a, b]) => pairKey(a, b)));
+  const duelTwo = await nextRound(dana, DUEL.id);
+  assert.equal(duelTwo.round, 2);
+  for (const [a, b] of duelTwo.draw.groups) {
+    assert.ok(!seenDuels.has(pairKey(a, b)), "duelo repetido na rodada 2");
+    seenDuels.add(pairKey(a, b));
+  }
+  const duelTwoPicks = duelTwo.draw.groups.map((group) => group[1]);
+  const duelTwoAnswer = await store.photoSurveyRespond({ recoveryKey: dana.recoveryKey, surveyId: DUEL.id, answerId: randomUUID(), pickIds: duelTwoPicks, championId: duelTwoPicks[3], round: 2 });
+  assert.deepEqual([duelTwoAnswer.response.championId, duelTwoAnswer.response.superIds], ["", [duelTwoPicks[3]]]);
+  assert.equal(duelTwoAnswer.progress.seenPairs, seenDuels.size);
+  assert.deepEqual((await audit.query("SELECT champion_id, super_ids FROM photo_survey_round_responses WHERE survey_id = $1", [DUEL.id])).rows,
+    [{ champion_id: "", super_ids: [duelTwoPicks[3]] }]);
+  await assert.rejects(audit.query("UPDATE photo_survey_round_responses SET super_ids = '{}'"), /imutáveis/);
+  let duelRounds = 2;
+  let duelProgress = duelTwoAnswer.progress;
+  while (duelProgress.canContinue) {
+    const drawn = await nextRound(dana, DUEL.id);
+    duelRounds += 1;
+    assert.equal(drawn.round, duelRounds);
+    assert.equal(new Set(drawn.draw.groups.flat()).size, drawn.draw.groups.length * 2);
+    for (const [a, b] of drawn.draw.groups) {
+      assert.ok(!seenDuels.has(pairKey(a, b)), `duelo repetido na rodada ${duelRounds}`);
+      seenDuels.add(pairKey(a, b));
+    }
+    duelProgress = (await store.photoSurveyRespond({
+      recoveryKey: dana.recoveryKey, surveyId: DUEL.id, answerId: randomUUID(), pickIds: drawn.draw.groups.map((group) => group[duelRounds % 2]), round: duelRounds,
+    })).progress;
+    assert.ok(duelRounds < 200, "o duelo não termina");
+  }
+  assert.equal(seenDuels.size, 190);
+  assert.deepEqual([duelProgress.seenPairs, duelProgress.totalPairs], [190, 190]);
+  assert.equal((await store.photoSurveyResult(dana.recoveryKey, DUEL.id)).seenAll, true);
+  assert.equal((await nextRound(dana, DUEL.id)).round, duelRounds, "sem duelo por ver, não há rodada nova");
+
+  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até os 190.");
 } finally {
   await audit.end();
   await store.close();

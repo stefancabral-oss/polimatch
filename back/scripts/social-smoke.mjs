@@ -79,16 +79,18 @@ async function createSurvey(account, photoCount = 8, title = "Qual você prefere
   for (let index = 0; index < photoCount; index += 1) ids.push((await upload(account, [JPEG, PNG, WEBP][index % 3](), ["image/jpeg", "image/png", "image/webp"][index % 3])).photoId);
   return store.createSurvey({ recoveryKey: account.token, title, photoIds: ids });
 }
-// Responde `rounds` rodadas da criada e devolve o que foi gravado.
+// Responde `rounds` lotes de duelos da criada (uma foto por duelo, um superlike
+// por lote) e devolve o que foi gravado.
 async function answer(account, surveyId, rounds = 1, offset = 0) {
   const answers = [];
   for (let index = 0; index < rounds; index += 1) {
     const drawn = await store.createdSurveyDraw(account.token, surveyId, { next: true });
     const pickIds = picksOf(drawn.draw, offset + index);
-    const championId = pickIds[(offset + index) % pickIds.length];
-    const done = await store.createdSurveyRespond({ recoveryKey: account.token, surveyId, answerId: randomUUID(), pickIds, championId, round: drawn.round });
+    const superIds = [pickIds[(offset + index) % pickIds.length]];
+    const done = await store.createdSurveyRespond({ recoveryKey: account.token, surveyId, answerId: randomUUID(), pickIds, superIds, round: drawn.round });
     assert.equal(done.status, "created");
-    answers.push({ pickIds, championId, round: done.round });
+    assert.deepEqual([done.response.championId, done.response.superIds], ["", superIds]);
+    answers.push({ pickIds, superIds, round: done.round });
   }
   return answers;
 }
@@ -139,7 +141,7 @@ try {
   const first = await store.createSurvey({ recoveryKey: ana.token, title: "  Qual   camiseta? ", photoIds: anaPhotos });
   assert.deepEqual(
     [first.title, first.photoIds, first.photoCount, first.coverPhotoId, first.drawSize, first.groupSize, first.status, first.mine, first.owner],
-    ["Qual camiseta?", anaPhotos, 6, anaPhotos[0], 4, 4, "active", true, { handle: ana.handle, avatarUrl: "https://lh3.googleusercontent.com/a/teste" }],
+    ["Qual camiseta?", anaPhotos, 6, anaPhotos[0], 6, 2, "active", true, { handle: ana.handle, avatarUrl: "https://lh3.googleusercontent.com/a/teste" }],
   );
   assert.deepEqual((await audit.query("SELECT id, position FROM social_photos WHERE survey_id = $1 ORDER BY position", [first.id])).rows.map((row) => row.id), anaPhotos);
   await rejectsWith(store.createSurvey({ recoveryKey: ana.token, title: "De novo", photoIds: anaPhotos.slice(0, 4) }), 400, "SOCIAL_SURVEY_INVALID", { reason: "photos" });
@@ -201,16 +203,18 @@ try {
   await rejectsWith(store.createdSurveyDraw(bruno.token, randomUUID()), 404, "SOCIAL_SURVEY_NOT_FOUND");
   await rejectsWith(store.createdSurveyDraw(ana.token, first.id), 403, "SOCIAL_ANSWER_OWN");
   const drawn = await store.createdSurveyDraw(bruno.token, first.id);
-  assert.deepEqual([drawn.round, drawn.draw.groups.length, drawn.draw.groups[0].length, drawn.survey.question, drawn.survey.drawSize], [1, 1, 4, "Qual camiseta?", 4]);
+  assert.deepEqual([drawn.round, drawn.draw.groups.length, drawn.draw.groups[0].length, drawn.survey.question, drawn.survey.drawSize], [1, 3, 2, "Qual camiseta?", 6]);
   assert.ok(drawn.draw.groups.flat().every((id) => anaPhotos.includes(id)));
-  await rejectsWith(store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId: randomUUID(), pickIds: [anaPhotos.find((id) => !drawn.draw.groups[0].includes(id))], championId: "x", round: 1 }),
+  await rejectsWith(store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId: randomUUID(), pickIds: [anaPhotos.find((id) => !drawn.draw.groups[0].includes(id)), "", ""], round: 1 }),
     400, "PHOTO_SURVEY_RESPONSE_INVALID", { reason: "pick-outside-group" });
-  const pick = drawn.draw.groups[0][2];
+  // O primeiro duelo leva superlike, o segundo é pulado.
+  const picks = [drawn.draw.groups[0][1], "", drawn.draw.groups[2][0]];
+  const firstAnswer = { pickIds: picks, superIds: [picks[0]] };
   const answerId = randomUUID();
-  const answered = await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, pickIds: [pick], championId: pick, round: 1 });
-  assert.deepEqual([answered.status, answered.round, answered.response.championId], ["created", 1, pick]);
-  assert.equal((await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, pickIds: [pick], championId: pick, round: 1 })).status, "alreadyProcessed");
-  const brunoAnswers = [{ pickIds: [pick], championId: pick }, ...(await answer(bruno, first.id, 2, 1))];
+  const answered = await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 });
+  assert.deepEqual([answered.status, answered.round, answered.response.pickIds, answered.response.championId, answered.response.superIds], ["created", 1, picks, "", [picks[0]]]);
+  assert.equal((await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 })).status, "alreadyProcessed");
+  const brunoAnswers = [firstAnswer, ...(await answer(bruno, first.id, 2, 1))];
   assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [first.id]), 1, "só a primeira resposta avisa quem criou");
   // O resultado da própria pessoa (ICM 81, #360): as escolhas dela, nada de outras pessoas; quem criou não tem.
   const brunoResult = await store.createdSurveyResult(bruno.token, first.id);
@@ -411,10 +415,10 @@ try {
   await store.follow({ recoveryKey: fan.token, handle: alvo.handle });
   assert.equal(await count("social_events", "WHERE kind = 'follow' AND actor_subject = $1", [fan.subject]), 1, "seguir de novo não repete o aviso");
 
-  // --- As pesquisas do site seguem como antes ---
+  // --- As pesquisas do site seguem pelas rotas delas, em duelos de duas fotos ---
   const sorteio = await store.photoSurveyDraw(bruno.token, POLITICS.id);
   assert.equal(sorteio.survey.id, POLITICS.id);
-  assert.equal(sorteio.draw.groups.length, 4);
+  assert.deepEqual(sorteio.draw.groups.map((group) => group.length), Array(8).fill(2));
 
   // --- Um segundo boot no mesmo banco não falha nem perde nada ---
   const surveysBefore = await count("created_surveys");

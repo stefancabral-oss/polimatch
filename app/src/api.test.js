@@ -331,6 +331,24 @@ test("a resposta leva a rodada quando ela é um número de rodada, e só então"
   for (const body of bodies.slice(3)) assert.deepEqual(body, answer);
 });
 
+// ICM 83 (#367): a rodada de duelos manda os superlikes no lugar da campeã.
+test("a resposta de duelos leva superIds, com o pulo como texto vazio, e não leva campeã", async () => {
+  const bodies = [];
+  const answer = { answerId: "5f0c2c0e-8a55-4a52-9d6c-0d2b8a1f3c11", pickIds: ["a", "", "c", "d"], superIds: ["c"] };
+  await withFetch(
+    async (_url, options) => {
+      bodies.push(JSON.parse(options.body));
+      return { ok: true, status: 200, json: async () => ({ status: "created" }) };
+    },
+    async () => {
+      await respondPhotoSurvey("politica-2026-01", "pms_private", { ...answer, championId: "c", round: 3 });
+      await respondPhotoSurvey("politica-2026-01", "pms_private", { ...answer, superIds: [] });
+    },
+  );
+  assert.deepEqual(bodies, [{ ...answer, round: 3 }, { ...answer, superIds: [] }]);
+  for (const body of bodies) assert.equal("championId" in body, false);
+});
+
 // ICM 76 (#354): resultado da pessoa, perfil da conta e perfil público.
 async function captured(callback, json = {}) {
   const requests = [];

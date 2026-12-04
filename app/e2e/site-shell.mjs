@@ -33,7 +33,8 @@
  *      confronto por ver, "Próxima pesquisa".
  *  10. "Como funciona" cabe na tela, abre o menu e leva ao início; o item 5
  *      fala das rodadas (ICM 75) e a nota, do perfil que a pessoa liga (ICM 76);
- *      os itens 3 e 4 dizem que a escolha da final registra a rodada (ICM 77).
+ *      os itens 2 a 4 falam do duelo de duas fotos, do pular, do superlike,
+ *      do voltar e do trocar de pesquisa (ICM 83).
  *  11. As páginas antigas saíram do build e o sitemap lista as três páginas.
  *  12. O script do Google falha: o menu avisa, e tentar de novo carrega.
  *  13. A entrada falha no servidor: o menu avisa e a chave não muda.
@@ -135,12 +136,12 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { chromium, webkit } from "playwright";
 import {
-  PHOTO_SURVEYS,
+  PHOTO_SURVEYS as DUEL_SURVEYS,
   drawCards,
   drawGroups,
   drawRound,
   personalRanking,
-  photoSurveyById,
+  photoSurveyById as surveyById,
   publicPhotoSurvey,
   seenPairKeys,
   surveyProgress,
@@ -157,6 +158,13 @@ const appUrl = process.env.POLIMATCH_E2E_URL || "http://127.0.0.1:4173/";
 const browserType = { chromium, webkit }[browserName];
 if (!browserType) throw new Error(`Navegador não suportado: ${browserName}`);
 
+// Desde a ICM 83 (#367) as pesquisas do site são duelos de duas fotos, e o
+// percurso do duelo é do roteiro photo-duel.mjs. Este roteiro (capa, menu,
+// conta, feed e perfil) segue com o formato de antes: o servidor simulado
+// emite e confere as rodadas em telas de quatro cartas com final, que a
+// página ainda sabe mostrar.
+const PHOTO_SURVEYS = Object.freeze(DUEL_SURVEYS.map((survey) => Object.freeze({ ...survey, groupSize: 4 })));
+const photoSurveyById = (id) => surveyById(id, PHOTO_SURVEYS);
 const SURVEY = PHOTO_SURVEYS[0];
 const SECOND = PHOTO_SURVEYS[1];
 const CELEBRITIES = photoSurveyById("famosos-01");
@@ -504,8 +512,8 @@ const pageErrors = [];
 async function newContext(server, { width = 390, height = 844, storedKey = "", storedProgress = "", mix = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
   contexts.push(context);
-  // A votação misturada vem ligada no app; os cenários de uma pesquisa só a desligam.
-  if (!mix) await context.addInitScript(() => { if (localStorage.getItem("polimatch:votacao-misturada") === null) localStorage.setItem("polimatch:votacao-misturada", "0"); });
+  // A votação misturada vem desligada no app (ICM 83): só quem pede a liga.
+  if (mix) await context.addInitScript(() => { if (localStorage.getItem("polimatch:votacao-misturada") === null) localStorage.setItem("polimatch:votacao-misturada", "1"); });
   if (storedProgress) {
     await context.addInitScript(([name, text]) => {
       if (!sessionStorage.getItem("e2e-progresso")) {
@@ -1355,9 +1363,10 @@ try {
       assert.equal(await page.title(), "Como funciona — PoliMatch");
       assert.equal(await page.locator(".ps-list li").count(), 5);
       assert.match(await page.locator(".ps-list li").first().innerText(), /você entra com Google e cadastra o CPF, uma vez só/);
-      // Sem tela de confirmar (ICM 77, #356): a escolha da final registra a rodada.
-      assert.equal(await page.locator(".ps-list li").nth(2).locator("span").innerText(), "São quatro telas e uma final; a escolha da final registra a rodada.");
-      assert.equal(await page.locator(".ps-list li").nth(3).locator("span").innerText(), "Dá para voltar e trocar até a final.");
+      // Duelo de duas fotos (ICM 83, #367).
+      assert.equal(await page.locator(".ps-list li").nth(1).locator("span").innerText(), "Duas fotos por vez: toque na que prefere.");
+      assert.equal(await page.locator(".ps-list li").nth(2).locator("span").innerText(), "Pule, dê superlike (vale mais) ou volte ao duelo anterior.");
+      assert.equal(await page.locator(".ps-list li").nth(3).locator("span").innerText(), "Troque de pesquisa quando quiser.");
       assert.doesNotMatch(await page.locator("main").innerText(), /confirma/i);
       assert.equal(
         await page.locator(".ps-list li").last().locator("span").innerText(),

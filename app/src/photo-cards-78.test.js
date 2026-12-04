@@ -57,12 +57,13 @@ function photoSize(bytes) {
   throw new Error("JPEG sem quadro");
 }
 
-test("as duas pesquisas novas têm 20 cartas de foto cada, 16 por sorteio, em telas de 4", () => {
+test("as duas pesquisas novas têm 20 cartas de foto cada, 16 por sorteio, em duelos de 2", () => {
   for (const survey of [POLITICS, CELEBRITIES]) {
     assert.ok(survey, "a pesquisa existe");
     assert.equal(survey.cardIds.length, 20, survey.id);
     assert.equal(survey.drawSize, 16, survey.id);
-    assert.equal(survey.groupSize, 4, survey.id);
+    // Desde o ICM 83 (#367): duas fotos por tela.
+    assert.equal(survey.groupSize, 2, survey.id);
     assert.equal(survey.people, true, `${survey.id}: as cartas são pessoas`);
     assert.equal(survey.note, "Fotos de licença livre.", survey.id);
   }

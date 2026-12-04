@@ -229,8 +229,10 @@ export function drawPhotoSurvey(surveyId, recoveryKey, { next = false } = {}) {
 // `round` é a rodada a que a resposta pertence, como o sorteio a numerou. Só
 // vai no corpo quando o servidor disse o número: um servidor de antes das
 // rodadas recebe o corpo de sempre.
-export function respondPhotoSurvey(surveyId, recoveryKey, { answerId, pickIds, championId, round } = {}) {
-  const body = { answerId, pickIds, championId };
+// Numa rodada de duelos (ICM 83, #367) vão as escolhidas com superlike
+// (`superIds`) no lugar da campeã, que não existe.
+export function respondPhotoSurvey(surveyId, recoveryKey, { answerId, pickIds, championId, superIds, round } = {}) {
+  const body = { answerId, pickIds, ...(Array.isArray(superIds) ? { superIds } : { championId }) };
   return gameRequest(photoSurveyPath(surveyId, "/response"), recoveryKey, Number.isInteger(round) && round >= 1 ? { ...body, round } : body);
 }
 

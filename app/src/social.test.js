@@ -234,6 +234,8 @@ test("insights: com menos de 5 pessoas, só os números e o aviso; depois, o ran
   assert.deepEqual([few.people, few.rounds, few.ranking], [3, 7, []]);
   assert.match(few.notice, /quando 5 pessoas responderem \(faltam 2\)/);
   assert.match(insightsCopy({ people: 0, rounds: 0, rankedPeople: 0, ranking: [] }).notice, /quando 5 pessoas responderem\. /);
+  // Cinco ou mais responderam e não há bloco: parte só pulou (ICM 83).
+  assert.match(insightsCopy({ people: 6, rounds: 6, rankedPeople: 0, ranking: [] }).notice, /quando 5 pessoas escolherem ao menos uma foto\. /);
   const many = insightsCopy({ people: 7, rounds: 20, rankedPeople: 5, ranking: [{ cardId: "p1", points: 9 }, { cardId: "p2", points: 4 }] });
   assert.equal(many.notice, "");
   assert.equal(many.ranking.length, 2);

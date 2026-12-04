@@ -68,20 +68,20 @@ test("as seis pesquisas saem pela API como estão em shared; as de famosos, a de
     assert.equal(celebrities.subject, "Famosos");
     assert.equal(celebrities.question, "De quem você é mais fã?");
     assert.equal(celebrities.note, "Fotos de licença livre.");
-    assert.deepEqual([celebrities.cardIds.length, celebrities.drawSize, celebrities.groupSize, celebrities.screens, celebrities.status], [20, 16, 4, 4, "open"]);
+    assert.deepEqual([celebrities.cardIds.length, celebrities.drawSize, celebrities.groupSize, celebrities.screens, celebrities.status], [20, 16, 2, 8, "open"]);
     assert.deepEqual([celebrities.opensAt, celebrities.closesAt], [null, null], "sem data para abrir nem para fechar");
     assert.deepEqual(celebrities.cardIds, [...PHOTO_SURVEYS[2].cardIds]);
     const { body: clothes } = await read("roupas-demo-01");
     assert.equal(clothes.subject, "Roupas");
     assert.equal(clothes.question, "Qual você usaria?");
     assert.equal(clothes.note, "Peças de demonstração, desenhadas com IA pelo PoliMatch.");
-    assert.deepEqual([clothes.cardIds.length, clothes.drawSize, clothes.groupSize, clothes.screens, clothes.status], [16, 16, 4, 4, "open"]);
+    assert.deepEqual([clothes.cardIds.length, clothes.drawSize, clothes.groupSize, clothes.screens, clothes.status], [16, 16, 2, 8, "open"]);
     for (const id of ["politica-2026-01", "politica-2026-02"]) assert.equal((await read(id)).body.note, "", id);
-    // As duas do ICM 78 (#357): 20 cartas de foto, sorteio de 16, telas de 4.
+    // As duas do ICM 78 (#357): 20 cartas de foto, sorteio de 16; desde o ICM 83 (#367), oito duelos de 2.
     for (const [id, subject, question] of [["politica-2026-03", "Política 2026", "De quem você gosta mais?"], ["famosos-02", "Famosos 2026", "Quem você mais curte?"]]) {
       const { body } = await read(id);
       assert.deepEqual([body.subject, body.question, body.note], [subject, question, "Fotos de licença livre."], id);
-      assert.deepEqual([body.cardIds.length, body.drawSize, body.groupSize, body.screens, body.status], [20, 16, 4, 4, "open"], id);
+      assert.deepEqual([body.cardIds.length, body.drawSize, body.groupSize, body.screens, body.status], [20, 16, 2, 8, "open"], id);
     }
     // `people` é da definição que a tela importa: não sai pela API em nenhuma pesquisa.
     for (const survey of PHOTO_SURVEYS) {
@@ -197,6 +197,27 @@ test("a resposta repassa round só quando ele vem no corpo", async () => {
   assert.deepEqual(calls, [
     ["photoSurveyRespond", { ...expected, round: 2 }],
     ["photoSurveyRespond", { ...expected, round: 1 }],
+    ["photoSurveyRespond", expected],
+  ]);
+});
+
+// --- Duelo (ICM 83, #367): `superIds` na resposta ---
+
+test("a resposta repassa superIds só quando ele vem no corpo, como veio", async () => {
+  const { app, calls } = harness();
+  const answer = { answerId: "5f0c2c0e-8a55-4a52-9d6c-0d2b8a1f3c11", pickIds: ["a", "", "c", "d"] };
+  await withServer(app, async (base) => {
+    for (const body of [{ ...answer, superIds: ["c"], round: 3 }, { ...answer, superIds: [] }, { ...answer, superIds: "c" }, answer]) {
+      const response = await post(`${base}/api/photo-surveys/politica-2026-01/response`, body, BEARER);
+      assert.equal(response.status, 200, JSON.stringify(body));
+    }
+  });
+  const expected = { recoveryKey: "pm2_jogador", surveyId: "politica-2026-01", ...answer, championId: undefined, now: NOW };
+  assert.deepEqual(calls, [
+    ["photoSurveyRespond", { ...expected, superIds: ["c"], round: 3 }],
+    ["photoSurveyRespond", { ...expected, superIds: [] }],
+    // O formato é conferido pelo store, junto das escolhas.
+    ["photoSurveyRespond", { ...expected, superIds: "c" }],
     ["photoSurveyRespond", expected],
   ]);
 });

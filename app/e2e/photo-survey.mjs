@@ -94,7 +94,12 @@ const appUrl = process.env.POLIMATCH_E2E_URL || "http://127.0.0.1:4173/";
 const browserType = { chromium, webkit }[browserName];
 if (!browserType) throw new Error(`Navegador não suportado: ${browserName}`);
 
-const SURVEY = PHOTO_SURVEYS[0];
+// Desde a ICM 83 (#367) as pesquisas do site são duelos de duas fotos, e o
+// percurso do duelo é do roteiro photo-duel.mjs. Este roteiro segue com o
+// formato de antes (telas de quatro cartas e final), que a página ainda sabe
+// mostrar e o servidor ainda aceita nas rodadas emitidas antes do duelo: o
+// servidor simulado emite e confere nesse formato.
+const SURVEY = Object.freeze({ ...PHOTO_SURVEYS[0], groupSize: 4 });
 const SURVEY_URL = new URL(`?p=${SURVEY.id}`, appUrl).href;
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const PROGRESS_KEY = "polimatch:photo-survey:v1";
@@ -364,8 +369,8 @@ const pageErrors = [];
 async function newContext(server, { width = 390, height = 844, storedKey = "", signedOut = false, blockStorage = false, mix = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
   contexts.push(context);
-  // A votação misturada vem ligada no app; os cenários de uma pesquisa só a desligam.
-  if (!mix && !blockStorage) await context.addInitScript(() => { if (localStorage.getItem("polimatch:votacao-misturada") === null) localStorage.setItem("polimatch:votacao-misturada", "0"); });
+  // A votação misturada vem desligada no app (ICM 83): só o cenário dela a liga.
+  if (mix && !blockStorage) await context.addInitScript(() => { if (localStorage.getItem("polimatch:votacao-misturada") === null) localStorage.setItem("polimatch:votacao-misturada", "1"); });
   if (!storedKey && !signedOut && !blockStorage) {
     server.issued += 1;
     storedKey = keyFor(`novo${server.issued}`);

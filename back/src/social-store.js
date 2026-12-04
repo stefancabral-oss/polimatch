@@ -2,6 +2,7 @@ import { randomInt as cryptoRandomInt, randomUUID } from "node:crypto";
 import { PHOTO_SURVEYS, photoSurveyById, photoSurveyStatus } from "../../shared/photo-survey.js";
 import { isValidHandle, normalizeHandle } from "../../shared/profile.js";
 import {
+  CREATED_SURVEY_GROUP_SIZE,
   PIN_LIMIT,
   REPORT_REASONS,
   SOCIAL_PHOTO_MAX_BYTES,
@@ -333,7 +334,7 @@ export function socialStore({
     ...surveySummary(row),
     photoIds: [...row.photo_ids],
     drawSize: createdSurveyDrawSize(row.photo_ids.length),
-    groupSize: 4,
+    groupSize: CREATED_SURVEY_GROUP_SIZE,
     status: row.status,
     mine,
   });
@@ -836,18 +837,18 @@ export function socialStore({
       });
     },
 
-    /** Sorteio da pesquisa criada: o mesmo do site, com 4 cartas por tela. */
+    /** Sorteio da pesquisa criada: o mesmo do site, em duelos de 2 fotos. */
     async createdSurveyDraw(recoveryKey, surveyId, { now, next } = {}) {
       const { row, engine } = await createdSurveyEngine(surveyId);
       return engine.photoSurveyDraw(recoveryKey, row.id, { now: instant(now), ...(next === undefined ? {} : { next }) });
     },
 
     /** Resposta da pesquisa criada: a mesma validação do site. A primeira avisa quem criou. */
-    async createdSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, round, now } = {}) {
+    async createdSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, superIds, round, now } = {}) {
       const at = instant(now);
       const { row, engine } = await createdSurveyEngine(surveyId);
       const result = await engine.photoSurveyRespond({
-        recoveryKey, surveyId: row.id, answerId, pickIds, championId, now: at, ...(round === undefined ? {} : { round }),
+        recoveryKey, surveyId: row.id, answerId, pickIds, championId, now: at, ...(superIds === undefined ? {} : { superIds }), ...(round === undefined ? {} : { round }),
       });
       if (result.status === "created" && result.round === 1) await recordAnswer(recoveryKey, row, at);
       return result;

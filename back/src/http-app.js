@@ -600,7 +600,7 @@ export function createHttpApp({
 
   app.post("/api/photo-surveys/:surveyId/response", async (req, res) => {
     if (!requirePhotoSurveys(req, res)) return;
-    const { answerId, pickIds, championId, round } = req.body || {};
+    const { answerId, pickIds, championId, superIds, round } = req.body || {};
     try {
       const recoveryKey = requiredRecoveryKey(req);
       if (!isPhotoSurveyRound(round)) throw photoSurveyRefusal("resposta não corresponde ao sorteio", "PHOTO_SURVEY_RESPONSE_INVALID", "round");
@@ -610,6 +610,7 @@ export function createHttpApp({
         answerId,
         pickIds,
         championId,
+        ...(superIds === undefined ? {} : { superIds }),
         ...(round === undefined ? {} : { round }),
         now: clock(),
       }));
@@ -756,10 +757,10 @@ export function createHttpApp({
   // O resultado da pessoa na pesquisa criada (ICM 81, #360): só leitura.
   app.get("/api/social/surveys/:surveyId/result", social(async (req, recoveryKey) => ok(await store.createdSurveyResult(recoveryKey, param(req, "surveyId")))));
   app.post("/api/social/surveys/:surveyId/response", social(async (req, recoveryKey) => {
-    const { answerId, pickIds, championId, round } = req.body || {};
+    const { answerId, pickIds, championId, superIds, round } = req.body || {};
     if (!isPhotoSurveyRound(round)) throw photoSurveyRefusal("resposta não corresponde ao sorteio", "PHOTO_SURVEY_RESPONSE_INVALID", "round");
     return ok(await store.createdSurveyRespond({
-      recoveryKey, surveyId: param(req, "surveyId"), answerId, pickIds, championId, ...(round === undefined ? {} : { round }), now: clock(),
+      recoveryKey, surveyId: param(req, "surveyId"), answerId, pickIds, championId, ...(superIds === undefined ? {} : { superIds }), ...(round === undefined ? {} : { round }), now: clock(),
     }));
   }));
 

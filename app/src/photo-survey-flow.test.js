@@ -836,3 +836,127 @@ test("resultado final: geral vazio, ausente ou torto", () => {
   assert.deepEqual(crooked.ranking, [{ cardId: "a", points: 0, votes: 0 }]);
   assert.deepEqual([crooked.people, crooked.rankedPeople, crooked.votes, crooked.peopleLine], [0, 0, 0, ""]);
 });
+
+// --- Duelo de duas fotos (ICM 83, #367) ---
+
+const DUELS = [["a1", "a2"], ["b1", "b2"], ["c1", "c2"]];
+const freshDuel = () => freshProgress(DUELS, uuid);
+
+test("duelo: o sorteio é de duelos quando toda tela tem duas cartas", async () => {
+  const { isDuelGroups, isDuelProgress } = await import("./photo-survey-flow.js");
+  assert.equal(isDuelGroups(DUELS), true);
+  for (const groups of [GROUPS, [], null, [["a1", "a2"], ["b1"]], [["a1", "a2", "a3"]], "ab"]) assert.equal(isDuelGroups(groups), false);
+  assert.equal(isDuelProgress(freshDuel()), true);
+  assert.equal(isDuelProgress(fresh()), false);
+  assert.equal(isDuelProgress(null), false);
+  assert.deepEqual(freshDuel(), { groups: DUELS, picks: [null, null, null], championId: null, supers: [], answerId: UUID, step: 0 });
+  assert.equal("supers" in fresh(), false, "o sorteio de quatro fotos fica como era");
+  assert.deepEqual(freshProgress(DUELS, uuid, 3).round, 3);
+});
+
+test("duelo: escolher, pular e dar superlike andam de duelo em duelo", async () => {
+  const { duelPick, duelSkip, duelView } = await import("./photo-survey-flow.js");
+  let progress = freshDuel();
+  assert.deepEqual(duelView(progress), { index: 0, total: 3, complete: false, cards: ["a1", "a2"], pickId: "", superlike: false, canUndo: false });
+  assert.equal(duelPick(progress, "b1"), progress, "carta de outro duelo não vale");
+  assert.equal(duelPick(progress, null), progress);
+  progress = duelPick(progress, "a2");
+  assert.deepEqual([progress.picks, progress.supers, progress.step], [["a2", null, null], [], 1]);
+  assert.deepEqual(duelView(progress), { index: 1, total: 3, complete: false, cards: ["b1", "b2"], pickId: "", superlike: false, canUndo: true });
+  progress = duelSkip(progress);
+  assert.deepEqual([progress.picks, progress.step], [["a2", "", null], 2]);
+  progress = duelPick(progress, "c1", { superlike: true });
+  assert.deepEqual([progress.picks, progress.supers, progress.step], [["a2", "", "c1"], ["c1"], 3]);
+  // Decididos todos, fica o último duelo na tela, com a escolha dele.
+  assert.deepEqual(duelView(progress), { index: 2, total: 3, complete: true, cards: ["c1", "c2"], pickId: "c1", superlike: true, canUndo: true });
+  assert.equal(duelPick(progress, "c2"), progress, "sem duelo aberto, o toque não muda nada");
+  assert.equal(duelSkip(progress), progress);
+});
+
+test("duelo: voltar reabre o duelo anterior sem escolha e tira o superlike dele", async () => {
+  const { duelPick, duelSkip, duelUndo } = await import("./photo-survey-flow.js");
+  let progress = duelPick(freshDuel(), "a1", { superlike: true });
+  progress = duelPick(progress, "b2");
+  assert.equal(duelUndo(freshDuel()).step, 0, "no primeiro duelo não há para onde voltar");
+  progress = duelUndo(progress);
+  assert.deepEqual([progress.picks, progress.supers, progress.step], [["a1", null, null], ["a1"], 1]);
+  progress = duelUndo(progress);
+  assert.deepEqual([progress.picks, progress.supers, progress.step], [[null, null, null], [], 0]);
+  // Escolher de novo sem superlike: a escolha troca e o superlike não volta.
+  progress = duelPick(progress, "a2");
+  assert.deepEqual([progress.picks, progress.supers], [["a2", null, null], []]);
+  // Do fim (todos decididos) o voltar reabre o último.
+  progress = duelSkip(duelSkip(progress));
+  assert.equal(progress.step, 3);
+  progress = duelUndo(progress);
+  assert.deepEqual([progress.picks, progress.step], [["a2", "", null], 2]);
+});
+
+test("duelo: o corpo só sai com todos os duelos decididos, com o pulo vazio e os superlikes na ordem dos duelos", async () => {
+  const { duelBody, duelPick, duelSkip } = await import("./photo-survey-flow.js");
+  let progress = duelPick(freshDuel(), "a1");
+  assert.equal(responseBody(progress), null);
+  assert.equal(duelBody(fresh()), null, "o sorteio de quatro fotos não tem corpo de duelo");
+  progress = duelPick(duelSkip(progress), "c2", { superlike: true });
+  assert.deepEqual(responseBody(progress), { answerId: UUID, pickIds: ["a1", "", "c2"], superIds: ["c2"] });
+  assert.deepEqual(responseBody(progress, 4), { answerId: UUID, pickIds: ["a1", "", "c2"], superIds: ["c2"], round: 4 });
+  assert.deepEqual(duelBody({ ...progress, supers: ["c2", "a1", "zz", ""] }).superIds, ["a1", "c2"]);
+  // Pular tudo é uma resposta: nada escolhido, tudo visto.
+  const skipped = duelSkip(duelSkip(duelSkip(freshDuel())));
+  assert.deepEqual(responseBody(skipped), { answerId: UUID, pickIds: ["", "", ""], superIds: [] });
+  // O sorteio de quatro fotos segue com a campeã.
+  let legacy = fresh();
+  for (const id of ["a1", "b1", "c1", "d1"]) legacy = pickCard(legacy, id);
+  assert.deepEqual(responseBody(chooseChampion(legacy, "c1")), { answerId: UUID, pickIds: ["a1", "b1", "c1", "d1"], championId: "c1" });
+});
+
+test("duelo: retoma o que estava salvo até o primeiro duelo sem decisão válida", async () => {
+  const { duelPick, duelSkip } = await import("./photo-survey-flow.js");
+  const saved = duelPick(duelSkip(duelPick(freshDuel(), "a2", { superlike: true })), "c1");
+  assert.deepEqual(restoreProgress(JSON.parse(JSON.stringify(saved)), DUELS, uuid), saved);
+  // Outro sorteio, ou outra rodada: começa do zero.
+  assert.deepEqual(restoreProgress(saved, [["a1", "a2"], ["b1", "b2"], ["c1", "x9"]], uuid), freshProgress([["a1", "a2"], ["b1", "b2"], ["c1", "x9"]], uuid));
+  assert.deepEqual(restoreProgress(saved, DUELS, uuid, 2), freshProgress(DUELS, uuid, 2));
+  // Texto mexido: escolha de fora do duelo corta dali em diante, e o superlike sem escolha some.
+  const forged = restoreProgress({ ...saved, picks: ["a2", "zz", "c1"], supers: ["a2", "c1", "c1", 7], step: 9 }, DUELS, uuid);
+  assert.deepEqual([forged.picks, forged.supers, forged.step], [["a2", null, null], ["a2"], 1]);
+  // `step` menor que o decidido vale: o resto volta a ficar por decidir.
+  const rewound = restoreProgress({ ...saved, step: 1 }, DUELS, uuid);
+  assert.deepEqual([rewound.picks, rewound.supers, rewound.step], [["a2", null, null], ["a2"], 1]);
+  const noStep = restoreProgress({ groups: DUELS, picks: ["", "b1"], answerId: "torto" }, DUELS, uuid);
+  assert.deepEqual([noStep.picks, noStep.supers, noStep.step, noStep.answerId], [["", "b1", null], [], 2, UUID]);
+});
+
+test("duelo: o resultado diz os superlikes de cada carta", () => {
+  const summary = resultSummary({
+    answeredRounds: 1,
+    ranking: [
+      { cardId: "a", points: 3, finalWins: 0, screenWins: 1, superLikes: 1 },
+      { cardId: "b", points: 2, finalWins: 0, screenWins: 2, superLikes: 0 },
+      { cardId: "c", points: 1, finalWins: 0, screenWins: 1 },
+    ],
+  }, NO_ROUNDS);
+  assert.deepEqual([summary.first, summary.rest], ["a", ["b", "c"]]);
+  assert.deepEqual(summary.votes, { a: 1, b: 2, c: 1 });
+  assert.deepEqual(summary.superLikes, { a: 1, b: 0, c: 0 });
+  assert.equal(summary.totalVotes, 4);
+});
+
+test("lote só com duelos pulados conta como começado; o registro de um lote mais novo é reconhecido (ICM 83)", async () => {
+  const { duelSkip, hasStartedPicks, savedLaterRound } = await import("./photo-survey-flow.js");
+  const tag = identityTag("pms_ana");
+  assert.equal(hasStartedPicks(freshDuel()), false, "duelo por decidir é null");
+  assert.equal(hasStartedPicks(duelSkip(freshDuel())), true, "o pulo é uma decisão");
+  assert.equal(hasStartedPicks(play(fresh(), "a1")), true);
+  for (const empty of [null, undefined, {}, { picks: "abc" }]) assert.equal(hasStartedPicks(empty), false);
+  // No lote 2, três pulos e nenhuma escolha: a pesquisa está em andamento.
+  const skippedTwo = duelSkip(duelSkip(duelSkip(freshProgress(DUELS, uuid, 2))));
+  const text = savedProgressText(null, PHOTO_SURVEY_ID, { identity: tag, progress: skippedTwo, answered: true });
+  assert.equal(inProgressSurveyId(text, tag), PHOTO_SURVEY_ID);
+  // O registro guarda um lote mais novo que o da resposta que chegou atrasada.
+  assert.equal(savedLaterRound({ progress: skippedTwo }, 1), true);
+  assert.equal(savedLaterRound({ progress: skippedTwo }, 2), false);
+  assert.equal(savedLaterRound({ progress: freshDuel() }, 1), false, "sem número de rodada é a primeira");
+  assert.equal(savedLaterRound({ progress: skippedTwo }, 0), true, "servidor que não diz a rodada vale como a primeira");
+  for (const empty of [null, undefined, {}, { progress: null }]) assert.equal(savedLaterRound(empty, 1), false);
+});

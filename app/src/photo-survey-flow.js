@@ -63,13 +63,23 @@ export function sameGroups(left, right) {
 const laterRound = (round) => (Number.isInteger(round) && round >= 2 ? round : 1);
 const roundMark = (round) => (laterRound(round) >= 2 ? { round: laterRound(round) } : {});
 
+// Duelo de duas fotos (ICM 83, #367): o sorteio é de duelos quando toda tela
+// tem duas cartas. Aí não há final: cada duelo é decidido (uma das duas, ou
+// pulado) e, decidido o último, as escolhas vão para o servidor.
+export const isDuelGroups = (groups) => Array.isArray(groups) && groups.length > 0
+  && groups.every((group) => Array.isArray(group) && group.length === 2);
+export const isDuelProgress = (progress) => Boolean(progress) && isDuelGroups(progress.groups);
+
 // `step`: 0 até n-1 são as telas de voto, n é a final e n+1 a confirmação.
-// `round` é a rodada a que o sorteio pertence.
+// `round` é a rodada a que o sorteio pertence. Num sorteio de duelos, `step`
+// é o duelo na tela (n com todos decididos), `picks` leva "" no duelo pulado
+// e `supers` guarda as escolhidas com superlike.
 export function freshProgress(groups, uuid = newUuid, round = 1) {
   return {
     groups: groups.map((group) => [...group]),
     picks: groups.map(() => null),
     championId: null,
+    ...(isDuelGroups(groups) ? { supers: [] } : {}),
     answerId: uuid(),
     step: 0,
     ...roundMark(round),
@@ -132,6 +142,7 @@ export function goBack(progress) {
  * servidor de antes das rodadas não diz, e recebe o corpo de sempre.
  */
 export function responseBody(progress, round = 0) {
+  if (isDuelProgress(progress)) return duelBody(progress, round);
   if (progress.picks.includes(null) || !progress.picks.includes(progress.championId)) return null;
   const body = { answerId: progress.answerId, pickIds: [...progress.picks], championId: progress.championId };
   return Number.isInteger(round) && round >= 1 ? { ...body, round } : body;
@@ -147,6 +158,7 @@ export function restoreProgress(saved, groups, uuid = newUuid, round = 1) {
   if (!saved || typeof saved !== "object" || !sameGroups(saved.groups, groups) || laterRound(saved.round) !== laterRound(round)) {
     return freshProgress(groups, uuid, round);
   }
+  if (isDuelGroups(groups)) return restoreDuel(saved, groups, uuid, round);
   const screens = groups.length;
   const savedPicks = Array.isArray(saved.picks) ? saved.picks : [];
   const picks = groups.map((group, index) => (group.includes(savedPicks[index]) ? savedPicks[index] : null));
@@ -160,6 +172,104 @@ export function restoreProgress(saved, groups, uuid = newUuid, round = 1) {
     groups: groups.map((group) => [...group]),
     picks,
     championId,
+    answerId: typeof saved.answerId === "string" && UUID_PATTERN.test(saved.answerId) ? saved.answerId : uuid(),
+    step,
+    ...roundMark(round),
+  };
+}
+
+// Duelo de duas fotos (ICM 83, #367) ----------------------------------------
+
+const withoutDuel = (supers, duel) => (Array.isArray(supers) ? supers : []).filter((id) => !duel.includes(id));
+
+/**
+ * O duelo na tela: as duas cartas, a posição (`index` de `total`) e se dá
+ * para voltar ao anterior. Com todos decididos (`complete`), fica o último,
+ * com a escolha dele (`pickId`: a carta, ou "" se foi pulado) e se ela levou
+ * superlike.
+ */
+export function duelView(progress) {
+  const total = progress.groups.length;
+  const complete = progress.step >= total;
+  const index = complete ? total - 1 : Math.max(0, progress.step);
+  const pickId = complete ? progress.picks[index] || "" : "";
+  return {
+    index,
+    total,
+    complete,
+    cards: [...progress.groups[index]],
+    pickId,
+    superlike: Boolean(pickId) && (progress.supers || []).includes(pickId),
+    canUndo: progress.step > 0,
+  };
+}
+
+function decideDuel(progress, pick, superlike) {
+  const duel = progress.groups[progress.step];
+  const supers = withoutDuel(progress.supers, duel);
+  return {
+    ...progress,
+    picks: progress.picks.map((id, index) => (index === progress.step ? pick : id)),
+    supers: superlike ? [...supers, pick] : supers,
+    step: progress.step + 1,
+  };
+}
+
+/** Um toque numa das duas fotos: ela vence o duelo (com superlike, se pedido) e o próximo entra. */
+export function duelPick(progress, cardId, { superlike = false } = {}) {
+  const duel = progress.groups[progress.step];
+  if (!duel || typeof cardId !== "string" || !duel.includes(cardId)) return progress;
+  return decideDuel(progress, cardId, superlike === true);
+}
+
+/** Pular: o duelo fica sem escolha e o próximo entra. */
+export function duelSkip(progress) {
+  return progress.groups[progress.step] ? decideDuel(progress, "", false) : progress;
+}
+
+/** Voltar: o duelo anterior volta à tela sem escolha, para decidir de novo. */
+export function duelUndo(progress) {
+  if (progress.step <= 0) return progress;
+  const step = Math.min(progress.step, progress.groups.length) - 1;
+  return {
+    ...progress,
+    picks: progress.picks.map((id, index) => (index >= step ? null : id)),
+    supers: withoutDuel(progress.supers, progress.groups[step]),
+    step,
+  };
+}
+
+/**
+ * O corpo da resposta de uma rodada de duelos, ou null enquanto faltar duelo
+ * por decidir: uma entrada por duelo ("" no pulado) e as escolhidas com
+ * superlike, na ordem dos duelos.
+ */
+export function duelBody(progress, round = 0) {
+  if (!isDuelProgress(progress) || progress.picks.some((pick) => typeof pick !== "string")) return null;
+  const supers = new Set(Array.isArray(progress.supers) ? progress.supers : []);
+  const body = {
+    answerId: progress.answerId,
+    pickIds: [...progress.picks],
+    superIds: progress.picks.filter((id) => id !== "" && supers.has(id)),
+  };
+  return Number.isInteger(round) && round >= 1 ? { ...body, round } : body;
+}
+
+// O que estava salvo de uma rodada de duelos. Vale até o primeiro duelo sem
+// decisão válida: dali em diante, tudo volta a ficar por decidir.
+function restoreDuel(saved, groups, uuid, round) {
+  const savedPicks = Array.isArray(saved.picks) ? saved.picks : [];
+  let decided = 0;
+  while (decided < groups.length && (savedPicks[decided] === "" || groups[decided].includes(savedPicks[decided]))) decided += 1;
+  const step = Number.isInteger(saved.step) ? Math.min(Math.max(0, saved.step), decided) : decided;
+  const picks = groups.map((_group, index) => (index < step ? savedPicks[index] : null));
+  const supers = [...new Set(Array.isArray(saved.supers) ? saved.supers : [])]
+    .filter((id) => typeof id === "string" && id !== "" && picks.includes(id));
+  return {
+    groups: groups.map((group) => [...group]),
+    picks,
+    championId: null,
+    supers,
     answerId: typeof saved.answerId === "string" && UUID_PATTERN.test(saved.answerId) ? saved.answerId : uuid(),
     step,
     ...roundMark(round),
@@ -264,6 +374,19 @@ export function answeredSurveyIds(text, tag, surveys = PHOTO_SURVEYS) {
 }
 
 /**
+ * A pessoa já decidiu algo neste sorteio: escolheu uma carta ou pulou um
+ * duelo ("" nas escolhas). Só `null` é duelo ainda por decidir.
+ */
+export function hasStartedPicks(progress) {
+  return Array.isArray(progress?.picks) && progress.picks.some((pick) => typeof pick === "string");
+}
+
+/** O registro guarda as escolhas de uma rodada mais nova que `round`. */
+export function savedLaterRound(record, round = 1) {
+  return Boolean(record?.progress) && laterRound(record.progress.round) > laterRound(round);
+}
+
+/**
  * Outra aba registrou a resposta da rodada que esta aba tem na tela (`round`):
  * o registro diz que a pessoa respondeu e não guarda mais escolha pela metade,
  * ou já guarda as escolhas de uma rodada mais nova. Durante uma rodada nova
@@ -271,7 +394,7 @@ export function answeredSurveyIds(text, tag, surveys = PHOTO_SURVEYS) {
  */
 export function answeredElsewhere(record, round = 1) {
   if (!record?.answered) return false;
-  return !record.progress || laterRound(record.progress.round) > laterRound(round);
+  return !record.progress || savedLaterRound(record, round);
 }
 
 /**
@@ -286,8 +409,7 @@ export function inProgressSurveyId(text, tag, surveys = PHOTO_SURVEYS) {
 
 /** Todas as pesquisas que esta identidade deixou pela metade neste aparelho, na ordem da capa (ICM 76, #354). */
 export function inProgressSurveyIds(text, tag, surveys = PHOTO_SURVEYS) {
-  return savedRecords(text, tag, surveys).filter(({ record }) => Array.isArray(record.progress?.picks)
-    && record.progress.picks.some(Boolean)
+  return savedRecords(text, tag, surveys).filter(({ record }) => hasStartedPicks(record.progress)
     && (!record.answered || laterRound(record.progress.round) >= 2)).map(({ id }) => id);
 }
 
@@ -442,10 +564,16 @@ export function resultSummary(result, state, known = () => true) {
   // o total soma o ranking inteiro, não só as cinco primeiras.
   const votesOf = (entry) => (isCount(entry?.screenWins) ? entry.screenWins : 0) + (isCount(entry?.finalWins) ? entry.finalWins : 0);
   const votes = {};
+  // Superlikes da pessoa em cada carta (ICM 83, #367): explicam por que uma
+  // carta com menos votos fica à frente.
+  const superLikes = {};
   let totalVotes = 0;
   for (const entry of ranking) {
     totalVotes += votesOf(entry);
-    if (ids.includes(entry?.cardId) && !(entry.cardId in votes)) votes[entry.cardId] = votesOf(entry);
+    if (ids.includes(entry?.cardId) && !(entry.cardId in votes)) {
+      votes[entry.cardId] = votesOf(entry);
+      superLikes[entry.cardId] = isCount(entry.superLikes) ? entry.superLikes : 0;
+    }
   }
   const answered = isCount(result?.answeredRounds) ? result.answeredRounds : (state?.progress?.answeredRounds ?? 0);
   const progress = state?.progress;
@@ -459,6 +587,7 @@ export function resultSummary(result, state, known = () => true) {
     rest: ids.slice(1),
     answeredRounds: answered,
     votes,
+    superLikes,
     totalVotes,
     votesLine: totalVotes ? `${plural(totalVotes, "voto seu", "votos seus")} até agora.` : "",
     roundsLine: answered ? `${plural(answered, "rodada respondida", "rodadas respondidas")}.` : "",

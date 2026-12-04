@@ -53,11 +53,11 @@ test("pesquisa criada: título de 1 a 80 e de 4 a 20 fotos sem repetir", () => {
   }
 });
 
-test("o sorteio da criada é o total arredondado para baixo a múltiplo de 4", () => {
-  assert.deepEqual([4, 5, 7, 8, 11, 12, 19, 20].map(createdSurveyDrawSize), [4, 4, 4, 8, 8, 12, 16, 20]);
+test("o sorteio da criada é o total arredondado para baixo a número par, em duelos de 2", () => {
+  assert.deepEqual([4, 5, 7, 8, 11, 12, 19, 20].map(createdSurveyDrawSize), [4, 4, 6, 8, 10, 12, 18, 20]);
   for (let count = 4; count <= 20; count += 1) {
     const survey = createdPhotoSurvey({ id: uuid(99), title: "Qual?", photoIds: photos(count) });
-    assert.equal(survey.groupSize, 4);
+    assert.equal(survey.groupSize, 2);
     assert.equal(survey.drawSize, createdSurveyDrawSize(count));
     assert.equal(survey.question, "Qual?");
     assert.deepEqual([...survey.cardIds], [...photos(count)].sort());
@@ -65,8 +65,8 @@ test("o sorteio da criada é o total arredondado para baixo a múltiplo de 4", (
     let seed = count;
     const shown = drawCards(survey, (limit) => (seed += 7) % limit);
     assert.equal(shown.length, survey.drawSize);
-    const picks = drawGroups(shown, 4).map((group) => group[0]);
-    assert.equal(validateBracket(survey, shown, { pickIds: picks, championId: picks.at(-1) }).ok, true);
+    const picks = drawGroups(shown, 2).map((group) => group[0]);
+    assert.equal(validateBracket(survey, shown, { pickIds: picks, superIds: [picks.at(-1)] }).ok, true);
   }
 });
 
@@ -135,7 +135,7 @@ test("insights: pessoas e rodadas sempre; ranking somado só em blocos de 5 pess
   assert.deepEqual([summary.people, summary.rounds, summary.rankedPeople], [7, 9, 5]);
   assert.equal(summary.ranking[0].cardId, a);
   assert.deepEqual(Object.keys(summary).sort(), ["people", "rankedPeople", "ranking", "rounds"]);
-  for (const entry of summary.ranking) assert.deepEqual(Object.keys(entry), ["cardId", "points", "finalWins", "screenWins"]);
+  for (const entry of summary.ranking) assert.deepEqual(Object.keys(entry), ["cardId", "points", "finalWins", "screenWins", "superLikes"]);
   assert.deepEqual(insightsSummary(survey, []), { people: 0, rounds: 0, rankedPeople: 0, ranking: [] });
 
   // O bloco congela quando fecha: uma rodada nova de quem já está no ranking
@@ -153,4 +153,28 @@ test("busca: o que um nome de perfil aceita, sem @", () => {
   assert.equal(normalizeSearch(" @Ana_1 "), "ana_1");
   assert.equal(normalizeSearch("a"), "a");
   for (const bad of ["", "   ", "ana%", "a b", "x".repeat(21), "ána", undefined, 7]) assert.equal(normalizeSearch(bad), null, String(bad));
+});
+
+test("insights: quem só pulou não entra no bloco de 5; quem pula e depois escolhe entra pela primeira escolha (ICM 83)", () => {
+  const survey = createdPhotoSurvey({ id: uuid(51), title: "Qual?", photoIds: photos(8) });
+  const [a, b, c, d] = survey.cardIds;
+  let clock = 0;
+  const duel = (pickIds) => ({ respondedAt: ++clock, pickIds, championId: "", superIds: [] });
+  const person = (...rounds) => ({ first: rounds[0].respondedAt, rounds });
+  const skipped = () => person(duel(["", "", "", ""]));
+  // Quatro que só pularam e uma que escolheu: sem ranking, com as contagens.
+  const lonely = [skipped(), skipped(), person(duel([a, "", "", ""])), skipped(), skipped()];
+  assert.deepEqual(insightsSummary(survey, lonely), { people: 5, rounds: 5, rankedPeople: 0, ranking: [] });
+  // Quem pulou tudo na primeira rodada e escolheu na segunda entra pela segunda.
+  clock = 0;
+  const late = person(duel(["", "", "", ""]));
+  const others = [person(duel([a, "", "", ""])), person(duel([b, "", "", ""])), person(duel([a, "", "", ""])), person(duel([c, "", "", ""]))];
+  assert.equal(insightsSummary(survey, [late, ...others]).rankedPeople, 0, "quatro escolheram, uma só pulou");
+  late.rounds.push(duel([d, "", "", ""]));
+  const closed = insightsSummary(survey, [late, ...others]);
+  assert.deepEqual([closed.people, closed.rounds, closed.rankedPeople], [5, 6, 5]);
+  assert.deepEqual(closed.ranking.map(({ cardId, points }) => [cardId, points]), [[a, 2], [b, 1], [c, 1], [d, 1]]);
+  // O bloco fecha na primeira escolha da quinta pessoa: rodada depois disso não muda o ranking.
+  others[0].rounds.push(duel([b, "", "", ""]));
+  assert.deepEqual(insightsSummary(survey, [late, ...others]).ranking, closed.ranking);
 });

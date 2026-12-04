@@ -85,10 +85,10 @@ try {
   const rowsBefore = await surveyRows();
   for (const token of [visitor.recoveryKey, ana.token]) {
     await rejectsWith(store.photoSurveyDraw(token, SURVEY.id), 403, "CPF_REGISTRATION_REQUIRED");
-    await rejectsWith(respond(token, { pickIds: ["a", "b", "c", "d"], championId: "a" }), 403, "CPF_REGISTRATION_REQUIRED");
+    await rejectsWith(respond(token, { pickIds: ["a", "b", "c", "d"], superIds: ["a"] }), 403, "CPF_REGISTRATION_REQUIRED");
     // Rodadas (ICM 75, #350): pedir a rodada seguinte ou dizer a rodada não muda a recusa.
     await rejectsWith(store.photoSurveyDraw(token, SURVEY.id, { next: true }), 403, "CPF_REGISTRATION_REQUIRED");
-    await rejectsWith(respond(token, { pickIds: ["a", "b", "c", "d"], championId: "a", round: 2 }), 403, "CPF_REGISTRATION_REQUIRED");
+    await rejectsWith(respond(token, { pickIds: ["a", "b", "c", "d"], superIds: ["a"], round: 2 }), 403, "CPF_REGISTRATION_REQUIRED");
   }
   assert.deepEqual(await surveyRows(), rowsBefore, "a recusa não emite sorteio nem grava resposta");
   await rejectsWith(store.photoSurveyDraw("pm2_chave-que-nao-existe", SURVEY.id), 401, undefined);
@@ -137,12 +137,12 @@ try {
   // --- Com cadastro, o percurso da pesquisa passa inteiro ---
   const anaDraw = await store.photoSurveyDraw(ana.token, SURVEY.id);
   assert.equal(anaDraw.response, null);
-  assert.equal(anaDraw.draw.groups.length, 4);
+  assert.deepEqual(anaDraw.draw.groups.map((group) => group.length), Array(8).fill(2), "oito duelos de duas fotos (ICM 83)");
   const anaPicks = picksOf(anaDraw.draw, 1);
-  const anaAnswer = await respond(ana.token, { pickIds: anaPicks, championId: anaPicks[2] });
+  const anaAnswer = await respond(ana.token, { pickIds: anaPicks, superIds: [anaPicks[2]] });
   assert.equal(anaAnswer.status, "created");
   assert.deepEqual((await store.photoSurveyDraw(ana.token, SURVEY.id)).response, anaAnswer.response);
-  await rejectsWith(respond(ana.token, { pickIds: picksOf(anaDraw.draw, 2), championId: picksOf(anaDraw.draw, 2)[0] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
+  await rejectsWith(respond(ana.token, { pickIds: picksOf(anaDraw.draw, 2), superIds: [picksOf(anaDraw.draw, 2)[0]] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
   // Outra sessão da mesma conta, em outro aparelho, já entra cadastrada.
   const anaOtherDevice = await signIn(ana.subject);
   assert.deepEqual((await store.photoSurveyDraw(anaOtherDevice.sessionToken, SURVEY.id)).response, anaAnswer.response);
@@ -161,14 +161,14 @@ try {
   // --- Rodadas (ICM 75, #350): com cadastro, a conta joga a rodada seguinte ---
   const brunoOne = await store.photoSurveyDraw(bruno.token, SURVEY.id);
   const brunoPicks = picksOf(brunoOne.draw, 0);
-  const brunoAnswer = await respond(bruno.token, { pickIds: brunoPicks, championId: brunoPicks[1] });
+  const brunoAnswer = await respond(bruno.token, { pickIds: brunoPicks, superIds: [brunoPicks[1]] });
   assert.deepEqual([brunoAnswer.status, brunoAnswer.round, brunoAnswer.progress.canContinue], ["created", 1, true]);
   const brunoTwo = await store.photoSurveyDraw(bruno.token, SURVEY.id, { next: true });
   assert.equal(brunoTwo.round, 2);
   assert.equal(brunoTwo.response, null);
   assert.deepEqual(brunoTwo.lastAnswered, { round: 1, response: brunoAnswer.response });
   const brunoTwoPicks = picksOf(brunoTwo.draw, 3);
-  const brunoTwoAnswer = await respond(bruno.token, { pickIds: brunoTwoPicks, championId: brunoTwoPicks[0], round: 2 });
+  const brunoTwoAnswer = await respond(bruno.token, { pickIds: brunoTwoPicks, superIds: [brunoTwoPicks[0]], round: 2 });
   assert.equal(brunoTwoAnswer.status, "created");
   assert.equal(brunoTwoAnswer.progress.answeredRounds, 2);
   // Outra sessão da mesma conta, em outro aparelho, continua de onde a conta parou.
@@ -241,7 +241,7 @@ try {
   const elisDraw = await legacy.photoSurveyDraw(elis.recoveryKey, SURVEY.id);
   const elisPicks = picksOf(elisDraw.draw, 3);
   const elisAnswer = (await legacy.photoSurveyRespond({
-    recoveryKey: elis.recoveryKey, surveyId: SURVEY.id, answerId: randomUUID(), pickIds: elisPicks, championId: elisPicks[0],
+    recoveryKey: elis.recoveryKey, surveyId: SURVEY.id, answerId: randomUUID(), pickIds: elisPicks, superIds: [elisPicks[0]],
   })).response;
   // Sem conta, nem a resposta que ela deu é devolvida.
   await rejectsWith(store.photoSurveyDraw(elis.recoveryKey, SURVEY.id), 403, "CPF_REGISTRATION_REQUIRED");
@@ -251,7 +251,8 @@ try {
   const elisSeen = await store.photoSurveyDraw(elisAccount.token, SURVEY.id);
   assert.deepEqual(elisSeen.response, elisAnswer, "a resposta dada sem conta continua sendo a da pessoa");
   assert.deepEqual(elisSeen.draw, elisDraw.draw);
-  await rejectsWith(respond(elisAccount.token, { pickIds: picksOf(elisSeen.draw, 1), championId: picksOf(elisSeen.draw, 1)[0] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
+  // Outras escolhas (no duelo, o deslocamento par troca a foto de cada dupla): a resposta dada vale.
+  await rejectsWith(respond(elisAccount.token, { pickIds: picksOf(elisSeen.draw, 2), superIds: [picksOf(elisSeen.draw, 2)[0]] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
 
   // O mesmo, entrando numa conta que já existia e já tinha cadastro.
   const fabio = await newAccount();
@@ -260,7 +261,7 @@ try {
   const gilDraw = await legacy.photoSurveyDraw(gil.recoveryKey, SURVEY.id);
   const gilPicks = picksOf(gilDraw.draw, 2);
   const gilAnswer = (await legacy.photoSurveyRespond({
-    recoveryKey: gil.recoveryKey, surveyId: SURVEY.id, answerId: randomUUID(), pickIds: gilPicks, championId: gilPicks[1],
+    recoveryKey: gil.recoveryKey, surveyId: SURVEY.id, answerId: randomUUID(), pickIds: gilPicks, superIds: [gilPicks[1]],
   })).response;
   const linked = await signIn(fabio.subject, gil.recoveryKey);
   assert.equal(linked.merge.status, "linked");

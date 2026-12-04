@@ -2,6 +2,21 @@
 // servidor e pela tela: definição das pesquisas, sorteio, telas, validação
 // da chave e rodadas. Nada aqui lê relógio, banco ou rede.
 
+// Duelo (ICM 83, #367, decisão 0012). Desde 04/12/2026 toda pesquisa mostra
+// duas cartas por tela: a pessoa toca na que prefere, pula o duelo ou dá
+// superlike. Não há final. Uma rodada é um lote de duelos entre cartas
+// diferentes, registrado de uma vez. As rodadas de antes (4 cartas por tela e
+// final) continuam valendo como foram gravadas: o formato de cada rodada sai
+// dos próprios dados dela (`roundGroupSize`).
+export const DUEL_GROUP_SIZE = 2;
+// O superlike vale o voto do duelo mais este bônus: 3 pontos ao todo.
+export const SUPER_LIKE_BONUS = 2;
+// Os pontos que cada pessoa põe no resultado geral: os de uma rodada de antes
+// (1 a cada uma das quatro vencedoras de tela e 3 à campeã).
+export const PERSON_POINTS = 7;
+
+export const isDuelSurvey = (survey) => survey?.groupSize === DUEL_GROUP_SIZE;
+
 // `note` é opcional: uma linha que a entrada da pesquisa mostra abaixo da pergunta.
 // `people` é opcional e diz se as cartas são pessoas: a tela usa isso para
 // perguntar "quem" ou "qual" (ICM 74, #348).
@@ -77,7 +92,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     question: "Quem você prefere?",
     cardIds: POLITICS_CARD_IDS,
     drawSize: 16,
-    groupSize: 4,
+    groupSize: DUEL_GROUP_SIZE,
     people: true,
   }),
   // Segunda pergunta sobre as mesmas cartas (ICM 70, #334). Sorteio e resposta
@@ -88,7 +103,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     question: "Em quem você confia mais?",
     cardIds: POLITICS_CARD_IDS,
     drawSize: 16,
-    groupSize: 4,
+    groupSize: DUEL_GROUP_SIZE,
     people: true,
   }),
   // Famosos e influenciadores (ICM 74, #348). Vem depois das de política e
@@ -100,7 +115,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     note: "Fotos de licença livre.",
     cardIds: CELEBRITY_CARD_IDS,
     drawSize: 16,
-    groupSize: 4,
+    groupSize: DUEL_GROUP_SIZE,
     people: true,
   }),
   // Demonstração de roupas (ICM 73, #345). Vem depois das de política e da de
@@ -112,7 +127,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     note: "Peças de demonstração, desenhadas com IA pelo PoliMatch.",
     cardIds: CLOTHES_CARD_IDS,
     drawSize: 16,
-    groupSize: 4,
+    groupSize: DUEL_GROUP_SIZE,
   }),
   // As duas novas (ICM 78, #357) entram no fim da ordem: as quatro de antes
   // ficam onde estavam. O assunto leva o ano para separar estas das
@@ -127,7 +142,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     note: "Fotos de licença livre.",
     cardIds: POLITICS_2026_CARD_IDS,
     drawSize: 16,
-    groupSize: 4,
+    groupSize: DUEL_GROUP_SIZE,
     people: true,
   }),
   definePhotoSurvey({
@@ -137,7 +152,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     note: "Fotos de licença livre.",
     cardIds: CELEBRITY_2026_CARD_IDS,
     drawSize: 16,
-    groupSize: 4,
+    groupSize: DUEL_GROUP_SIZE,
     people: true,
   }),
 ]);
@@ -195,6 +210,11 @@ export function drawGroups(shownIds, groupSize) {
   return groups;
 }
 
+/** Os duelos de um sorteio: as cartas em pares, na ordem. Carta sem par no fim não entra. */
+export function duelGroups(shownIds) {
+  return drawGroups(Array.isArray(shownIds) ? shownIds : [], DUEL_GROUP_SIZE).filter((group) => group.length === DUEL_GROUP_SIZE);
+}
+
 const isCardIdList = (value, length) => Array.isArray(value)
   && value.length === length
   && value.every((id) => typeof id === "string" && id !== "")
@@ -202,13 +222,42 @@ const isCardIdList = (value, length) => Array.isArray(value)
 
 // A chave é conferida contra o sorteio gravado (`shownIds`), não contra o
 // conjunto atual: uma carta retirada depois não invalida quem já a recebeu.
-export function validateBracket(survey, shownIds, { pickIds, championId } = {}) {
+// Numa pesquisa de duelo vale validateDuels.
+export function validateBracket(survey, shownIds, { pickIds, championId, superIds } = {}) {
+  if (isDuelSurvey(survey)) return validateDuels(shownIds, { pickIds, championId, superIds });
   if (!isCardIdList(shownIds, survey.drawSize)) return { ok: false, reason: "shown" };
   const groups = drawGroups(shownIds, survey.groupSize);
   if (!isCardIdList(pickIds, groups.length)) return { ok: false, reason: "picks" };
   if (pickIds.some((id, index) => !groups[index].includes(id))) return { ok: false, reason: "pick-outside-group" };
   if (typeof championId !== "string" || !pickIds.includes(championId)) return { ok: false, reason: "champion" };
-  return { ok: true, pickIds: [...pickIds], championId };
+  return { ok: true, pickIds: [...pickIds], championId, superIds: [] };
+}
+
+// A resposta de uma rodada de duelos (ICM 83, #367). `pickIds` tem uma
+// entrada por duelo, na ordem do sorteio: a carta escolhida, ou "" no duelo
+// pulado. `superIds` são as escolhidas com superlike. Não há campeã: o que
+// volta é sempre `championId: ""`. O sorteio pode ser mais curto que
+// `drawSize` (as últimas rodadas só trazem duelos novos) e, numa pesquisa
+// criada antes do duelo, ter outro tamanho: vale o que foi gravado, em pares
+// (num sorteio de número ímpar, a última carta fica sem par e não entra).
+// Um aplicativo de antes do duelo manda uma campeã: ela conta como superlike.
+export function validateDuels(shownIds, { pickIds, championId, superIds } = {}) {
+  const shownOk = Array.isArray(shownIds) && shownIds.length >= DUEL_GROUP_SIZE && isCardIdList(shownIds, shownIds.length);
+  if (!shownOk) return { ok: false, reason: "shown" };
+  const groups = duelGroups(shownIds);
+  if (!Array.isArray(pickIds) || pickIds.length !== groups.length || pickIds.some((id) => typeof id !== "string")) {
+    return { ok: false, reason: "picks" };
+  }
+  if (pickIds.some((id, index) => id !== "" && !groups[index].includes(id))) return { ok: false, reason: "pick-outside-group" };
+  if (championId !== undefined && championId !== null && typeof championId !== "string") return { ok: false, reason: "champion" };
+  if (championId && !pickIds.includes(championId)) return { ok: false, reason: "champion" };
+  const supers = superIds === undefined || superIds === null ? [] : superIds;
+  if (!isCardIdList(supers, Array.isArray(supers) ? supers.length : -1) || supers.some((id) => !pickIds.includes(id))) {
+    return { ok: false, reason: "supers" };
+  }
+  const marked = new Set(championId ? [...supers, championId] : supers);
+  // Na ordem dos duelos: duas respostas iguais ficam gravadas iguais.
+  return { ok: true, pickIds: [...pickIds], championId: "", superIds: pickIds.filter((id) => marked.has(id)) };
 }
 
 // Rodadas (ICM 75, #350). Uma pessoa pode jogar rodadas novas da mesma
@@ -231,14 +280,36 @@ function addPairs(keys, cards, current) {
   }
 }
 
+// As telas de antes do duelo tinham quatro cartas.
+export const LEGACY_GROUP_SIZE = 4;
+
+// Quantas cartas por tela teve uma rodada gravada. Sai dos dados dela: uma
+// escolha por tela, então é o total de cartas dividido pelo de escolhas (4 nas
+// rodadas de antes do duelo, 2 nas de duelo). Quando a conta não fecha, a
+// última tela era incompleta: com campeã (`championId`), a rodada é de antes
+// do duelo, com telas de quatro; sem campeã, é de duelos, com uma carta sem
+// par no fim. Fora disso, vale o formato atual da pesquisa.
+export function roundGroupSize(survey, shownIds, pickIds, championId = "") {
+  const shown = Array.isArray(shownIds) ? shownIds.length : 0;
+  const picks = Array.isArray(pickIds) ? pickIds.length : 0;
+  if (!picks) return survey.groupSize;
+  if (shown % picks === 0 && shown / picks >= DUEL_GROUP_SIZE) return shown / picks;
+  if (championId && Math.ceil(shown / LEGACY_GROUP_SIZE) === picks) return LEGACY_GROUP_SIZE;
+  if (Math.floor(shown / DUEL_GROUP_SIZE) === picks) return DUEL_GROUP_SIZE;
+  if (Math.ceil(shown / LEGACY_GROUP_SIZE) === picks) return LEGACY_GROUP_SIZE;
+  return survey.groupSize;
+}
+
 // As duplas que uma rodada respondida mostrou: as de dentro de cada tela de
-// voto e as da final, entre as escolhidas. Dupla com carta que saiu da
+// voto e, nas rodadas com final (as de antes do duelo), as da final, entre as
+// escolhidas. Duelo pulado também foi visto. Dupla com carta que saiu da
 // pesquisa não entra. Devolve um Set de chaves.
-export function roundPairKeys(survey, shownIds, pickIds) {
+export function roundPairKeys(survey, shownIds, pickIds, championId = "") {
   const current = new Set(survey.cardIds);
   const keys = new Set();
-  for (const group of drawGroups(Array.isArray(shownIds) ? shownIds : [], survey.groupSize)) addPairs(keys, group, current);
-  addPairs(keys, Array.isArray(pickIds) ? pickIds : [], current);
+  const size = roundGroupSize(survey, shownIds, pickIds, championId);
+  for (const group of drawGroups(Array.isArray(shownIds) ? shownIds : [], size)) addPairs(keys, group, current);
+  if (size > DUEL_GROUP_SIZE) addPairs(keys, Array.isArray(pickIds) ? pickIds : [], current);
   return keys;
 }
 
@@ -247,7 +318,7 @@ export function roundPairKeys(survey, shownIds, pickIds) {
 export function seenPairKeys(survey, rounds) {
   const keys = new Set();
   for (const round of rounds) {
-    for (const key of roundPairKeys(survey, round.shownIds, round.pickIds)) keys.add(key);
+    for (const key of roundPairKeys(survey, round.shownIds, round.pickIds, round.championId)) keys.add(key);
   }
   return keys;
 }
@@ -338,6 +409,37 @@ function assembleRound(survey, fresh, randomInt) {
 
 const ROUND_ATTEMPTS = 12;
 
+// Rodada nova de duelos (ICM 83, #367): só duelos que a pessoa ainda não viu,
+// cada carta no máximo uma vez, até `drawSize / 2` duelos. Entre algumas
+// tentativas fica a que junta mais duelos; perto do fim da pesquisa a rodada
+// sai mais curta, e nenhum duelo se repete. A ordem dos duelos e a posição
+// das duas cartas saem do sorteio. Sem duelo por ver, vale o sorteio simples.
+function drawDuelRound(survey, seen, randomInt) {
+  const cards = survey.cardIds;
+  const fresh = [];
+  for (let left = 0; left < cards.length; left += 1) {
+    for (let right = left + 1; right < cards.length; right += 1) {
+      if (!seen.has(pairKey(cards[left], cards[right]))) fresh.push([cards[left], cards[right]]);
+    }
+  }
+  if (!fresh.length) return drawCards(survey, randomInt);
+  const limit = survey.drawSize / DUEL_GROUP_SIZE;
+  let best = [];
+  for (let attempt = 0; attempt < ROUND_ATTEMPTS && best.length < limit; attempt += 1) {
+    const used = new Set();
+    const duels = [];
+    for (const [first, second] of shuffled(fresh, randomInt)) {
+      if (duels.length === limit) break;
+      if (used.has(first) || used.has(second)) continue;
+      used.add(first);
+      used.add(second);
+      duels.push(checkedRandom(randomInt, 2) ? [second, first] : [first, second]);
+    }
+    if (duels.length > best.length) best = duels;
+  }
+  return best.flat();
+}
+
 // Sorteio de uma rodada nova (da segunda em diante). `seenKeys` são as chaves
 // das duplas que a pessoa já viu. Devolve `drawSize` cartas na ordem das
 // telas, como `drawCards`. Enquanto houver dupla não vista, a rodada traz pelo
@@ -347,6 +449,7 @@ const ROUND_ATTEMPTS = 12;
 // por ver, vale o sorteio simples.
 export function drawRound(survey, seenKeys, randomInt) {
   const seen = seenKeys instanceof Set ? seenKeys : new Set(seenKeys);
+  if (isDuelSurvey(survey)) return drawDuelRound(survey, seen, randomInt);
   const cards = survey.cardIds;
   const fresh = cards.map((a) => cards.map((b) => a !== b && !seen.has(pairKey(a, b))));
   if (!fresh.some((row) => row.includes(true))) return drawCards(survey, randomInt);
@@ -358,17 +461,20 @@ export function drawRound(survey, seenKeys, randomInt) {
   return shuffled(best.groups.map((group) => shuffled(group, randomInt)), randomInt).flat().map((card) => cards[card]);
 }
 
-// Resultado da pessoa (ICM 76, #354, decisão 0008). Em cada rodada respondida,
-// a campeã da final ganha 3 pontos e cada vencedora de tela (as cartas de
-// `pickIds`) ganha 1; a campeã ganha os dois. Ordem: pontos, vitórias na
-// final, vitórias em tela, ordem das cartas na pesquisa. Só entram cartas
-// atuais da pesquisa com ao menos 1 ponto. `rounds` são as rodadas
-// respondidas, cada uma com `pickIds` e `championId`.
+// Resultado da pessoa (ICM 76, #354, decisão 0008). Numa rodada de antes do
+// duelo, a campeã da final ganha 3 pontos e cada vencedora de tela (as cartas
+// de `pickIds`) ganha 1; a campeã ganha os dois. Numa rodada de duelos
+// (ICM 83, #367) cada duelo vencido vale 1 ponto e o superlike soma mais
+// SUPER_LIKE_BONUS: 3 ao todo; duelo pulado ("" em `pickIds`) não pontua.
+// Ordem: pontos, vitórias na final, superlikes, vitórias em tela, ordem das
+// cartas na pesquisa. Só entram cartas atuais da pesquisa com ao menos 1
+// ponto. `rounds` são as rodadas respondidas, cada uma com `pickIds`,
+// `championId` e, nas de duelo, `superIds`.
 export function personalRanking(survey, rounds) {
   const position = new Map(survey.cardIds.map((id, index) => [id, index]));
   const scores = new Map();
   const score = (id) => {
-    if (!scores.has(id)) scores.set(id, { cardId: id, points: 0, finalWins: 0, screenWins: 0 });
+    if (!scores.has(id)) scores.set(id, { cardId: id, points: 0, finalWins: 0, screenWins: 0, superLikes: 0 });
     return scores.get(id);
   };
   for (const round of Array.isArray(rounds) ? rounds : []) {
@@ -384,9 +490,16 @@ export function personalRanking(survey, rounds) {
       entry.points += 3;
       entry.finalWins += 1;
     }
+    for (const id of Array.isArray(round?.superIds) ? new Set(round.superIds) : []) {
+      if (!position.has(id) || !picks.includes(id)) continue;
+      const entry = score(id);
+      entry.points += SUPER_LIKE_BONUS;
+      entry.superLikes += 1;
+    }
   }
   return [...scores.values()].sort((left, right) => right.points - left.points
     || right.finalWins - left.finalWins
+    || right.superLikes - left.superLikes
     || right.screenWins - left.screenWins
     || position.get(left.cardId) - position.get(right.cardId));
 }
@@ -395,16 +508,22 @@ export function personalRanking(survey, rounds) {
 // pesquisa fechada. Quem chama confere o fechamento; aqui só a conta.
 //
 // - Uma pessoa, um peso (decisão 0007, escolha 3): os pontos de cada pessoa
-//   (os de personalRanking) são divididos pelo número de rodadas dela. Toda
-//   rodada dá 7 pontos (1 a cada uma das quatro vencedoras de tela e 3 à
-//   campeã), então cada pessoa põe 7 pontos no total, jogue uma rodada ou
-//   dez. A ordem é por esses pontos.
+//   (os de personalRanking) são divididos pelo peso dela. Cada rodada de antes
+//   do duelo pesa 1: ela dá 7 pontos (1 a cada uma das quatro vencedoras de
+//   tela e 3 à campeã), então quem só tem dessas põe 7 pontos no total, jogue
+//   uma rodada ou dez. As rodadas de duelo (ICM 83, #367) dão um número de
+//   pontos que varia com o que a pessoa pulou e com os superlikes: juntas,
+//   pesam os pontos delas divididos por PERSON_POINTS (7), e assim também
+//   põem 7 pontos no total. Quem só pulou não tem ponto para repartir: conta
+//   em `people` (quem respondeu) e fica fora dos blocos de 5. A ordem é por
+//   esses pontos.
 // - Votos: cada toque numa carta, nas telas e na final, como no resultado da
 //   pessoa (vitórias em tela mais vitórias na final), somados sem peso. Por
 //   isso uma carta pode ter mais votos e ficar abaixo de outra.
 // - Piso (como os insights do ICM 80): só entram pessoas em blocos de 5, pela
-//   ordem da primeira resposta. Com menos de 5, o ranking sai vazio. Assim o
-//   geral nunca é a escolha de uma pessoa só.
+//   ordem da primeira resposta, e só quem escolheu ao menos uma carta. Com
+//   menos de 5, o ranking sai vazio. Assim o geral nunca é a escolha de uma
+//   pessoa só.
 // - Empate: pontos, votos, vitórias na final, ordem das cartas na pesquisa.
 //
 // `people`: as pessoas que responderam, na ordem da primeira resposta, cada
@@ -415,16 +534,31 @@ export function personalRanking(survey, rounds) {
 export const OVERALL_PEOPLE_BLOCK = 5;
 const POINTS_EPSILON = 1e-9;
 
+/**
+ * A rodada tem ao menos uma escolha que pontua. Um lote de duelos todo pulado
+ * não tem: quem só pulou não entra nos blocos de 5 do geral nem dos insights,
+ * senão a soma poderia ser a escolha de menos de 5 pessoas.
+ */
+export function roundHasChoice(survey, round) {
+  return Array.isArray(round?.pickIds) && round.pickIds.some((id) => survey.cardIds.includes(id));
+}
+
 export function overallResult(survey, people) {
-  const list = Array.isArray(people) ? people.filter((person) => Array.isArray(person?.rounds) && person.rounds.length > 0) : [];
+  const answered = Array.isArray(people) ? people.filter((person) => Array.isArray(person?.rounds) && person.rounds.length > 0) : [];
+  // Os blocos de 5 são de quem escolheu ao menos uma carta (ICM 83, #367).
+  const list = answered.filter((person) => person.rounds.some((round) => roundHasChoice(survey, round)));
   const rankedPeople = Math.floor(list.length / OVERALL_PEOPLE_BLOCK) * OVERALL_PEOPLE_BLOCK;
   const position = new Map(survey.cardIds.map((id, index) => [id, index]));
   const totals = new Map();
   let votes = 0;
   for (const person of list.slice(0, rankedPeople)) {
-    for (const entry of personalRanking(survey, person.rounds)) {
+    // Rodada de duelo é a que não tem campeã.
+    const duels = person.rounds.filter((round) => !round?.championId);
+    const duelPoints = personalRanking(survey, duels).reduce((sum, entry) => sum + entry.points, 0);
+    const weight = person.rounds.length - duels.length + duelPoints / PERSON_POINTS;
+    for (const entry of weight > 0 ? personalRanking(survey, person.rounds) : []) {
       const total = totals.get(entry.cardId) || { cardId: entry.cardId, points: 0, votes: 0, finalWins: 0 };
-      total.points += entry.points / person.rounds.length;
+      total.points += entry.points / weight;
       total.votes += entry.screenWins + entry.finalWins;
       total.finalWins += entry.finalWins;
       totals.set(entry.cardId, total);
@@ -440,5 +574,5 @@ export function overallResult(survey, people) {
       || right.finalWins - left.finalWins
       || position.get(left.cardId) - position.get(right.cardId))
     .map(({ cardId, points, votes: cardVotes }) => ({ cardId, points, votes: cardVotes }));
-  return { people: list.length, rankedPeople, votes, ranking };
+  return { people: answered.length, rankedPeople, votes, ranking };
 }

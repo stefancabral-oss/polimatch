@@ -249,7 +249,10 @@ export function insightsCopy(insights) {
     ranking: ranked ? ranking : [],
     notice: ranked
       ? ""
-      : `O ranking aparece quando ${INSIGHTS_PEOPLE_BLOCK} pessoas responderem${missing && people ? ` (faltam ${missing})` : ""}. Até lá, só os números, para ninguém saber a escolha de uma pessoa.`,
+      // Com 5 ou mais respostas e nenhum bloco: parte delas só pulou.
+      : people >= INSIGHTS_PEOPLE_BLOCK
+        ? `O ranking aparece quando ${INSIGHTS_PEOPLE_BLOCK} pessoas escolherem ao menos uma foto. Até lá, só os números, para ninguém saber a escolha de uma pessoa.`
+        : `O ranking aparece quando ${INSIGHTS_PEOPLE_BLOCK} pessoas responderem${missing && people ? ` (faltam ${missing})` : ""}. Até lá, só os números, para ninguém saber a escolha de uma pessoa.`,
     rankedNote: ranked && ranked < people ? `Ranking das primeiras ${ranked} pessoas. Ele muda a cada ${INSIGHTS_PEOPLE_BLOCK} pessoas novas.` : ranked ? `Ranking de ${ranked} pessoas. Ele muda a cada ${INSIGHTS_PEOPLE_BLOCK} pessoas novas.` : "",
   };
 }

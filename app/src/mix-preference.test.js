@@ -8,19 +8,20 @@ const memory = () => {
 };
 const survey = (id, extra = {}) => ({ id, opensAt: null, closesAt: null, ...extra });
 
-test("votação misturada vem ligada e a pessoa desliga e religa", () => {
+test("votação misturada vem desligada (ICM 83) e a pessoa liga e desliga", () => {
   const storage = memory();
+  assert.equal(mixEnabled(storage), false);
+  setMixEnabled(true, storage);
+  assert.equal(storage.getItem(MIX_KEY), "1");
   assert.equal(mixEnabled(storage), true);
   setMixEnabled(false, storage);
   assert.equal(storage.getItem(MIX_KEY), "0");
   assert.equal(mixEnabled(storage), false);
-  setMixEnabled(true, storage);
-  assert.equal(mixEnabled(storage), true);
 });
 
-test("sem armazenamento, vale ligada", () => {
+test("sem armazenamento, vale desligada", () => {
   const broken = { getItem() { throw new Error("bloqueado"); }, setItem() { throw new Error("bloqueado"); } };
-  assert.equal(mixEnabled(broken), true);
+  assert.equal(mixEnabled(broken), false);
   assert.equal(setMixEnabled(false, broken), false);
 });
 
@@ -40,11 +41,11 @@ test("pesquisa fora do catálogo: as abertas e ela no fim", () => {
   assert.deepEqual(mixQueue("x", [survey("a")]), ["a", "x"]);
 });
 
-test("armazenamento que lança erro só de ler a propriedade: vale ligada, sem quebrar", () => {
+test("armazenamento que lança erro só de ler a propriedade: vale desligada, sem quebrar", () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("insecure"); } });
   try {
-    assert.equal(mixEnabled(), true);
+    assert.equal(mixEnabled(), false);
     assert.equal(setMixEnabled(false), false);
   } finally {
     if (original) Object.defineProperty(globalThis, "localStorage", original);
