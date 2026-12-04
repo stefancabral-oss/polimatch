@@ -451,6 +451,8 @@ export function roundState(result) {
       seenPairs: Math.min(raw.seenPairs, raw.totalPairs),
       totalPairs: raw.totalPairs,
       canContinue: raw.canContinue === true,
+      // Os números da barra do duelo (ICM 85, #371): só de um servidor que os manda.
+      ...(isCount(raw.answeredDuels) && isCount(raw.remainingDuels) ? { answeredDuels: raw.answeredDuels, remainingDuels: raw.remainingDuels } : {}),
     }
     : null;
   const last = result.lastAnswered;
@@ -475,14 +477,52 @@ export function nextRoundNumber(state, status) {
   return state.open && state.lastAnswered ? state.round : 0;
 }
 
+// O andamento em palavras. Um servidor do duelo esperto (ICM 85, #371) manda a
+// estimativa de quantos duelos faltam, e a linha diz isso; um de antes só
+// sabe quantas duplas a pessoa viu.
+const countsDuels = (progress) => isCount(progress?.answeredDuels) && isCount(progress?.remainingDuels);
+const leftLine = (count) => (count === 1 ? "Falta cerca de 1 duelo." : `Faltam cerca de ${count} duelos.`);
+
+/** O mais cheia que a barra fica enquanto ainda há duelo por fazer. */
+export const DUEL_BAR_CEILING = 0.995;
+
+/**
+ * A barra do duelo (ICM 85, #371): quanto da pesquisa a pessoa já fez (`value`,
+ * de 0 a DUEL_BAR_CEILING) e quantos duelos faltam, mais ou menos (`left`).
+ * `progress` é o do sorteio do lote (roundState), com os duelos feitos antes
+ * dele e a estimativa do servidor; `lot` é o tamanho do lote e `answered`
+ * quantos duelos dele já estão decididos. `floor` é onde a barra estava no fim
+ * do lote anterior.
+ * Cada duelo decidido cobre a parte dele do que falta até o fim, contando um
+ * duelo a mais do que a estimativa: assim a barra anda em todo duelo, não
+ * chega ao fim enquanto há duelo e, se a estimativa cresce (a pessoa se
+ * contradisse ou pulou), segue de onde estava, em passos menores, sem voltar
+ * e sem parar. Com a estimativa certa, é a conta simples: feitos sobre
+ * feitos mais os que faltam mais um. Sem os números do servidor, null: não há
+ * barra.
+ */
+export function duelBar(progress, lot, answered, floor = 0) {
+  if (!countsDuels(progress)) return null;
+  const size = isCount(lot) ? lot : 0;
+  const decided = Math.min(isCount(answered) ? answered : 0, size);
+  const left = Math.max(progress.remainingDuels, size);
+  if (!(progress.answeredDuels + left)) return null;
+  const span = left + 1;
+  const base = Number.isFinite(floor) ? Math.min(Math.max(floor, 0), DUEL_BAR_CEILING) : 0;
+  const start = Math.max(base, progress.answeredDuels / (progress.answeredDuels + span));
+  const value = start + (1 - start) * (decided / span);
+  return { value: Math.min(value, DUEL_BAR_CEILING), left: left - decided };
+}
+
 const REGISTERED_HINT = "Obrigado por participar. Sua resposta está registrada e não pode ser trocada nesta pesquisa.";
 const ROUND_REGISTERED_HINT = "A escolha desta rodada está registrada e não pode ser trocada.";
 
 /**
  * Os textos da resposta registrada: o texto de apoio (`hint`), a linha dos
  * confrontos (`line`) e a rodada que "Mais uma rodada" abre (`next`, 0 sem o
- * botão). Com rodada por jogar, a linha conta quantos confrontos a pessoa já
- * viu, com os números do servidor; vistos todos, diz isso. Sem notícia de
+ * botão). Com rodada por jogar, a linha diz quantos duelos faltam, pela
+ * estimativa do servidor (de um servidor de antes do duelo esperto, quantos
+ * confrontos a pessoa já viu); concluída a pesquisa, diz isso. Sem notícia de
  * rodadas, ou com a pesquisa fora da janela, o texto é o de antes das
  * rodadas, sem linha e sem botão.
  */
@@ -493,7 +533,9 @@ export function registeredCopy(state, status) {
   if (!progress || status !== "open" || (!next && !allSeen)) return { hint: REGISTERED_HINT, line: "", next: 0 };
   return {
     hint: ROUND_REGISTERED_HINT,
-    line: allSeen ? "Você viu todos os confrontos desta pesquisa." : `Você já viu ${progress.seenPairs} de ${progress.totalPairs} confrontos.`,
+    line: countsDuels(progress)
+      ? allSeen ? "Você concluiu esta pesquisa." : leftLine(progress.remainingDuels)
+      : allSeen ? "Você viu todos os confrontos desta pesquisa." : `Você já viu ${progress.seenPairs} de ${progress.totalPairs} confrontos.`,
     next: allSeen ? 0 : next,
   };
 }
@@ -567,27 +609,36 @@ export function resultSummary(result, state, known = () => true) {
   // Superlikes da pessoa em cada carta (ICM 83, #367): explicam por que uma
   // carta com menos votos fica à frente.
   const superLikes = {};
+  // Pontos de cada carta (ICM 85, #371): no duelo a ordem é por eles (as
+  // cartas que a foto deixou para trás, mais o superlike), e não pelos votos.
+  const points = {};
   let totalVotes = 0;
   for (const entry of ranking) {
     totalVotes += votesOf(entry);
     if (ids.includes(entry?.cardId) && !(entry.cardId in votes)) {
       votes[entry.cardId] = votesOf(entry);
       superLikes[entry.cardId] = isCount(entry.superLikes) ? entry.superLikes : 0;
+      points[entry.cardId] = Number.isFinite(entry.points) && entry.points >= 0 ? entry.points : 0;
     }
   }
   const answered = isCount(result?.answeredRounds) ? result.answeredRounds : (state?.progress?.answeredRounds ?? 0);
   const progress = state?.progress;
-  const seen = progress
-    ? progress.seenPairs >= progress.totalPairs
-      ? "Você viu todos os confrontos desta pesquisa."
-      : `Você viu ${progress.seenPairs} de ${progress.totalPairs} confrontos.`
-    : "";
+  // No duelo esperto a linha diz quantos duelos faltam; concluída a pesquisa,
+  // não diz nada (a tela já diz "Você concluiu esta pesquisa").
+  const seen = !progress
+    ? ""
+    : countsDuels(progress)
+      ? progress.seenPairs >= progress.totalPairs ? "" : leftLine(progress.remainingDuels)
+      : progress.seenPairs >= progress.totalPairs
+        ? "Você viu todos os confrontos desta pesquisa."
+        : `Você viu ${progress.seenPairs} de ${progress.totalPairs} confrontos.`;
   return {
     first: ids[0] || "",
     rest: ids.slice(1),
     answeredRounds: answered,
     votes,
     superLikes,
+    points,
     totalVotes,
     votesLine: totalVotes ? `${plural(totalVotes, "voto seu", "votos seus")} até agora.` : "",
     roundsLine: answered ? `${plural(answered, "rodada respondida", "rodadas respondidas")}.` : "",

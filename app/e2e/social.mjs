@@ -16,12 +16,10 @@ import {
   PHOTO_SURVEYS,
   drawCards,
   drawGroups,
-  drawRound,
+  drawDuels,
   personalRanking,
   publicPhotoSurvey,
-  seenPairKeys,
   surveyProgress,
-  totalPairCount,
   validateBracket,
 } from "../../shared/photo-survey.js";
 import {
@@ -383,8 +381,9 @@ function createServer() {
         const last = rounds.at(-1);
         if (!last) server.rounds.set(slot, [{ round: 1, shownIds: drawCards(definition, (limit) => randomInt(limit)), response: null }]);
         else if (body?.next === true && last.response) {
-          const seen = seenPairKeys(definition, answeredRounds(rounds));
-          if (seen.size < totalPairCount(definition)) rounds.push({ round: last.round + 1, shownIds: drawRound(definition, seen, (limit) => randomInt(limit)), response: null });
+          // Como no servidor (ICM 85): só o que as respostas ainda não ordenam; sem duelo por fazer, não há lote.
+          const shownIds = drawDuels(definition, answeredRounds(rounds), (limit) => randomInt(limit));
+          if (shownIds.length) rounds.push({ round: last.round + 1, shownIds, response: null });
         }
         const current = roundsOf(survey.id, key);
         return send(200, roundView(definition, current, current.at(-1)));
@@ -768,23 +767,33 @@ try {
     assert.equal(await page.locator("#ps-insights-link").getAttribute("href"), `./?c=${mine.id}`);
     assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "abre sem recarregar");
     await page.locator("#ps-action").click();
-    // Quatro fotos: seis confrontos, em três lotes de dois duelos, um atrás do outro.
+    // Quatro fotos: seis duelos, em lotes de até dois, um atrás do outro. Com
+    // tão poucas fotos a prova pede todos os duelos; quantos lotes são (três
+    // ou quatro) depende das escolhas (duelo esperto, ICM 85).
     const responseUrl = new RegExp(`^/api/social/surveys/${mine.id}/response$`);
-    for (let batch = 1; batch <= 3; batch += 1) {
-      for (let duel = 1; duel <= 2; duel += 1) {
-        await waitStepEnd(page, `Duelo ${duel} de 2`);
-        await page.locator('.ps-grid[data-ready="true"]').waitFor();
-        assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, "o duelo cabe em 360×640");
-        const sent = duel === 2 ? page.waitForResponse((response) => responseUrl.test(new URL(response.url()).pathname), { timeout: 15000 }) : null;
-        await tapCard(page, 0);
-        if (sent) assert.equal((await sent).status(), 200);
-      }
-      assert.equal(server.calls("POST", responseUrl).length, batch);
+    let stepText = "";
+    let duels = 0;
+    for (;;) {
+      const handle = await page.waitForFunction((before) => {
+        const text = document.querySelector("#ps-step")?.textContent || "";
+        return text !== before && /(Duelo \d+ de [12]|Resultado)$/.test(text) ? text : false;
+      }, stepText, { timeout: 15000 });
+      stepText = await handle.jsonValue();
+      if (stepText.endsWith("Resultado")) break;
+      assert.ok(duels < 6, `duelo a mais: ${stepText}`);
+      await page.locator('.ps-grid[data-ready="true"]').waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1), true, "o duelo cabe em 360×640");
+      assert.equal(await page.locator(".ps-top .ps-progress").count(), 1, "com a barra de andamento");
+      await tapCard(page, 0);
+      duels += 1;
     }
+    assert.equal(duels, 6);
     const responses = server.calls("POST", responseUrl);
+    assert.ok(responses.length === 3 || responses.length === 4, `${responses.length} lotes`);
     assert.equal(responses[0].body.pickIds.length, 2);
+    assert.equal(responses.flatMap((call) => call.body.pickIds).length, 6);
     for (const id of responses.flatMap((call) => call.body.pickIds)) assert.ok(mine.photoIds.includes(id));
-    // Viu todos os confrontos: o resultado dela, com o caminho de volta para os insights.
+    // Concluiu a pesquisa: o resultado dela, com o caminho de volta para os insights.
     await waitStepEnd(page, "Resultado");
     assert.equal(await page.locator('[data-social="report"]').count(), 0);
     await page.locator("#ps-insights-link").click();

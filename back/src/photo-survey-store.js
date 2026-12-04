@@ -3,15 +3,18 @@ import {
   DUEL_GROUP_SIZE,
   PHOTO_SURVEYS,
   drawCards,
+  drawDuels,
   drawGroups,
   drawRound,
   duelGroups,
+  isDuelSurvey,
   overallResult,
   personalRanking,
   photoSurveyById,
   publicPhotoSurvey,
   roundGroupSize,
   seenPairKeys,
+  surveyFinished,
   surveyProgress,
   totalPairCount,
   validateBracket,
@@ -244,10 +247,10 @@ export const answeredRounds = (rounds) => rounds
 // respondidas que o progresso usa, pontuadas por personalRanking. Só lê.
 export async function personResult(client, survey, playerId) {
   const answered = answeredRounds(await personRounds(client, survey, playerId));
-  // `seenAll`: a pessoa já viu todos os confrontos. Para ela a pesquisa
-  // terminou, mesmo aberta para os outros: só o resultado, sem voto novo.
-  const seenAll = answered.length > 0 && seenPairKeys(survey, answered).size >= totalPairCount(survey);
-  return { answeredRounds: answered.length, seenAll, ranking: personalRanking(survey, answered) };
+  // `seenAll`: a pesquisa terminou para a pessoa, mesmo aberta para os
+  // outros: só o resultado, sem voto novo. No duelo (ICM 85, #371) é quando
+  // todas as duplas têm ordem, vistas ou deduzidas, e não há carta por provar.
+  return { answeredRounds: answered.length, seenAll: surveyFinished(survey, answered), ranking: personalRanking(survey, answered) };
 }
 
 // As pessoas que responderam a pesquisa, na ordem da primeira resposta, cada
@@ -262,12 +265,12 @@ export async function personResult(client, survey, playerId) {
 // Com `exceptPlayerId`, essa pessoa fica de fora: os insights da pesquisa
 // criada não contam quem criou (ICM 84, #369).
 export async function surveyPeople(client, surveyId, until = null, exceptPlayerId = null) {
-  const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids
+  const answers = await client.query(`SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.super_ids
       FROM photo_survey_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
       WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
         AND ($3::uuid IS NULL OR COALESCE(l.player_id, r.player_id) <> $3::uuid)
     UNION ALL
-    SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids
+    SELECT COALESCE(l.player_id, r.player_id), r.round, r.responded_at, r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.super_ids
       FROM photo_survey_round_responses r LEFT JOIN player_history_links l ON l.source_player_id = r.player_id AND ($2::timestamptz IS NULL OR l.linked_at < $2::timestamptz)
       WHERE r.survey_id = $1 AND ($2::timestamptz IS NULL OR r.responded_at < $2::timestamptz)
         AND ($3::uuid IS NULL OR COALESCE(l.player_id, r.player_id) <> $3::uuid)
@@ -280,7 +283,8 @@ export async function surveyPeople(client, surveyId, until = null, exceptPlayerI
     const round = Number(answer.round);
     // A ordem da consulta põe primeiro a resposta mais antiga de cada rodada.
     if (!person.rounds.has(round)) {
-      person.rounds.set(round, { respondedAt, pickIds: answer.pick_ids, championId: answer.champion_id, superIds: answer.super_ids || [] });
+      // O sorteio vai junto: é dele que sai quem perdeu cada duelo (ICM 85).
+      person.rounds.set(round, { respondedAt, shownIds: answer.shown_ids, pickIds: answer.pick_ids, championId: answer.champion_id, superIds: answer.super_ids || [] });
     }
   }
   // A ordem de inserção do Map é a da primeira resposta de cada pessoa.
@@ -398,8 +402,8 @@ export function photoSurveyStore({
     // Sem `next`: emite a rodada 1 para quem não tem rodada nenhuma e, para
     // os demais, devolve a última rodada, aberta ou respondida. Com `next`
     // verdadeiro, emite a rodada seguinte quando a última está respondida, a
-    // pesquisa está aberta e sobra dupla por ver; nos outros casos responde
-    // como sem `next`.
+    // pesquisa está aberta e sobra duelo por fazer (dupla sem ordem ou carta
+    // por provar); nos outros casos responde como sem `next`.
     async photoSurveyDraw(recoveryKey, surveyId, { now, next } = {}) {
       const survey = requiredSurvey(surveyId);
       if (!isPhotoSurveyNext(next)) throw invalidDraw("next");
@@ -417,11 +421,19 @@ export function photoSurveyStore({
           );
           rounds.push({ round: 1, shownIds, response: null, ownerId: player.id });
         } else if (next === true && last.response && view.status === "open") {
-          const seen = seenPairKeys(survey, answeredRounds(rounds));
-          if (seen.size < totalPairCount(survey)) {
-            // As cartas da rodada nova saem do servidor, com prioridade para
-            // as duplas que a pessoa ainda não viu.
-            const shownIds = drawRound(survey, seen, (limit) => randomInt(limit));
+          // As cartas da rodada nova saem do servidor. No duelo (ICM 85,
+          // #371): só duplas que as respostas da pessoa ainda não ordenam,
+          // ou de prova; sem nenhuma, a pesquisa terminou para ela e não sai
+          // rodada. Antes do duelo: prioridade para as duplas não vistas.
+          const answered = answeredRounds(rounds);
+          const draw = (limit) => randomInt(limit);
+          let shownIds = [];
+          if (isDuelSurvey(survey)) shownIds = drawDuels(survey, answered, draw);
+          else {
+            const seen = seenPairKeys(survey, answered);
+            if (seen.size < totalPairCount(survey)) shownIds = drawRound(survey, seen, draw);
+          }
+          if (shownIds.length) {
             await client.query(
               "INSERT INTO photo_survey_round_draws(survey_id, player_id, round, shown_ids, issued_at) VALUES($1, $2, $3, $4, $5)",
               [survey.id, player.id, last.round + 1, shownIds, at],

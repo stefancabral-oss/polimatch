@@ -920,7 +920,10 @@ test("duelo: o sorteio traz oito duplas de cartas diferentes, e a resposta grava
   assert.equal(first.survey.groupSize, 2);
   assert.deepEqual(duelsOf(first).map((duel) => duel.length), [2, 2, 2, 2, 2, 2, 2, 2]);
   assert.equal(new Set(duelsOf(first).flat()).size, 16);
-  assert.deepEqual(first.progress, { answeredRounds: 0, seenPairs: 0, totalPairs: 190, canContinue: false });
+  // Os números da barra (ICM 85): nenhum duelo feito, e a estimativa de quantos faltam.
+  const { remainingDuels } = first.progress;
+  assert.ok(remainingDuels >= 55 && remainingDuels <= 95, `${remainingDuels} duelos por fazer`);
+  assert.deepEqual(first.progress, { answeredRounds: 0, seenPairs: 0, totalPairs: 190, canContinue: false, answeredDuels: 0, remainingDuels });
 
   // Escolhe a primeira foto de cada duelo, pula o terceiro e dá superlike
   // no sexto e no segundo, mandados fora da ordem.
@@ -937,7 +940,8 @@ test("duelo: o sorteio traz oito duplas de cartas diferentes, e a resposta grava
     pick_ids: pickIds, champion_id: "", super_ids: [pickIds[1], pickIds[5]], responded_at: NOW,
   }]);
   // Cada duelo visto é uma dupla vista, inclusive o pulado.
-  assert.deepEqual(created.progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true });
+  assert.deepEqual(created.progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true, answeredDuels: 8, remainingDuels: created.progress.remainingDuels });
+  assert.ok(created.progress.remainingDuels > 0 && created.progress.remainingDuels < remainingDuels);
 
   // A mesma resposta de novo, com os superlikes em outra ordem: o recibo original.
   for (const repeat of [request, { ...request, answerId: randomUUID(), superIds: [pickIds[1], pickIds[5]] }]) {
@@ -1004,12 +1008,15 @@ test("duelo: recusa escolha fora do duelo, lista de tamanho errado e superlike e
   assert.deepEqual((await store.photoSurveyResult(ana.key, DUEL.id)).ranking, []);
 });
 
-test("duelo: as rodadas seguintes só trazem duelos novos, até a pessoa ver os 190", async () => {
+test("duelo: as rodadas seguintes só perguntam o que as respostas ainda não ordenam, até fechar a ordem inteira", async () => {
   const { db, store } = duelSetup({ seed: 83 });
   const ana = db.addPlayer();
   const seen = new Set();
+  // O gosto da pessoa é a ordem das cartas da pesquisa.
+  const place = new Map(DUEL.cardIds.map((id, index) => [id, index]));
   let drawn = await store.photoSurveyDraw(ana.key, DUEL.id);
   let last = null;
+  let bar = 0;
   for (let round = 1; round <= 200; round += 1) {
     assert.equal(drawn.round, round);
     const duels = duelsOf(drawn);
@@ -1020,15 +1027,29 @@ test("duelo: as rodadas seguintes só trazem duelos novos, até a pessoa ver os 
       assert.ok(!seen.has(pairKey(a, b)), `rodada ${round}: duelo repetido`);
       seen.add(pairKey(a, b));
     }
-    last = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds: duels.map((duel) => duel[round % 2]), round }));
-    assert.equal(last.progress.seenPairs, seen.size);
+    // A barra da rodada: duelos feitos sobre feitos mais os que faltam.
+    const { answeredDuels, remainingDuels } = drawn.progress;
+    assert.equal(answeredDuels, seen.size - duels.length);
+    assert.ok(remainingDuels >= duels.length, `rodada ${round}: faltam ${remainingDuels}, e a rodada tem ${duels.length}`);
+    bar = answeredDuels / (answeredDuels + remainingDuels);
+    assert.ok(bar < 1);
+    last = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds: duels.map(([a, b]) => (place.get(a) < place.get(b) ? a : b)), round }));
+    assert.equal(last.progress.answeredDuels, seen.size);
+    assert.equal(last.progress.canContinue, last.progress.seenPairs < 190, "o número só chega a 190 quando não há mais duelo");
+    assert.equal(last.progress.canContinue, last.progress.remainingDuels > 0);
     if (!last.progress.canContinue) break;
     drawn = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
   }
-  assert.equal(seen.size, 190);
-  assert.equal(last.progress.canContinue, false);
-  assert.equal((await store.photoSurveyResult(ana.key, DUEL.id)).seenAll, true);
-  // Sem dupla por ver, `next` devolve a última rodada respondida.
+  assert.ok(seen.size <= 95, `${seen.size} duelos, e não os 190`);
+  assert.ok(last.round <= 24, `${last.round} rodadas`);
+  assert.ok(bar > 0.85, "na última rodada a barra está perto do fim");
+  assert.deepEqual(last.progress, { answeredRounds: last.round, seenPairs: 190, totalPairs: 190, canContinue: false, answeredDuels: seen.size, remainingDuels: 0 });
+  // A ordem inteira, da primeira à última: 19, 18, ... 1 ponto, e nenhum para a última.
+  const result = await store.photoSurveyResult(ana.key, DUEL.id);
+  assert.equal(result.seenAll, true);
+  assert.deepEqual(result.ranking.map((entry) => entry.cardId), DUEL.cardIds.slice(0, 19));
+  assert.deepEqual(result.ranking.map((entry) => entry.points), Array.from({ length: 19 }, (_value, index) => 19 - index));
+  // Sem duelo por fazer, `next` devolve a última rodada respondida.
   const after = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
   assert.equal(after.round, last.round);
   assert.deepEqual(after.response, last.response);
@@ -1053,7 +1074,8 @@ test("duelo: a rodada de quatro fotos já gravada segue valendo depois que a pes
   assert.equal(now.round, 1);
   assert.deepEqual(now.draw.groups.map((group) => group.length), [4, 4, 4, 4], "a rodada gravada volta com as telas em que foi respondida");
   assert.deepEqual(now.response, old.response);
-  assert.deepEqual(now.progress, { answeredRounds: 1, seenPairs: 30, totalPairs: 190, canContinue: true });
+  assert.deepEqual(now.progress, { answeredRounds: 1, seenPairs: 30, totalPairs: 190, canContinue: true, answeredDuels: 30, remainingDuels: now.progress.remainingDuels });
+  assert.ok(now.progress.remainingDuels > 0);
   const result = await store.photoSurveyResult(ana.key, DUEL.id);
   assert.equal(result.ranking[0].cardId, oldPicks[2]);
   assert.equal(result.ranking[0].points, 4);

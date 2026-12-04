@@ -80,28 +80,58 @@ async function play(token, survey, rounds, offset = 0) {
     const drawn = await store.photoSurveyDraw(token, survey.id, { next: true });
     const pickIds = picksOf(drawn.draw, offset + index);
     const superIds = [pickIds[(offset + index) % pickIds.length]];
-    answers.push((await store.photoSurveyRespond({ recoveryKey: token, surveyId: survey.id, answerId: randomUUID(), pickIds, superIds, round: drawn.round })).response);
+    const { response } = await store.photoSurveyRespond({ recoveryKey: token, surveyId: survey.id, answerId: randomUUID(), pickIds, superIds, round: drawn.round });
+    // Com as cartas mostradas, na ordem dos duelos: é delas que sai a dedução (ICM 85, #371).
+    answers.push({ ...response, shownIds: drawn.draw.groups.flat() });
   }
   return answers;
 }
 
-// A regra de pontos feita à mão: 1 por duelo vencido, 3 com superlike.
+// A regra de pontos feita à mão (duelo esperto, ICM 85, #371): 1 ponto por
+// carta que a pessoa deixou para trás, as que ela venceu num duelo e as que
+// ficam atrás por dedução (venceu B, e B venceu C), mais 2 por superlike. A
+// resposta direta vale mais que a dedução, e duelo pulado não dá ponto a
+// nenhuma das duas. Os votos são os duelos vencidos. Nas poucas rodadas
+// daqui a pessoa não chega a se contradizer.
 function expectedRanking(survey, answers) {
+  const beat = new Map(survey.cardIds.map((id) => [id, new Set()]));
+  const faced = new Set();
+  const pair = (a, b) => [a, b].sort().join("|");
   const table = new Map();
-  for (const { pickIds, superIds } of answers) {
-    for (const id of pickIds) {
-      const entry = table.get(id) || { cardId: id, points: 0, finalWins: 0, screenWins: 0, superLikes: 0 };
-      entry.points += 1;
-      entry.screenWins += 1;
-      table.set(id, entry);
-    }
+  const entryOf = (id) => {
+    if (!table.has(id)) table.set(id, { cardId: id, points: 0, finalWins: 0, screenWins: 0, superLikes: 0 });
+    return table.get(id);
+  };
+  for (const { shownIds, pickIds, superIds } of answers) {
+    pickIds.forEach((pick, duel) => {
+      const [a, b] = [shownIds[duel * 2], shownIds[duel * 2 + 1]];
+      faced.add(pair(a, b));
+      if (!pick) return;
+      beat.get(pick).add(pick === a ? b : a);
+      entryOf(pick).screenWins += 1;
+    });
     for (const id of superIds) {
-      table.get(id).points += 2;
-      table.get(id).superLikes += 1;
+      entryOf(id).points += 2;
+      entryOf(id).superLikes += 1;
     }
   }
-  return [...table.values()].sort((a, b) => b.points - a.points || b.finalWins - a.finalWins || b.superLikes - a.superLikes || b.screenWins - a.screenWins
-    || survey.cardIds.indexOf(a.cardId) - survey.cardIds.indexOf(b.cardId));
+  for (const id of survey.cardIds) {
+    const behind = new Set();
+    const queue = [...beat.get(id)];
+    while (queue.length) {
+      const other = queue.pop();
+      if (behind.has(other)) continue;
+      behind.add(other);
+      queue.push(...beat.get(other));
+    }
+    for (const other of behind) {
+      if (faced.has(pair(id, other)) && !beat.get(id).has(other)) continue;
+      entryOf(id).points += 1;
+    }
+  }
+  return [...table.values()].filter((entry) => entry.points > 0)
+    .sort((a, b) => b.points - a.points || b.finalWins - a.finalWins || b.superLikes - a.superLikes || b.screenWins - a.screenWins
+      || survey.cardIds.indexOf(a.cardId) - survey.cardIds.indexOf(b.cardId));
 }
 
 const enable = (token, handle, extra = {}) => store.updateProfile({ recoveryKey: token, enabled: true, handle, consentVersion: PROFILE_CONSENT_VERSION, ...extra });

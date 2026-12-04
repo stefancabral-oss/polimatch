@@ -128,7 +128,7 @@ export function createPhotoSurveyMemoryDb() {
     // Resultado geral (ICM 82): todas as respostas da pesquisa, das duas
     // tabelas, com a pessoa (o jogador a que a resposta foi ligada, ou o
     // próprio), na ordem da resposta e do recibo.
-    if (sql.startsWith("SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.pick_ids, r.champion_id, r.super_ids FROM photo_survey_responses r LEFT JOIN player_history_links l")) {
+    if (sql.startsWith("SELECT COALESCE(l.player_id, r.player_id) AS person, 1 AS round, r.responded_at, r.answer_id, r.shown_ids, r.pick_ids, r.champion_id, r.super_ids FROM photo_survey_responses r LEFT JOIN player_history_links l")) {
       const [surveyId, until] = values;
       // Com `until`, só respostas e ligações anteriores a ele; ligação sem
       // instante conta como antiga.
@@ -140,7 +140,7 @@ export function createPhotoSurveyMemoryDb() {
         ...tables.roundResponses.filter((row) => row.survey_id === surveyId),
       ].filter((row) => before(row.responded_at))
         .sort((left, right) => left.responded_at - right.responded_at || left.answer_id.localeCompare(right.answer_id))
-        .map((row) => ({ person: personOf(row.player_id), round: row.round, responded_at: row.responded_at, answer_id: row.answer_id, pick_ids: row.pick_ids, champion_id: row.champion_id, super_ids: row.super_ids }));
+        .map((row) => ({ person: personOf(row.player_id), round: row.round, responded_at: row.responded_at, answer_id: row.answer_id, shown_ids: row.shown_ids, pick_ids: row.pick_ids, champion_id: row.champion_id, super_ids: row.super_ids }));
       return result(rows);
     }
 
