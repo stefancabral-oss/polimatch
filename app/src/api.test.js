@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   ApiError,
   drawPhotoSurvey,
   loadDailyPredictionResults,
   loadMyProfile,
+  loadPanel,
   loadPhotoSurvey,
   loadPhotoSurveyResult,
   loadPublicProfile,
@@ -396,6 +398,45 @@ test("o perfil da conta é lido com a sessão, sem corpo", async () => {
   assert.equal(request.options.method, undefined);
   assert.equal(request.options.headers.Authorization, "Bearer pms_private");
   assert.equal(request.body, undefined);
+});
+
+// ICM 89 (#381): o sinal do painel interno vem só na resposta da entrada com
+// Google. A leitura do perfil é a de antes e não tem nada a ver com o painel.
+test("a leitura do perfil devolve a resposta como veio e o módulo da API não conhece a marca do painel", async () => {
+  let profile;
+  await captured(async () => { profile = await loadMyProfile("pms_private"); }, { enabled: false, panel: true });
+  assert.deepEqual(profile, { enabled: false, panel: true });
+  const source = readFileSync(new URL("./api.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /panel-signal|PanelMark|safeStorage|localStorage/);
+});
+
+test("as leituras do painel vão com a sessão, sem corpo e pedindo para não guardar", async () => {
+  const requests = await captured(async () => {
+    await loadPanel("overview", "pms_private");
+    await loadPanel("people?q=ana&cursor=1.2.3", "pms_private");
+  });
+  assert.match(requests[0].url, /\/api\/panel\/overview$/);
+  assert.match(requests[1].url, /\/api\/panel\/people\?q=ana&cursor=1\.2\.3$/);
+  for (const request of requests) {
+    assert.equal(request.options.method, undefined);
+    assert.equal(request.options.headers.Authorization, "Bearer pms_private");
+    assert.equal(request.options.cache, "no-store");
+    assert.equal(request.body, undefined);
+  }
+});
+
+test("sem permissão, a leitura do painel falha como uma rota que não existe: 404 sem código", async () => {
+  await withFetch(
+    // O 404 do Express é uma página, não JSON.
+    async () => ({ ok: false, status: 404, headers: { get: () => null }, json: async () => { throw new SyntaxError("Unexpected token <"); } }),
+    async () => {
+      await assert.rejects(loadPanel("overview", "pms_private"), (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.deepEqual([error.status, error.code, error.body], [404, "", null]);
+        return true;
+      });
+    },
+  );
 });
 
 test("salvar o perfil manda só os campos do contrato", async () => {

@@ -16,6 +16,7 @@ import { loadCityLists, mountCityField } from "./city-field.js";
 // parte, quando um formulário precisa da lista (ICM 88).
 import municipiosUrl from "../../shared/municipios-data.json?url";
 import { googleClientId, mountGoogleButton } from "./google-login.js";
+import { clearPanelMark } from "./panel-signal.js";
 import { createdPhotoSurvey } from "../../shared/social.js";
 import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey, sendSuggestionTap } from "./social-api.js";
 import { createSocialPages } from "./social-page.js";
@@ -330,9 +331,15 @@ const savedRecord = () => readSavedProgress(readStored(PHOTO_SURVEY_STORAGE_KEY)
 /** Há uma conta Google neste aparelho. Se ela tem cadastro, só o servidor sabe. */
 const signedIn = () => accountKind(readStored(IDENTITY_KEY)) === "google";
 
-/** Esquece a sessão que o servidor não reconhece mais, se ela ainda é a que está guardada. */
+/**
+ * Esquece a sessão que o servidor não reconhece mais, se ela ainda é a que
+ * está guardada. A marca do painel interno (ICM 89, #381) sai junto, como na
+ * saída da conta.
+ */
 function forgetDeadSession(key) {
-  if (key && readStored(IDENTITY_KEY) === key) safeStorage.remove(IDENTITY_KEY);
+  if (!key || readStored(IDENTITY_KEY) !== key) return;
+  clearPanelMark();
+  safeStorage.remove(IDENTITY_KEY);
 }
 
 // Numa rodada nova em andamento o aparelho guarda as duas coisas: que a pessoa

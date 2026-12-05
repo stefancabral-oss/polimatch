@@ -29,10 +29,12 @@ test("o build confere a prévia sem tirar a checagem de referências da borda", 
 const noindex = (entry) => /<meta\s+name="robots"\s+content="noindex"\s*\/?>/i.test(readSource(entry));
 const RETIRED_PAGES = ["pesquisa.html", "quem-disse-isso.html", "fato-ou-fake.html", "duelos-da-corrida.html", "integridade.html"];
 
-test("as páginas do build são a capa, que é a pesquisa, Como funciona, Créditos das fotos e as duas de perfil", () => {
-  assert.deepEqual(htmlEntries(config).map((entry) => entry.file), ["como-funciona.html", "creditos.html", "index.html", "meu-perfil.html", "perfil.html"]);
-  // As páginas de perfil (ICM 76, #354) pedem para não ser indexadas.
-  assert.deepEqual(htmlEntries(config).filter(noindex).map((entry) => entry.file), ["meu-perfil.html", "perfil.html"]);
+test("as páginas do build são a capa, que é a pesquisa, Como funciona, Créditos das fotos, as duas de perfil e o painel interno", () => {
+  assert.deepEqual(htmlEntries(config).map((entry) => entry.file), ["como-funciona.html", "creditos.html", "index.html", "meu-perfil.html", "painel.html", "perfil.html"]);
+  // As páginas de perfil (ICM 76, #354) e o painel interno (ICM 89, #381)
+  // pedem para não ser indexados.
+  assert.deepEqual(htmlEntries(config).filter(noindex).map((entry) => entry.file), ["meu-perfil.html", "painel.html", "perfil.html"]);
+  assert.match(readSource({ file: "painel.html" }), /<script type="module" src="\/src\/panel-page\.js"><\/script>/);
   assert.match(readSource({ file: "meu-perfil.html" }), /<script type="module" src="\/src\/my-profile-page\.js"><\/script>/);
   assert.match(readSource({ file: "perfil.html" }), /<script type="module" src="\/src\/public-profile-page\.js"><\/script>/);
   assert.match(readSource({ file: "index.html" }), /<script type="module" src="\/src\/photo-survey-page\.js"><\/script>/);
@@ -51,7 +53,7 @@ test("as URLs canônicas das páginas indexáveis coincidem com o sitemap da bor
 test("nenhuma página do build aponta para um endereço aposentado", () => {
   const retired = new RegExp(RETIRED_PAGES.map((name) => name.replace(".", "\\.")).join("|"));
   for (const entry of htmlEntries(config)) assert.doesNotMatch(readSource(entry), retired, entry.file);
-  for (const source of ["photo-survey-page.js", "site-menu.js", "how-it-works-page.js", "credits-page.js", "my-profile-page.js", "public-profile-page.js"]) {
+  for (const source of ["photo-survey-page.js", "site-menu.js", "how-it-works-page.js", "credits-page.js", "my-profile-page.js", "public-profile-page.js", "panel-page.js", "panel-view.js"]) {
     assert.doesNotMatch(readFileSync(path.join(appRoot, "src", source), "utf8"), retired, source);
   }
   for (const name of RETIRED_PAGES.filter((page) => page !== "integridade.html")) {

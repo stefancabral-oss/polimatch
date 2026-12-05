@@ -2,6 +2,7 @@ import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 import { IDENTITY_KEY, readIdentityKey as readKey, signInWithGoogleCredential } from "./account-session.js";
 import { endSession } from "./api.js";
 import { googleClientId, mountGoogleButton } from "./google-login.js";
+import { PANEL_MARK_KEY, clearPanelMark, hasPanelMark } from "./panel-signal.js";
 import { safeStorage } from "./safe-storage.js";
 
 // Menu do site (ICM 69, #331). Abrir o menu não grava nada: ele só lê a chave
@@ -65,8 +66,10 @@ function accountMarkup({ account, googleReady, busy, error }) {
  * código de uma pesquisa. "Meu perfil" (ICM 76, #354) só aparece com conta
  * Google. `surveys` são as pesquisas, na ordem da capa; cada uma tem
  * endereço próprio. `upcoming` são os anúncios das próximas pesquisas.
+ * `panel` diz se o aparelho tem a marca do painel interno (ICM 89, #381): só
+ * com ela, e com conta Google, o item "Painel" aparece.
  */
-export function menuMarkup({ account = "none", googleReady = false, busy = false, error = "", current = "", surveys = PHOTO_SURVEYS, upcoming = UPCOMING_SURVEYS } = {}) {
+export function menuMarkup({ account = "none", googleReady = false, busy = false, error = "", current = "", surveys = PHOTO_SURVEYS, upcoming = UPCOMING_SURVEYS, panel = false } = {}) {
   const here = (page) => (current === page ? ' aria-current="page"' : "");
   const surveyLinks = surveys
     .map((survey) => `<a class="pm-item" href="./?p=${encodeURIComponent(survey.id)}"${here(survey.id)}><span>${escapeText(survey.question)}</span><small class="pm-sub">${escapeText(survey.subject)}</small></a>`)
@@ -77,6 +80,7 @@ export function menuMarkup({ account = "none", googleReady = false, busy = false
     <p class="pm-group">PoliMatch</p>
     <a class="pm-item" href="./"${here("home")}><span>Início</span><i aria-hidden="true">›</i></a>
     ${account === "google" ? `<a class="pm-item" href="./?v=perfil"${here("profile")}><span>Meu perfil</span><i aria-hidden="true">›</i></a><a class="pm-item" href="./meu-perfil.html"><span>Editar perfil</span><i aria-hidden="true">›</i></a>` : ""}
+    ${account === "google" && panel === true ? `<a class="pm-item" href="./painel.html"${here("panel")}><span>Painel</span><i aria-hidden="true">›</i></a>` : ""}
     <a class="pm-item" href="./como-funciona.html"${here("how")}><span>Como funciona</span><i aria-hidden="true">›</i></a>
     <a class="pm-item" href="./creditos.html"${here("credits")}><span>Créditos das fotos</span><i aria-hidden="true">›</i></a>
     ${accountMarkup({ account, googleReady, busy, error })}`;
@@ -161,7 +165,10 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
   function render() {
     const account = accountKind(readKey());
     const googleReady = Boolean(googleClientId());
-    dialog.innerHTML = menuMarkup({ account, googleReady, busy: state.busy, error: state.error, current: currentPage() });
+    // "Painel" aparece com conta Google e a marca que a entrada gravou no
+    // aparelho. O menu não pergunta nada ao servidor por causa disso.
+    const panel = account === "google" && hasPanelMark();
+    dialog.innerHTML = menuMarkup({ account, googleReady, busy: state.busy, error: state.error, current: currentPage(), panel });
     // Trocar o conteúdo leva embora o elemento que tinha o foco: ele volta ao painel.
     if (isOpen() && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
     if (account !== "google" && googleReady && !state.busy) mountGoogle();
@@ -223,8 +230,11 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
       }
     }
     // Só esquece a sessão que acabou de encerrar: outra aba pode ter entrado
-    // de novo enquanto o servidor respondia.
-    if (readKey() === key) safeStorage.remove(IDENTITY_KEY);
+    // de novo enquanto o servidor respondia. A marca do painel sai junto.
+    if (readKey() === key) {
+      clearPanelMark();
+      safeStorage.remove(IDENTITY_KEY);
+    }
     state.busy = false;
     render();
     refreshTabBar();
@@ -276,9 +286,9 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
     } else if (event.target.closest("a[href]")) close();
   });
 
-  // A outra aba entrou ou saiu: o menu aberto acompanha.
+  // A outra aba entrou ou saiu: o menu aberto acompanha, com a marca do painel.
   window.addEventListener("storage", (event) => {
-    if ((event.key === IDENTITY_KEY || event.key === null) && isOpen() && !state.busy) render();
+    if ((event.key === IDENTITY_KEY || event.key === PANEL_MARK_KEY || event.key === null) && isOpen() && !state.busy) render();
   });
 
   // `refresh` refaz o rodapé: a página da pesquisa troca de visão sem

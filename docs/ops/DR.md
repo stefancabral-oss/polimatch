@@ -44,6 +44,9 @@ API:
 - `TRUST_PROXY_HOPS`
 - `GOOGLE_CLIENT_ID`
 - `APP_ORIGINS` (só se houver origem além de `https://polimatch.com.br`)
+- `POLIMATCH_PANEL_EMAILS` (os e-mails das contas Google que abrem o painel
+  interno, [ICM 89] #381; sem ela o painel fica desligado para todos, e nada
+  mais para de funcionar)
 - `EDITORIAL_AUTHORITY_PUBLIC_JWK`, `EDITORIAL_AUTHORITY_ISSUER`,
   `EDITORIAL_AUTHORITY_KEY_ID`, `EDITORIAL_AUTHORITY_RECEIPTS`
 - `AGGREGATE_AUTHORITY_RECEIPTS`

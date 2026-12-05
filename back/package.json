@@ -15,7 +15,8 @@
     "test:photo-survey": "node scripts/photo-survey-smoke.mjs",
     "test:registration": "node scripts/cpf-registration-smoke.mjs",
     "test:profile": "node scripts/profile-smoke.mjs",
-    "test:social": "node scripts/social-smoke.mjs"
+    "test:social": "node scripts/social-smoke.mjs",
+    "test:panel": "node scripts/panel-smoke.mjs"
   },
   "dependencies": {
     "cors": "^2.8.5",
