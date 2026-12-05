@@ -1,0 +1,505 @@
+[
+  {
+    "id": "look-noiva",
+    "name": "Vestido de noiva",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-noiva.svg",
+    "masterSha256": "5a67739fcb867b12ff1043e810e42be0b0dbd9dc9358109bcf1a54983ecdb1be",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-noiva.png",
+      "sha256": "ffdd4cd7f0ef91db80b4c213a579b30c3eb3ce1dad00e9c0031817ec312b5e94",
+      "bytes": 2031904,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-noiva-v01-5a67739f-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "7217193a4b9330bd388cd227903a145f5b705d9103c177b95de8fb65fe9eee65",
+        "bytes": 51954
+      },
+      {
+        "src": "/chromas/looks/look-noiva-v01-5a67739f-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "d1bf98d2b755a7cf3f43bfe5167824bdf9fe417df423fa07e50d871530de43d7",
+        "bytes": 149494
+      }
+    ]
+  },
+  {
+    "id": "look-longo-preto",
+    "name": "Longo preto",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-longo-preto.svg",
+    "masterSha256": "07e16adf58718ae4a3690484d1900ddf9dfc7d8f610d0e110ff1a0a228b71160",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-longo-preto.png",
+      "sha256": "5a0c8215613190af1859c8e873a189e7678a08571942200888d93c16466aa5ca",
+      "bytes": 1736578,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-longo-preto-v01-07e16adf-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "845d2ccf7feec231982614595842891380625f66d5c341e2d61824a506254e5b",
+        "bytes": 31226
+      },
+      {
+        "src": "/chromas/looks/look-longo-preto-v01-07e16adf-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "593bddfdc3db8d67d0d523fa86cea05647249536dc92b9f82b8f6bfc3a3f1773",
+        "bytes": 77698
+      }
+    ]
+  },
+  {
+    "id": "look-couro-preto",
+    "name": "Couro preto",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-couro-preto.svg",
+    "masterSha256": "e0a01b2ef23b41cf1eb4ed621b1667f82835ce6b1307171699d64732d5c27591",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-couro-preto.png",
+      "sha256": "0530ed36db1a9d732a26be00142f961355b2b2344a4cbe39fff462e6dc160428",
+      "bytes": 1900142,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-couro-preto-v01-e0a01b2e-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "4f3b8d45cf8e6c44d923a6aaf7853d8f5e16ccc7500600e23518c0fe0aa712ef",
+        "bytes": 40926
+      },
+      {
+        "src": "/chromas/looks/look-couro-preto-v01-e0a01b2e-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "3ad6ebd278cbb8a668557e97e52510396d5780e2f39220ac29c4e698a772b20c",
+        "bytes": 105654
+      }
+    ]
+  },
+  {
+    "id": "look-conjunto-vinho",
+    "name": "Conjunto vinho",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-conjunto-vinho.svg",
+    "masterSha256": "1a34d4a4fdbbb0b072cce88d8a960f26a0f3db8a2d57e1e5bcaa5ce3f497b4fb",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-conjunto-vinho.png",
+      "sha256": "2b2644a029cbc5b847cd4b9046d1bbfdb78480d3dd8e21f3fa18ba2e5d5653e1",
+      "bytes": 1993750,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-conjunto-vinho-v01-1a34d4a4-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "992cdbe1152295b45d3c06eecfd5679fe65e217d5f5fad0c841980fc0400508a",
+        "bytes": 41708
+      },
+      {
+        "src": "/chromas/looks/look-conjunto-vinho-v01-1a34d4a4-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "6ac5e35290dd739aed3d99f0b82f66fe650a1d5800f71f45676d6a6aaa40f461",
+        "bytes": 116188
+      }
+    ]
+  },
+  {
+    "id": "look-jaqueta-marrom",
+    "name": "Jaqueta marrom",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-jaqueta-marrom.svg",
+    "masterSha256": "e1b69bb3ede028558ae364a8afe8111ab15bb2ad3b31b3301bad0cd43a2fd04a",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-jaqueta-marrom.png",
+      "sha256": "667df9ac93b99fa6fea212a7bf50f6b71d5df94afde1ee9b57d7a77bfdf67c68",
+      "bytes": 1842754,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-jaqueta-marrom-v01-e1b69bb3-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "b957d9b8d80b63acddb73ad36dd59f81adaaf54c474c5b99cd34c9e6269dd82e",
+        "bytes": 33442
+      },
+      {
+        "src": "/chromas/looks/look-jaqueta-marrom-v01-e1b69bb3-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "12bf25f27f2f7831ed0a7bb816240ef29ce2fa7cbd430a0e5b05db367b1b7f01",
+        "bytes": 87428
+      }
+    ]
+  },
+  {
+    "id": "look-cargo",
+    "name": "Cargo",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-cargo.svg",
+    "masterSha256": "43d2515f546d95708178eeeb1398bc3e8504da76d82f42e9dd9494e2a8d8ad81",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-cargo.png",
+      "sha256": "0629964da7f943bee0d67d2b09e4fc584a8e6737b3db38b7c5eae1674cf5fdec",
+      "bytes": 1872304,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-cargo-v01-43d2515f-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "f4ce7caf96a358aaf10935ffc1749ae10c4883698e562c7c80d06fe46426b1c7",
+        "bytes": 33568
+      },
+      {
+        "src": "/chromas/looks/look-cargo-v01-43d2515f-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "d787c51302fc5f5298bfa77baf6157646e318a7bd481554a848040b8414e873f",
+        "bytes": 91872
+      }
+    ]
+  },
+  {
+    "id": "look-couro-e-bege",
+    "name": "Couro e bege",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-couro-e-bege.svg",
+    "masterSha256": "34c21fc69bd46cebb7924d896977838d57bd5edf2dab02e0510e42ce3654505f",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-couro-e-bege.png",
+      "sha256": "28029cd7e6c7a23bb453d09bb90f3a274779ec836881f57aa0c3e19a9b513bb8",
+      "bytes": 1794703,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-couro-e-bege-v01-34c21fc6-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "58e0bcd54e3dd0836be253ed5215c116a89d4ce715600b720df8112ea50c35f9",
+        "bytes": 32034
+      },
+      {
+        "src": "/chromas/looks/look-couro-e-bege-v01-34c21fc6-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "6a6093a1977c7e80a4065ea7cfb2f72284b8a1e1cd8c35350f61fbbc2029a5a3",
+        "bytes": 78248
+      }
+    ]
+  },
+  {
+    "id": "look-treino",
+    "name": "Treino",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-treino.svg",
+    "masterSha256": "dc40c01409733eb286f2f119c2470de1d2866bfb121c1a1dcfc149b0fd5e22f6",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-treino.png",
+      "sha256": "2204784de038eb6c7c0a2de1e1613690e0f2c4fee85bb5b5348101fcb8e1f353",
+      "bytes": 1714040,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-treino-v01-dc40c014-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "1965f621706cd16e928a2242edf5aed16fd516f29d9957278e638c59d2333e09",
+        "bytes": 22928
+      },
+      {
+        "src": "/chromas/looks/look-treino-v01-dc40c014-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "4f0ba6cb7b0edac9ee8352e88528b231a488852da6ab00080a1d37af5cb515c2",
+        "bytes": 58290
+      }
+    ]
+  },
+  {
+    "id": "look-longo-verde",
+    "name": "Longo verde",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-longo-verde.svg",
+    "masterSha256": "c8b469ac4211f2793a5537461b5d930cbeabbf75dd558f56dfab08a8bd7607ae",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-longo-verde.png",
+      "sha256": "f1e670ac8a59848264d46df28312d1e653d5464cb763069811d3267051ef70d4",
+      "bytes": 1892387,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-longo-verde-v01-c8b469ac-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "f23aaf572559832eebdaca3b185984a010c9362326b401947bce456d13fe942b",
+        "bytes": 35012
+      },
+      {
+        "src": "/chromas/looks/look-longo-verde-v01-c8b469ac-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "001e0d5bcde7be9c428089be72252f2d7e6a3b211acf99c69f0124b09f79a306",
+        "bytes": 90740
+      }
+    ]
+  },
+  {
+    "id": "look-casaco-e-botas",
+    "name": "Casaco e botas",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-casaco-e-botas.svg",
+    "masterSha256": "88ea7d213dca9187700de24980641401965adb65a55fb2d68c02cddbc9fcac65",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-casaco-e-botas.png",
+      "sha256": "f9d8b142189e40dfccbae72b765b47f3d95f055fed495edc29de47a0b3458c3a",
+      "bytes": 2032806,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-casaco-e-botas-v01-88ea7d21-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "c6bae62026cc7e7cc0cfa1c488805d0736248e48c7570294f8d0a2f70753f11d",
+        "bytes": 41400
+      },
+      {
+        "src": "/chromas/looks/look-casaco-e-botas-v01-88ea7d21-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "7d31bd2bd21feff28eb3ec7a30b1aae3f519734bb98f5ee1d4f452c43bf04df0",
+        "bytes": 119730
+      }
+    ]
+  },
+  {
+    "id": "look-casaco-e-calca",
+    "name": "Casaco e calça",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-casaco-e-calca.svg",
+    "masterSha256": "ddd12d6d3d623af8cc4e848f920a8e3f18b311edf674a50370b0b71c9e3fb2a9",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-casaco-e-calca.png",
+      "sha256": "88d268a59d58b16f2fc554e3c0911529b2920c5d4e5599fbc2a454c2925ff4e3",
+      "bytes": 2003026,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": true,
+      "declaredSourceType": "trainedAlgorithmicMedia"
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada), recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-casaco-e-calca-v01-ddd12d6d-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "9ab64db276807b80345f8cd7e79d34fa6bf12f4f988a33fecf2a64482e7f1f6d",
+        "bytes": 39116
+      },
+      {
+        "src": "/chromas/looks/look-casaco-e-calca-v01-ddd12d6d-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "12669ff160fef29a90083b6b0b60f7120a352de5362eeb941760c40cc5d6594e",
+        "bytes": 117034
+      }
+    ]
+  },
+  {
+    "id": "look-franjas",
+    "name": "Jaqueta de franjas",
+    "master": "stages/91_pesquisa_de_looks/output/masters/look-franjas.svg",
+    "masterSha256": "a7adcab3d5c66757c879c60001d31fa11630624b4aa971a7c839278e16bdea55",
+    "aiAssisted": true,
+    "source": {
+      "file": "stages/91_pesquisa_de_looks/output/sources/look-franjas.png",
+      "sha256": "d57ec699e60ba4e8103455328f7e47244f59be74680fcbbdea5a44199c34d3bd",
+      "bytes": 2431237,
+      "width": 1086,
+      "height": 1448,
+      "receivedOn": "2026-12-05",
+      "contentCredentials": false
+    },
+    "crop": {
+      "left": 25.86,
+      "right": 25.86,
+      "top": 0,
+      "bottom": 0,
+      "unit": "px da foto de origem"
+    },
+    "changes": "corte nas laterais, ao centro, e redimensionamento; a foto não foi editada",
+    "tool": "imagem tratada como gerada por IA: este arquivo não traz credenciais de conteúdo, e é da mesma série das outras 11, que trazem e declaram geração por IA (assinatura não validada); recebida como está, só cortada nas laterais e redimensionada; carta montada por código (app/scripts/build-look-cards.mjs), escrito por agente de IA",
+    "variants": [
+      {
+        "src": "/chromas/looks/look-franjas-v01-a7adcab3-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "1348be844870c2f459ca8911ac5a7a86a026482e514e0ef5ca866a116df5a9f4",
+        "bytes": 31210
+      },
+      {
+        "src": "/chromas/looks/look-franjas-v01-a7adcab3-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "92330e9a3a47f3b0620f53ac695bd4cbaebdfcf183fa80500a7e09af154768f9",
+        "bytes": 87648
+      }
+    ]
+  }
+]

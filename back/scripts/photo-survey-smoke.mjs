@@ -20,6 +20,9 @@ const SECOND = legacy(PHOTO_SURVEYS[1]);
 const CELEBRITIES = legacy(PHOTO_SURVEYS.find((survey) => survey.id === "famosos-01"));
 const CLOTHES = legacy(PHOTO_SURVEYS.find((survey) => survey.id === "roupas-demo-01"));
 const DUEL = Object.freeze({ ...PHOTO_SURVEYS[0], id: "smoke-duelo" });
+// A pesquisa de looks (ICM 91, #378) entra como está no site: é a primeira
+// com 12 cartas, e por isso com seis duelos por lote.
+const LOOKS = PHOTO_SURVEYS.find((survey) => survey.id === "looks-01");
 const WINDOWED = Object.freeze({
   ...SURVEY,
   id: "smoke-janela",
@@ -41,7 +44,7 @@ let now = OPEN_INSTANT;
 const options = {
   candidateRegistry: createApprovedTestRegistry(CATALOG.map((person) => person.id)),
   clock: () => now,
-  photoSurveys: [SURVEY, SECOND, CELEBRITIES, CLOTHES, WINDOWED, ROUND_WINDOW, OVERALL_WINDOW, DUEL],
+  photoSurveys: [SURVEY, SECOND, CELEBRITIES, CLOTHES, WINDOWED, ROUND_WINDOW, OVERALL_WINDOW, DUEL, LOOKS],
   requirePhotoSurveyRegistration: async () => {},
 };
 const store = createTopicStore(connection, options);
@@ -1069,7 +1072,10 @@ try {
   assert.deepEqual((await audit.query("SELECT duel_ms FROM photo_survey_round_responses WHERE survey_id = $1", [DUEL.id])).rows, [{ duel_ms: [] }]);
   danaRounds.push({ shownIds: duelTwo.draw.groups.flat(), pickIds: duelTwoPicks, championId: "", superIds: [duelTwoPicks[3]] });
   // Da rodada 3 em diante: nas ímpares vai o tempo de cada duelo; nas pares, um tempo torto.
-  const CROOKED_TIMES = ["rápido", [700], [-1, -1, -1, -1, -1, -1, -1, -1], null];
+  // A lista de tamanho errado tem um tempo a mais que o maior lote possível:
+  // com um tempo só, ela saía válida na rodada que tinha um duelo só, e o
+  // smoke falhava de vez em quando (corrigido no ICM 91, #378).
+  const CROOKED_TIMES = ["rápido", Array(DUEL.drawSize / DUEL.groupSize + 1).fill(700), [-1, -1, -1, -1, -1, -1, -1, -1], null];
   const sentTimes = new Map();
   let duelRounds = 2;
   let duelProgress = duelTwoAnswer.progress;
@@ -1119,7 +1125,72 @@ try {
   assert.equal(danaEnd.ranking.reduce((sum, entry) => sum + entry.screenWins, 0), seenDuels.size - 1, "os votos são os duelos vencidos");
   assert.equal((await nextRound(dana, DUEL.id)).round, duelRounds, "sem duelo por fazer, não há rodada nova");
 
-  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até a ordem inteira fechar, com menos duelos que as 190 duplas. Tempo de decisão: coluna criada num banco de antes dela sem mudar as respostas, tempo gravado em inteiros e cortado em 10 minutos, resposta sem duelMs ou com tempo torto aceita com o tempo vazio, reenvio sem regravar o tempo, tempo imutável e fora de toda resposta da API; motivos de cada lote por responder alinhados aos duelos e iguais no lote reaberto.");
+  // --- Pesquisa de looks (ICM 91, #378): 12 cartas, seis duelos por lote ---
+  // A definição do site, sem cópia: as 12 cartas entram no primeiro lote de
+  // toda pessoa, e a ordem inteira das 66 duplas fecha sem repetir duelo. O
+  // banco é o mesmo: nenhuma tabela, coluna ou migração nova.
+  const migrationsBeforeLooks = await count("schema_migrations");
+  const looksView = await store.photoSurvey(LOOKS.id);
+  assert.deepEqual([looksView.subject, looksView.question, looksView.note], ["Looks", "Qual look você prefere?", "Fotos feitas com IA."]);
+  assert.deepEqual([looksView.cardIds.length, looksView.drawSize, looksView.groupSize, looksView.screens, looksView.status], [12, 12, 2, 6, "open"]);
+  const lia = await newPlayer();
+  const looksOne = await store.photoSurveyDraw(lia.recoveryKey, LOOKS.id);
+  assert.equal(looksOne.response, null);
+  assert.deepEqual(looksOne.draw.groups.map((group) => group.length), [2, 2, 2, 2, 2, 2]);
+  assert.deepEqual(looksOne.draw.groups.flat().sort(), [...LOOKS.cardIds], "as 12 cartas, uma vez cada");
+  assert.deepEqual(looksOne.draw.reasons, ["", "", "", "", "", ""]);
+  assert.deepEqual((await store.photoSurveyDraw(lia.recoveryKey, LOOKS.id)).draw, looksOne.draw, "o sorteio não muda");
+  // Quem responde sempre pela ordem alfabética do código é coerente: a ordem final é essa.
+  const firstByCode = (group) => [...group].sort()[0];
+  const looksPicks = looksOne.draw.groups.map(firstByCode);
+  const looksBody = { recoveryKey: lia.recoveryKey, surveyId: LOOKS.id, round: 1 };
+  // Uma carta da pesquisa de roupas não entra numa resposta da de looks, e cinco escolhas não respondem seis duelos.
+  for (const [pickIds, reason] of [[[CLOTHES.cardIds[0], ...looksPicks.slice(1)], "pick-outside-group"], [looksPicks.slice(0, 5), "picks"]]) {
+    await assert.rejects(store.photoSurveyRespond({ ...looksBody, answerId: randomUUID(), pickIds }), (error) => {
+      assert.deepEqual([error.status, error.code, error.current], [400, "PHOTO_SURVEY_RESPONSE_INVALID", { reason }], error.message);
+      return true;
+    });
+  }
+  assert.equal(await count("photo_survey_responses", `WHERE survey_id = '${LOOKS.id}'`), 0);
+  const looksAnswer = await store.photoSurveyRespond({ ...looksBody, answerId: randomUUID(), pickIds: looksPicks });
+  assert.equal(looksAnswer.status, "created");
+  assert.deepEqual([looksAnswer.response.pickIds, looksAnswer.response.championId, looksAnswer.response.superIds], [looksPicks, "", []]);
+  assert.deepEqual([looksAnswer.progress.answeredRounds, looksAnswer.progress.totalPairs, looksAnswer.progress.answeredDuels, looksAnswer.progress.canContinue], [1, 66, 6, true]);
+  assert.deepEqual((await audit.query("SELECT cardinality(shown_ids) AS shown, cardinality(pick_ids) AS picks, champion_id FROM photo_survey_responses WHERE survey_id = $1", [LOOKS.id])).rows,
+    [{ shown: 12, picks: 6, champion_id: "" }]);
+  // Responder a de looks não responde nenhuma outra, e nenhuma outra responde a de looks.
+  assert.equal((await store.photoSurveyDraw(lia.recoveryKey, DUEL.id)).response, null);
+  assert.equal((await store.photoSurveyDraw(dana.recoveryKey, LOOKS.id)).response, null);
+  const looksDuels = new Set(looksOne.draw.groups.map(([a, b]) => pairKey(a, b)));
+  let looksRounds = 1;
+  let looksProgress = looksAnswer.progress;
+  while (looksProgress.canContinue) {
+    const drawn = await nextRound(lia, LOOKS.id);
+    looksRounds += 1;
+    assert.equal(drawn.round, looksRounds);
+    assert.ok(drawn.draw.groups.length >= 1 && drawn.draw.groups.length <= 6, `rodada ${looksRounds}: de um a seis duelos`);
+    assert.equal(new Set(drawn.draw.groups.flat()).size, drawn.draw.groups.length * 2, "cada carta uma vez por lote");
+    for (const [a, b] of drawn.draw.groups) {
+      assert.ok(LOOKS.cardIds.includes(a) && LOOKS.cardIds.includes(b), "só cartas de looks");
+      assert.ok(!looksDuels.has(pairKey(a, b)), `duelo repetido na rodada ${looksRounds}`);
+      looksDuels.add(pairKey(a, b));
+    }
+    const saved = await store.photoSurveyRespond({ ...looksBody, answerId: randomUUID(), pickIds: drawn.draw.groups.map(firstByCode), round: looksRounds });
+    assert.equal(saved.status, "created");
+    looksProgress = saved.progress;
+    assert.ok(looksRounds < 60, "a pesquisa de looks não termina");
+  }
+  // A ordem inteira fecha sem a pessoa ver as 66 duplas.
+  assert.ok(looksDuels.size < 66, `${looksDuels.size} duelos`);
+  assert.deepEqual(looksProgress, { answeredRounds: looksRounds, seenPairs: 66, totalPairs: 66, canContinue: false, answeredDuels: looksDuels.size, remainingDuels: 0 });
+  const looksEnd = await store.photoSurveyResult(lia.recoveryKey, LOOKS.id);
+  assert.equal(looksEnd.seenAll, true);
+  // Cada dupla dá 1 ponto à carta que vem antes no código: 11, 10, ..., 1; a última fica sem ponto e fora da lista.
+  assert.deepEqual(looksEnd.ranking.map((entry) => [entry.cardId, entry.points]), LOOKS.cardIds.slice(0, 11).map((id, index) => [id, 11 - index]));
+  assert.equal((await nextRound(lia, LOOKS.id)).round, looksRounds, "sem duelo por fazer, não há rodada nova");
+  assert.equal(await count("schema_migrations"), migrationsBeforeLooks, "a pesquisa nova não cria migração");
+
+  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até a ordem inteira fechar, com menos duelos que as 190 duplas. Tempo de decisão: coluna criada num banco de antes dela sem mudar as respostas, tempo gravado em inteiros e cortado em 10 minutos, resposta sem duelMs ou com tempo torto aceita com o tempo vazio, reenvio sem regravar o tempo, tempo imutável e fora de toda resposta da API; motivos de cada lote por responder alinhados aos duelos e iguais no lote reaberto. Looks: a definição do site com 12 cartas, seis duelos por lote com as 12 no primeiro, carta de outra pesquisa recusada e a ordem das 66 duplas fechada sem repetir duelo e sem migração nova.");
 } finally {
   await audit.end();
   await store.close();

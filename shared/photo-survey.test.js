@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import test from "node:test";
 import {
+  LOOKS_CARD_IDS,
   PHOTO_SURVEYS,
   definePhotoSurvey,
   drawCards,
@@ -82,8 +83,8 @@ test("a segunda pesquisa faz outra pergunta sobre as mesmas 20 cartas", () => {
 
 test("a terceira pesquisa é a de famosos, com 20 cartas de pessoas e sorteio de 16", () => {
   const celebrities = photoSurveyById("famosos-01");
-  assert.equal(PHOTO_SURVEYS.length, 6);
-  assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02"], "a ordem é a da capa; as duas do ICM 78 vêm no fim");
+  assert.equal(PHOTO_SURVEYS.length, 7);
+  assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02", "looks-01"], "a ordem é a da capa; as duas do ICM 78 e a do ICM 91 vêm no fim");
   assert.equal(PHOTO_SURVEYS[2], celebrities, "depois das duas de política e antes da de roupas");
   assert.equal(celebrities.subject, "Famosos");
   assert.equal(celebrities.question, "De quem você é mais fã?");
@@ -154,10 +155,10 @@ test("a quarta pesquisa é a demonstração de roupas, com 16 cartas que todo mu
   }
 });
 
-test("a definição diz se as cartas são pessoas: verdadeiro em política e famosos, falso em roupas", () => {
+test("a definição diz se as cartas são pessoas: verdadeiro em política e famosos, falso em roupas e em looks", () => {
   assert.deepEqual(
     PHOTO_SURVEYS.map((survey) => [survey.id, survey.people]),
-    [["politica-2026-01", true], ["politica-2026-02", true], ["famosos-01", true], ["roupas-demo-01", false], ["politica-2026-03", true], ["famosos-02", true]],
+    [["politica-2026-01", true], ["politica-2026-02", true], ["famosos-01", true], ["roupas-demo-01", false], ["politica-2026-03", true], ["famosos-02", true], ["looks-01", false]],
   );
   const base = { id: "teste-01", subject: "Teste", question: "Qual?", cardIds: ["a", "b", "c", "d"], drawSize: 4, groupSize: 4 };
   // Sem dizer nada, as cartas não são pessoas.
@@ -205,6 +206,45 @@ test("as duas pesquisas do ICM 78 têm 20 cartas de pessoas, sorteio de 16 e due
       assert.ok(survey.cardIds.every((id) => !other.cardIds.includes(id)), `${survey.id} e ${other.id}`);
     }
   }
+});
+
+test("a pesquisa do ICM 91 é a de looks, com 12 cartas que todo mundo vê, em duelos de 2", () => {
+  const looks = photoSurveyById("looks-01");
+  assert.equal(PHOTO_SURVEYS.at(-1), looks, "entra no fim da ordem da capa");
+  assert.deepEqual([looks.subject, looks.question], ["Looks", "Qual look você prefere?"]);
+  assert.equal(looks.note, "Fotos feitas com IA.", "a observação diz como as fotos foram feitas");
+  assert.equal(looks.people, false, "a carta é a roupa, não a pessoa");
+  assert.deepEqual([looks.drawSize, looks.groupSize], [12, 2]);
+  assert.deepEqual([looks.opensAt, looks.closesAt], [null, null]);
+  assert.ok(Object.isFrozen(looks) && Object.isFrozen(looks.cardIds));
+  // A lista exportada guarda a ordem em que as fotos chegaram; a definição a guarda em ordem alfabética.
+  assert.deepEqual([...LOOKS_CARD_IDS], [
+    "look-noiva", "look-longo-preto", "look-couro-preto", "look-conjunto-vinho", "look-jaqueta-marrom", "look-cargo",
+    "look-couro-e-bege", "look-treino", "look-longo-verde", "look-casaco-e-botas", "look-casaco-e-calca", "look-franjas",
+  ]);
+  assert.ok(Object.isFrozen(LOOKS_CARD_IDS));
+  assert.deepEqual(looks.cardIds, [...LOOKS_CARD_IDS].sort());
+  assert.ok(looks.cardIds.every((id) => id.startsWith("look-")));
+  for (const other of PHOTO_SURVEYS.filter((survey) => survey !== looks)) {
+    assert.ok(looks.cardIds.every((id) => !other.cardIds.includes(id)), `nenhuma carta em comum com ${other.id}`);
+  }
+  assert.equal(totalPairCount(looks), 66, "12 cartas: 66 duplas");
+
+  // Sorteio de 12 em 12: só embaralha. Vale também com o gerador que o servidor usa.
+  for (const generator of [seededRandomInt(91), (limit) => randomInt(limit)]) {
+    const shown = drawCards(looks, generator);
+    assert.deepEqual([...shown].sort(), looks.cardIds, "todas as cartas aparecem, uma vez cada");
+    const groups = drawGroups(shown, looks.groupSize);
+    assert.deepEqual(groups.map((group) => group.length), [2, 2, 2, 2, 2, 2]);
+    const pickIds = groups.map((group) => group[1]);
+    assert.equal(validateBracket(looks, shown, { pickIds, championId: "" }).ok, true);
+    // Uma carta de outra pesquisa não entra numa resposta desta.
+    const foreign = ["camiseta-onda", ...pickIds.slice(1)];
+    assert.equal(validateBracket(looks, shown, { pickIds: foreign, championId: "" }).ok, false);
+  }
+  const view = publicPhotoSurvey(looks, new Date("2026-12-05T12:00:00Z"));
+  assert.deepEqual([view.id, view.subject, view.question, view.note, view.drawSize, view.groupSize, view.screens, view.status], ["looks-01", "Looks", "Qual look você prefere?", "Fotos feitas com IA.", 12, 2, 6, "open"]);
+  assert.deepEqual(view.cardIds, looks.cardIds);
 });
 
 test("cada pesquisa tem código, assunto e pergunta próprios", () => {

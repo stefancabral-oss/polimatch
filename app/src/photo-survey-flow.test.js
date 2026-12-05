@@ -48,6 +48,7 @@ const PHOTO_SURVEY_ID = "politica-2026-01";
 const SECOND_SURVEY_ID = "politica-2026-02";
 const CELEBRITY_SURVEY_ID = "famosos-01";
 const CLOTHES_SURVEY_ID = "roupas-demo-01";
+const LOOKS_SURVEY_ID = "looks-01";
 
 const GROUPS = [
   ["a1", "a2", "a3", "a4"],
@@ -110,6 +111,27 @@ test("a pesquisa de famosos ilustra a entrada com as próprias cartas, não com 
     assert.ok(!CLOTHES.some((art) => art.id === id), `${id} não é carta de roupa`);
   }
   assert.deepEqual(entryCardIdsFor({ subject: "Famosos", people: true, cardIds: ["x", "y", "z", "w"] }), ["x", "y", "z", "w"]);
+});
+
+test("a pesquisa de looks ilustra a entrada com as próprias cartas, que têm arte e nome no catálogo", () => {
+  const looks = photoSurveyById(LOOKS_SURVEY_ID);
+  const entry = entryCardIdsFor(looks);
+  assert.equal(looks.people, false);
+  assert.deepEqual(entry, looks.cardIds);
+  assert.notEqual(entry, looks.cardIds, "devolve uma cópia");
+  assert.ok(entry.length > 3, "sobra carta para o sorteio variar");
+  for (const id of entry) {
+    assert.ok(!ENTRY_CARD_IDS.includes(id), `${id} não é da lista de política`);
+    const art = CLOTHES.find((item) => item.id === id);
+    assert.ok(art, `${id} tem arte`);
+    // A carta não traz nome desenhado: o nome que a tela escreve vem do catálogo.
+    assert.ok(art.name.length > 0, `${id} tem nome`);
+    assert.equal(art.edition, "looks-v1", id);
+    assert.ok(!ARTS.some((item) => item.id === id), `${id} não é carta de política`);
+  }
+  // Nenhuma carta de looks é da pesquisa de roupas, nem o contrário.
+  assert.ok(photoSurveyById(CLOTHES_SURVEY_ID).cardIds.every((id) => !looks.cardIds.includes(id)));
+  assert.equal(finalTitleFor(looks), "Entre elas, qual fica?");
 });
 
 test("a final pergunta \"quem fica\" quando as cartas são pessoas e \"qual fica\" nas outras", () => {
@@ -176,10 +198,13 @@ test("o aparelho sabe quais pesquisas esta identidade respondeu e qual está em 
   assert.deepEqual(answeredSurveyIds(text, tag), [PHOTO_SURVEY_ID, SECOND_SURVEY_ID, CLOTHES_SURVEY_ID]);
   text = savedProgressText(text, CELEBRITY_SURVEY_ID, { identity: tag, answered: true });
   assert.deepEqual(answeredSurveyIds(text, tag), [PHOTO_SURVEY_ID, SECOND_SURVEY_ID, CELEBRITY_SURVEY_ID, CLOTHES_SURVEY_ID]);
-  // As duas do ICM 78 (#357) vêm no fim da ordem da capa.
+  // As duas do ICM 78 (#357) vêm no fim da ordem da capa; depois delas, a de looks do ICM 91 (#378).
+  text = savedProgressText(text, LOOKS_SURVEY_ID, { identity: tag, answered: true });
   text = savedProgressText(text, "famosos-02", { identity: tag, answered: true });
+  assert.deepEqual(answeredSurveyIds(text, tag), [PHOTO_SURVEY_ID, SECOND_SURVEY_ID, CELEBRITY_SURVEY_ID, CLOTHES_SURVEY_ID, "famosos-02", LOOKS_SURVEY_ID]);
   text = savedProgressText(text, "politica-2026-03", { identity: tag, answered: true });
   assert.deepEqual(answeredSurveyIds(text, tag), PHOTO_SURVEYS.map((survey) => survey.id), "todas, na ordem da capa");
+  assert.equal(PHOTO_SURVEYS.length, 7);
 });
 
 test("o destaque da capa é a primeira pesquisa aberta que a pessoa ainda não respondeu", () => {
@@ -1494,7 +1519,7 @@ test("faixa A seguir (ICM 87): primeiro o feed da pessoa na ordem do servidor, d
   const suggested = (index) => ({ ...following(index), kind: "suggested" });
   const sponsored = (survey) => ({ kind: "sponsored", survey: { surveyId: survey.id, subject: survey.subject, question: survey.question, note: "" } });
   const site = (survey) => ({ kind: "site", id: survey.id, title: survey.question });
-  const [first, second, celebrity, clothes, politics26, celebrity26] = PHOTO_SURVEYS;
+  const [first, second, celebrity, clothes, politics26, celebrity26, looks] = PHOTO_SURVEYS;
   const family = subjectFamily(first.subject);
   assert.equal(family, "política");
   assert.equal(subjectFamily("Política 2026"), family, "o ano não muda a família");
@@ -1503,10 +1528,16 @@ test("faixa A seguir (ICM 87): primeiro o feed da pessoa na ordem do servidor, d
   // Sem feed: só as do site, as do mesmo assunto primeiro, sem a da tela. É a ordem da folha "Trocar".
   const others = PHOTO_SURVEYS.filter((survey) => survey.id !== first.id);
   const sheet = [...others.filter((survey) => subjectFamily(survey.subject) === family), ...others.filter((survey) => subjectFamily(survey.subject) !== family)];
-  assert.deepEqual(sheet.map((survey) => survey.id), [second.id, politics26.id, celebrity.id, clothes.id, celebrity26.id]);
+  assert.deepEqual(sheet.map((survey) => survey.id), [second.id, politics26.id, celebrity.id, clothes.id, celebrity26.id, looks.id]);
+  // Com sete pesquisas no site (ICM 91, #378), as outras seis enchem a faixa.
+  assert.equal(sheet.length, DUEL_SUGGESTIONS_MAX);
   assert.deepEqual(duelSuggestions({ feedItems: [], currentId: first.id, siteSurveys: PHOTO_SURVEYS, family }), sheet.map(site));
-  // Numa pesquisa criada não há assunto: as do site ficam na ordem da capa.
-  assert.deepEqual(duelSuggestions({ currentId: created(9), siteSurveys: PHOTO_SURVEYS, family: "" }).map((item) => item.id), PHOTO_SURVEYS.map((survey) => survey.id));
+  // Numa pesquisa criada não há assunto: as do site ficam na ordem da capa. São
+  // sete e a faixa leva seis: a última da ordem, a de looks, fica de fora.
+  assert.deepEqual(duelSuggestions({ currentId: created(9), siteSurveys: PHOTO_SURVEYS, family: "" }).map((item) => item.id), PHOTO_SURVEYS.slice(0, DUEL_SUGGESTIONS_MAX).map((survey) => survey.id));
+  assert.equal(PHOTO_SURVEYS[DUEL_SUGGESTIONS_MAX], looks);
+  // Dentro da pesquisa de looks, as outras seis aparecem, na ordem da capa.
+  assert.deepEqual(duelSuggestions({ feedItems: [], currentId: looks.id, siteSurveys: PHOTO_SURVEYS, family: subjectFamily(looks.subject) }).map((item) => item.id), PHOTO_SURVEYS.slice(0, 6).map((survey) => survey.id));
 
   // Com feed: a ordem do servidor; "Você está em dia" sai; a da tela sai; nada repete.
   const feedItems = [following(1), following(2), { kind: "caughtUp" }, suggested(3), sponsored(celebrity), sponsored(first), following(1)];

@@ -53,6 +53,12 @@ As 40 cartas das pesquisas `politica-2026-03` e `famosos-02` ([ICM 78] #357) usa
 
 A fotografia não é editada: é posicionada, recortada pela janela da moldura e redimensionada. A moldura é a do estágio 74, desenhada pelo mesmo roteiro, com borda e fundo coloridos que mudam de carta para carta pelo código da carta. O crédito legível está em `/creditos.html` e no pé da imagem do compartilhar.
 
+## Cartas de looks — estágio 91
+
+As 12 cartas da pesquisa `looks-01` ([ICM 91] #378) são 12 fotos enviadas pelo responsável do projeto em 05/12/2026. Onze dos 12 arquivos trazem embutido um bloco de credenciais de conteúdo (C2PA) que declara a imagem como gerada por IA e nomeia a ferramenta de geração de imagem da OpenAI (ChatGPT). O 12º arquivo, `look-franjas.png`, não traz o bloco e é da mesma série. A assinatura do bloco não foi validada: o que está registrado é o que os próprios arquivos declaram. Por isso a pesquisa mostra a observação "Fotos feitas com IA.", e o catálogo e o manifesto marcam as 12 cartas como feitas com IA. Os arquivos estão em `stages/91_pesquisa_de_looks/output/sources/`, como chegaram; o hash e o tamanho de cada um, e se ele traz o bloco, estão em `stages/91_pesquisa_de_looks/output/sources.json` e no manifesto do estágio.
+
+A foto não é editada pelo PoliMatch: é só cortada nas laterais, ao centro (cerca de 26 px de cada lado), para ficar na proporção das outras cartas, e redimensionada. A carta não tem moldura, nome, texto nem marca por cima; o nome de cada carta é o da roupa e aparece só no texto da tela. As cartas são montadas por `app/scripts/build-look-cards.mjs`, um roteiro escrito por um agente de IA. A pesquisa não está na página `/creditos.html`, que é das fotografias licenciadas.
+
 ## Independência
 
 O projeto não é afiliado a partidos, candidaturas, TSE, Wikimedia, OpenAI ou às pessoas retratadas. A presença de uma imagem no repositório não representa apoio, oposição nem aprovação para publicação.

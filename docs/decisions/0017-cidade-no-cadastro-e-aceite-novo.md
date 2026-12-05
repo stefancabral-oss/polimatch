@@ -7,7 +7,7 @@
   rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 88] #377
-- Estado: em 05/12/2026, em PR. Merge e publicação seguem a autorização
+- Estado: mesclada e publicada em 05/12/2026 (PR #379), pela autorização
   permanente de 03/12/2026 (CI verde, mescla, publica).
 - Completa a [decisão 0004](0004-cadastro-obrigatorio-com-cpf.md) e vale no
   modo protótipo da [decisão 0010](0010-prototipo-social-como-instagram.md).

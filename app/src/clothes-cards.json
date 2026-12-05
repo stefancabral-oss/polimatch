@@ -190,5 +190,137 @@
     "aiAssisted": true,
     "edition": "roupas-demo-v1",
     "masterSha256": "8e8eea5f06edcfc2417e9f93bc411273adc2f1ddc56e9f3d76f0f5c44eb15498"
+  },
+  {
+    "id": "look-noiva",
+    "name": "Vestido de noiva",
+    "src": "/chromas/looks/look-noiva-v01-5a67739f-530.webp",
+    "srcset": "/chromas/looks/look-noiva-v01-5a67739f-530.webp 530w, /chromas/looks/look-noiva-v01-5a67739f-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "5a67739fcb867b12ff1043e810e42be0b0dbd9dc9358109bcf1a54983ecdb1be"
+  },
+  {
+    "id": "look-longo-preto",
+    "name": "Longo preto",
+    "src": "/chromas/looks/look-longo-preto-v01-07e16adf-530.webp",
+    "srcset": "/chromas/looks/look-longo-preto-v01-07e16adf-530.webp 530w, /chromas/looks/look-longo-preto-v01-07e16adf-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "07e16adf58718ae4a3690484d1900ddf9dfc7d8f610d0e110ff1a0a228b71160"
+  },
+  {
+    "id": "look-couro-preto",
+    "name": "Couro preto",
+    "src": "/chromas/looks/look-couro-preto-v01-e0a01b2e-530.webp",
+    "srcset": "/chromas/looks/look-couro-preto-v01-e0a01b2e-530.webp 530w, /chromas/looks/look-couro-preto-v01-e0a01b2e-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "e0a01b2ef23b41cf1eb4ed621b1667f82835ce6b1307171699d64732d5c27591"
+  },
+  {
+    "id": "look-conjunto-vinho",
+    "name": "Conjunto vinho",
+    "src": "/chromas/looks/look-conjunto-vinho-v01-1a34d4a4-530.webp",
+    "srcset": "/chromas/looks/look-conjunto-vinho-v01-1a34d4a4-530.webp 530w, /chromas/looks/look-conjunto-vinho-v01-1a34d4a4-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "1a34d4a4fdbbb0b072cce88d8a960f26a0f3db8a2d57e1e5bcaa5ce3f497b4fb"
+  },
+  {
+    "id": "look-jaqueta-marrom",
+    "name": "Jaqueta marrom",
+    "src": "/chromas/looks/look-jaqueta-marrom-v01-e1b69bb3-530.webp",
+    "srcset": "/chromas/looks/look-jaqueta-marrom-v01-e1b69bb3-530.webp 530w, /chromas/looks/look-jaqueta-marrom-v01-e1b69bb3-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "e1b69bb3ede028558ae364a8afe8111ab15bb2ad3b31b3301bad0cd43a2fd04a"
+  },
+  {
+    "id": "look-cargo",
+    "name": "Cargo",
+    "src": "/chromas/looks/look-cargo-v01-43d2515f-530.webp",
+    "srcset": "/chromas/looks/look-cargo-v01-43d2515f-530.webp 530w, /chromas/looks/look-cargo-v01-43d2515f-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "43d2515f546d95708178eeeb1398bc3e8504da76d82f42e9dd9494e2a8d8ad81"
+  },
+  {
+    "id": "look-couro-e-bege",
+    "name": "Couro e bege",
+    "src": "/chromas/looks/look-couro-e-bege-v01-34c21fc6-530.webp",
+    "srcset": "/chromas/looks/look-couro-e-bege-v01-34c21fc6-530.webp 530w, /chromas/looks/look-couro-e-bege-v01-34c21fc6-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "34c21fc69bd46cebb7924d896977838d57bd5edf2dab02e0510e42ce3654505f"
+  },
+  {
+    "id": "look-treino",
+    "name": "Treino",
+    "src": "/chromas/looks/look-treino-v01-dc40c014-530.webp",
+    "srcset": "/chromas/looks/look-treino-v01-dc40c014-530.webp 530w, /chromas/looks/look-treino-v01-dc40c014-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "dc40c01409733eb286f2f119c2470de1d2866bfb121c1a1dcfc149b0fd5e22f6"
+  },
+  {
+    "id": "look-longo-verde",
+    "name": "Longo verde",
+    "src": "/chromas/looks/look-longo-verde-v01-c8b469ac-530.webp",
+    "srcset": "/chromas/looks/look-longo-verde-v01-c8b469ac-530.webp 530w, /chromas/looks/look-longo-verde-v01-c8b469ac-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "c8b469ac4211f2793a5537461b5d930cbeabbf75dd558f56dfab08a8bd7607ae"
+  },
+  {
+    "id": "look-casaco-e-botas",
+    "name": "Casaco e botas",
+    "src": "/chromas/looks/look-casaco-e-botas-v01-88ea7d21-530.webp",
+    "srcset": "/chromas/looks/look-casaco-e-botas-v01-88ea7d21-530.webp 530w, /chromas/looks/look-casaco-e-botas-v01-88ea7d21-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "88ea7d213dca9187700de24980641401965adb65a55fb2d68c02cddbc9fcac65"
+  },
+  {
+    "id": "look-casaco-e-calca",
+    "name": "Casaco e calça",
+    "src": "/chromas/looks/look-casaco-e-calca-v01-ddd12d6d-530.webp",
+    "srcset": "/chromas/looks/look-casaco-e-calca-v01-ddd12d6d-530.webp 530w, /chromas/looks/look-casaco-e-calca-v01-ddd12d6d-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "ddd12d6d3d623af8cc4e848f920a8e3f18b311edf674a50370b0b71c9e3fb2a9"
+  },
+  {
+    "id": "look-franjas",
+    "name": "Jaqueta de franjas",
+    "src": "/chromas/looks/look-franjas-v01-a7adcab3-530.webp",
+    "srcset": "/chromas/looks/look-franjas-v01-a7adcab3-530.webp 530w, /chromas/looks/look-franjas-v01-a7adcab3-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiAssisted": true,
+    "edition": "looks-v1",
+    "masterSha256": "a7adcab3d5c66757c879c60001d31fa11630624b4aa971a7c839278e16bdea55"
   }
 ]
