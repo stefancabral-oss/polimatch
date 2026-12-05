@@ -17,6 +17,8 @@ const connection = requireDisposableDatabase();
 
 const [POLITICS, POLITICS_TWO, CELEBRITIES, CLOTHES] = PHOTO_SURVEYS;
 const SECRET = "segredo-do-smoke-do-perfil-com-mais-de-32-caracteres";
+// O código do IBGE de um município de SP: o cadastro pede a cidade (ICM 88, #377).
+const SP_CITY = 3550308;
 // Um dia que nenhum outro smoke usa.
 const DAY = new Date("2035-03-14T15:00:00.000Z");
 const LATER = new Date("2035-03-14T16:00:00.000Z");
@@ -65,7 +67,7 @@ async function newAccount({ registered = true, currentToken = "" } = {}) {
   if (registered) {
     const done = await store.registerCpf({
       recoveryKey: login.sessionToken, cpfHash: cpfPseudonym(newCpf(), SECRET),
-      ageRange: "25-34", gender: "mulher", state: "SP", consentVersion: CONSENT_VERSION,
+      ageRange: "25-34", gender: "mulher", state: "SP", cityCode: SP_CITY, consentVersion: CONSENT_VERSION,
     });
     assert.equal(done.status, "created");
   }

@@ -14,7 +14,8 @@ import { EMBEDDED_RELEASE_REVISION } from "./release-identity.js";
 import { DAILY_SESSION_RULESET } from "./daily-session.js";
 import { cpfPseudonym } from "./registration-store.js";
 import { isPhotoSurveyNext, isPhotoSurveyRound } from "./photo-survey-store.js";
-import { validateRegistration } from "../../shared/registration.js";
+import { isCityOfState } from "../../shared/municipios.js";
+import { validateRegistration, validateRegistrationUpdate } from "../../shared/registration.js";
 import { SOCIAL_PHOTO_MAX_BYTES, SOCIAL_PHOTO_TYPES } from "../../shared/social.js";
 import { isTransientDatabaseError } from "./database-resilience.js";
 import { CLIENT_ERROR_MAX_BYTES, createClientErrorLimiter, normalizeClientErrorReport } from "./client-error-report.js";
@@ -806,36 +807,64 @@ export function createHttpApp({
   // Cadastro com CPF (ICM 71, #336). O número do CPF não passa desta rota:
   // ela confere o pedido com as regras de shared/ e entrega ao store só o
   // código. As recusas dizem o campo, nunca o que foi digitado.
+  //
+  // Desde a ICM 88 (#377) o cadastro leva a cidade: o código do município no
+  // IBGE, conferido contra a lista do estado informado. O pedido com o texto
+  // de aceite de antes, sem cidade, continua aceito: é o do aplicativo que
+  // ficou em cache.
   const REGISTRATION_REFUSALS = Object.freeze({
     CPF_INVALID: "CPF inválido",
     REGISTRATION_INVALID: "cadastro inválido",
     CONSENT_REQUIRED: "consentimento obrigatório",
     CONSENT_VERSION_MISMATCH: "texto de consentimento desatualizado",
   });
+  const registrationRefusal = (checked) => Object.assign(new Error(REGISTRATION_REFUSALS[checked.code]), {
+    status: 400,
+    code: checked.code,
+    current: { field: checked.field },
+  });
 
   app.post("/api/registration", async (req, res) => {
     if (!requirePhotoSurveys(req, res)) return;
     try {
       const recoveryKey = requiredRecoveryKey(req);
-      const checked = validateRegistration(req.body);
-      if (!checked.ok) {
-        throw Object.assign(new Error(REGISTRATION_REFUSALS[checked.code]), {
-          status: 400,
-          code: checked.code,
-          current: { field: checked.field },
-        });
-      }
-      const { cpf, ageRange, gender, state, consentVersion } = checked.value;
+      const checked = validateRegistration(req.body, { isCityOfState });
+      if (!checked.ok) throw registrationRefusal(checked);
+      const { cpf, ageRange, gender, state, city, consentVersion } = checked.value;
       const result = await store.registerCpf({
         recoveryKey,
         cpfHash: cpfPseudonym(cpf, voterNetworkSecret),
         ageRange,
         gender,
         state,
+        cityCode: city,
         consentVersion,
         now: clock(),
       });
       noStore(res).json({ registered: true, ...result });
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  });
+
+  // Atualização do cadastro (ICM 88, #377): quem já se cadastrou informa o
+  // estado e a cidade e aceita o texto atual. O CPF não entra aqui, e a rota
+  // ignora o que vier a mais no corpo. Com o cadastro já em dia, a resposta é
+  // a mesma e nada muda.
+  app.post("/api/registration/update", async (req, res) => {
+    if (!requirePhotoSurveys(req, res)) return;
+    try {
+      const recoveryKey = requiredRecoveryKey(req);
+      const checked = validateRegistrationUpdate(req.body, { isCityOfState });
+      if (!checked.ok) throw registrationRefusal(checked);
+      const { state, city, consentVersion } = checked.value;
+      noStore(res).json(await store.updateRegistration({
+        recoveryKey,
+        state,
+        cityCode: city,
+        consentVersion,
+        now: clock(),
+      }));
     } catch (error) {
       sendError(req, res, error);
     }

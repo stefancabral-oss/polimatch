@@ -277,3 +277,9 @@ export function loadPublicProfile(handle) {
 export function registerCpf(sessionToken, body) {
   return gameRequest("/api/registration", sessionToken, body);
 }
+
+// Atualização do cadastro (ICM 88, #377): estado, cidade e o aceite do texto
+// novo, de quem já se cadastrou. O CPF não viaja aqui.
+export function updateRegistration(sessionToken, body) {
+  return gameRequest("/api/registration/update", sessionToken, body);
+}

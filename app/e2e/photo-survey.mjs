@@ -28,7 +28,10 @@
  *  10. Pesquisa fechada na abertura e fechada no meio.
  *  11. Rotas desligadas e API fora do ar.
  *  12. Sem conta: Começar leva à entrada e ao cadastro, e o cadastro leva à
- *      pesquisa (ICM 71). O CPF não fica no aparelho.
+ *      pesquisa (ICM 71). O CPF não fica no aparelho. O cadastro pede a
+ *      cidade, escolhida na lista, e leva a versão nova do aceite (ICM 88,
+ *      #377); o percurso da cidade e da atualização do cadastro é do roteiro
+ *      photo-duel.mjs.
  *  13. Troca de identidade no meio.
  *  14. Sorteio da conta mudou: a página busca de novo e recomeça.
  *  15. Sessão recusada: saída clara, sem perder as escolhas.
@@ -86,6 +89,8 @@ import {
   totalPairCount,
   validateBracket,
 } from "../../shared/photo-survey.js";
+import { citiesOfState, isCityOfState } from "../../shared/municipios.js";
+import { validateRegistration } from "../../shared/registration.js";
 import ARTS from "../src/political-chromas.json" with { type: "json" };
 import { ENTRY_CARD_IDS } from "../src/photo-survey-flow.js";
 
@@ -110,6 +115,8 @@ const nameOf = new Map(ARTS.map((art) => [art.id, art.name]));
 // por cadastrada toda sessão que não esteja em `unregistered`.
 const keyFor = (label) => `pms_${label.padEnd(43, "x").slice(0, 43)}`;
 const ANONYMOUS_KEY = `pm2_${"a".repeat(43)}`;
+// O código do município pelo nome, da mesma lista que a página baixa (ICM 88).
+const cityCode = (state, name) => citiesOfState(state).find((city) => city.name === name).code;
 const GOOGLE_SCRIPT = `window.google={accounts:{id:{initialize(options){window.__e2eGoogle=options.callback},renderButton(element){const button=document.createElement('button');button.type='button';button.id='e2e-google';button.textContent='Continuar com Google';button.addEventListener('click',()=>window.__e2eGoogle({credential:'credencial-de-teste'}));element.replaceChildren(button)}}}};`;
 // A entrada ilustra com três cartas de uma lista fixa (ENTRY_CARD_IDS). Estas
 // dez seguem na pesquisa e no sorteio, mas não aparecem na entrada.
@@ -145,7 +152,7 @@ function createServer() {
     // A conta que a próxima entrada com Google devolve.
     nextAccount: "",
     // Um servidor de antes das rodadas (ICM 75): não lê `next` nem `round` e
-    // não manda `round`, `progress` nem `lastAnswered`.
+    // não manda `round`, `progress`, `lastAnswered` nem `registration`.
     legacy: false,
     requests: [],
     // A rodada 1 de cada identidade: o sorteio e a resposta, como antes das
@@ -200,7 +207,8 @@ function createServer() {
   };
   const answeredRounds = (rounds) => rounds.filter((entry) => entry.response).map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds }));
   // O que as duas rotas devolvem sobre uma rodada: os campos de antes das
-  // rodadas e, fora do servidor antigo, `round`, `progress` e `lastAnswered`.
+  // rodadas e, fora do servidor antigo, `round`, `progress`, `lastAnswered`
+  // e, no sorteio, o estado do cadastro (ICM 88): aqui, sempre em dia.
   const roundView = (rounds, entry) => {
     const base = { survey: server.view(), draw: { groups: drawGroups(entry.shownIds, SURVEY.groupSize) }, response: entry.response };
     if (server.legacy) return base;
@@ -242,6 +250,9 @@ function createServer() {
     if (pathname === "/api/registration" && method === "POST") {
       if (!key || server.revoked.has(key)) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
       if (!key.startsWith("pms_")) return send(403, { error: "entre com Google para se cadastrar", code: "GOOGLE_ACCOUNT_REQUIRED" });
+      // As mesmas regras do servidor de verdade, com a mesma lista de municípios (ICM 88).
+      const checked = validateRegistration(body, { isCityOfState });
+      if (!checked.ok) return send(400, { error: "cadastro recusado", code: checked.code, current: { field: checked.field } });
       server.unregistered.delete(key);
       return send(200, { registered: true, status: "created", registeredAt: new Date().toISOString() });
     }
@@ -306,7 +317,8 @@ function createServer() {
         return route.abort("connectionreset");
       }
       const current = server.roundsOf(key);
-      return send(200, roundView(current, current.at(-1)));
+      const drawn = roundView(current, current.at(-1));
+      return send(200, server.legacy ? drawn : { ...drawn, registration: { current: true } });
     }
     // Sem `round`, a resposta vale para a rodada aberta e, sem rodada aberta,
     // para a rodada 1. Com `round`, a rodada precisa existir.
@@ -1212,7 +1224,17 @@ try {
     assert.equal(await notice.innerText(), "Escolha a sua faixa de idade.");
     await page.getByRole("button", { name: "25 a 34" }).click();
     await page.getByRole("button", { name: "Prefiro não dizer" }).click();
+    // A cidade só abre depois do estado (ICM 88, #377).
+    const city = page.locator("#ps-city");
+    assert.equal(await city.isDisabled(), true);
     await page.locator("#ps-state").selectOption("MG");
+    await page.locator('[data-city-field][data-status="ready"]').waitFor();
+    await submit.click();
+    assert.equal(await notice.innerText(), "Escolha a sua cidade na lista.");
+    // Digitada sem acento e escolhida na lista.
+    await city.fill("belo hor");
+    await page.getByRole("option", { name: "Belo Horizonte", exact: true }).click();
+    assert.equal(await city.inputValue(), "Belo Horizonte");
     await submit.click();
     assert.equal(await notice.innerText(), "Marque a autorização para concluir.");
     assert.equal(server.count("POST", "/api/registration"), 0, "nada incompleto vai ao servidor");
@@ -1220,6 +1242,7 @@ try {
     assert.equal(await page.locator("#ps-cpf").inputValue(), "529.982.247-25");
     assert.equal(await page.getByRole("button", { name: "25 a 34" }).getAttribute("aria-pressed"), "true");
     assert.equal(await page.locator("#ps-state").inputValue(), "MG");
+    assert.equal(await city.inputValue(), "Belo Horizonte");
 
     await page.locator("#ps-consent").check();
     await submit.scrollIntoViewIfNeeded();
@@ -1228,8 +1251,9 @@ try {
     await submit.click();
     await step(page, "Tela 1 de 4");
     assert.deepEqual(server.bodies("/api/registration"), [{
-      cpf: "529.982.247-25", ageRange: "25-34", gender: "nao-informado", state: "MG", consent: true, consentVersion: "2026-11-16",
+      cpf: "529.982.247-25", ageRange: "25-34", gender: "nao-informado", state: "MG", city: cityCode("MG", "Belo Horizonte"), consent: true, consentVersion: "2026-12-05",
     }]);
+    assert.equal(cityCode("MG", "Belo Horizonte"), 3106200);
     const sent = server.requests.find((request) => request.pathname === "/api/registration");
     assert.equal(sent.key, account);
     assert.equal(sent.search, "", "o CPF vai no corpo do pedido, nunca no endereço");
@@ -1529,9 +1553,13 @@ try {
     await page.getByRole("button", { name: "60 ou mais" }).click();
     await page.getByRole("button", { name: "Homem" }).click();
     await page.locator("#ps-state").selectOption("BA");
+    await page.locator('[data-city-field][data-status="ready"]').waitFor();
+    await page.locator("#ps-city").fill("salv");
+    await page.getByRole("option", { name: "Salvador", exact: true }).click();
     await page.locator("#ps-consent").check();
     await page.locator('#ps-register button[type="submit"]').click();
     await step(page, "Tela 1 de 4");
+    assert.equal(server.bodies("/api/registration")[0].city, cityCode("BA", "Salvador"));
     const picks = await playScreens(page, server.groupsFor(key), [0, 3, 0, 3]);
     await tap(page, picks[1]);
     await step(page, "Registrada");

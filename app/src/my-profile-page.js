@@ -139,7 +139,7 @@ function render({ focus = false, target = "" } = {}) {
     const help = locked
       ? `<small id="pf-handle-help">${escapeText(HANDLE_LOCKED_NOTE)}</small>`
       : `<small id="pf-handle-help">De 3 a 20 letras sem acento, números ou _. Aparece no link e no perfil.</small><small class="ps-handle-care" id="pf-handle-care">${escapeText(HANDLE_CHOOSE_NOTE)}</small>`;
-    main.innerHTML = `${head(profile.handle || "Meu perfil", "Ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar.", stateMarkup(false))}
+    main.innerHTML = `${head(profile.handle || "Meu perfil", "Em público, ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar.", stateMarkup(false))}
       ${profileSection()}
       <h2 class="ps-me-title">Ajustes do perfil</h2>
       <form class="ps-profile-form" id="pf-form" novalidate>

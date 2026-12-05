@@ -8,9 +8,13 @@ import CLOTHES from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
 import { PHOTO_SURVEYS, photoSurveyById, photoSurveyStatus } from "../../shared/photo-survey.js";
 import { mixEnabled, mixQueue } from "./mix-preference.js";
-import { formatCpf } from "../../shared/registration.js";
+import { STATES, formatCpf } from "../../shared/registration.js";
 import { signInWithGoogleCredential } from "./account-session.js";
-import { drawPhotoSurvey, loadMyProfile, loadPhotoSurvey, loadPhotoSurveyResult, registerCpf, respondPhotoSurvey } from "./api.js";
+import { drawPhotoSurvey, loadMyProfile, loadPhotoSurvey, loadPhotoSurveyResult, registerCpf, respondPhotoSurvey, updateRegistration } from "./api.js";
+import { loadCityLists, mountCityField } from "./city-field.js";
+// Só o endereço do arquivo de municípios entra aqui; o conteúdo é baixado à
+// parte, quando um formulário precisa da lista (ICM 88).
+import municipiosUrl from "../../shared/municipios-data.json?url";
 import { googleClientId, mountGoogleButton } from "./google-login.js";
 import { createdPhotoSurvey } from "../../shared/social.js";
 import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey, sendSuggestionTap } from "./social-api.js";
@@ -74,6 +78,10 @@ import {
   registrationFormMarkup,
   registrationProblem,
   registrationRefusal,
+  registrationUpdateBody,
+  registrationUpdateMarkup,
+  registrationUpdateProblem,
+  registrationUpdateRefusal,
   signInMarkup,
 } from "./registration-view.js";
 import { feedEntries, feedHref, profileState } from "./profile-view.js";
@@ -1833,6 +1841,14 @@ function applyDraw(result, { next = false, auto = false, mix = [] } = {}) {
     openResult();
     return;
   }
+  // Cadastro por atualizar (ICM 88, #377): daqui para baixo a tela seria o
+  // duelo. No lugar dele entra a tela curta de atualização; o lote sorteado
+  // fica guardado e abre depois dela, sem novo sorteio. Ver o resultado e
+  // navegar não passam por aqui.
+  if (registrationOutdated(result)) {
+    openUpdate(result, { next, auto, mix });
+    return;
+  }
   // As escolhas salvas só voltam se o sorteio for o mesmo, da mesma rodada,
   // seja qual for a identidade.
   progress = restoreProgress(savedRecord()?.progress, groups, undefined, rounds.round);
@@ -2872,28 +2888,71 @@ let formOwner = "";
 // O campo da última recusa: fica marcado e recebe o foco.
 let invalidField = "";
 
+// Atualização do cadastro (ICM 88, #377). Quem se cadastrou antes da cidade e
+// do texto novo do aceite vê, no lugar do duelo, a tela curta de atualização:
+// é o terceiro passo de `gateStep`, `update`, e usa o mesmo `form` (só o
+// estado, a cidade e o aceite). `pendingLot` é o lote que o sorteio trouxe e
+// que abre depois de a atualização ser gravada: `{ result, options, key }`,
+// com a sessão para a qual ele foi sorteado.
+let pendingLot = null;
+// As sessões que já passaram pela atualização nesta página: a tela aparece
+// uma vez só, mesmo que um sorteio seguinte ainda diga que falta atualizar.
+const updatedKeys = new Set();
+
+/** O sorteio diz que o cadastro não está em dia, e esta sessão ainda não passou pela atualização. */
+const registrationOutdated = (result) => result?.registration?.current === false && !updatedKeys.has(identity);
+
 const FIELD_TARGETS = Object.freeze({
   cpf: "#ps-cpf",
   ageRange: 'button[data-field="ageRange"]',
   gender: 'button[data-field="gender"]',
   state: "#ps-state",
+  city: "#ps-city",
   consent: "#ps-consent",
 });
 
-function renderGate({ focus = false, mount = true } = {}) {
+const fillingGate = () => gateStep === "form" || gateStep === "update";
+
+// O campo da cidade, do cadastro e da atualização. A lista de municípios fica
+// fora do pacote principal: o arquivo só é baixado quando um formulário com
+// estado escolhido aparece.
+const cityField = mountCityField({
+  root,
+  enabled: () => view === "gate" && fillingGate(),
+  read: () => form,
+  write: (patch) => {
+    form = { ...form, ...patch };
+    clearFormNotice();
+  },
+  load: () => loadCityLists(municipiosUrl),
+});
+
+function renderGate({ focus = false, mount = true, again = false } = {}) {
   view = "gate";
-  if (gateStep === "form") {
+  if (fillingGate()) {
+    const updating = gateStep === "update";
     const target = focus && Object.hasOwn(FIELD_TARGETS, invalidField) ? FIELD_TARGETS[invalidField] : "";
+    const fields = { form, busy, invalid: invalidField, cityStatus: cityField.status(form.state) };
     shell({
-      step: "Cadastro",
+      step: updating ? "Atualização do cadastro" : "Cadastro",
       mainClass: "ps-main--entry",
       focus: focus && !target,
-      body: `${heading("Cadastro", "Faça seu voto contar", "Um CPF, uma pessoa. A sua escolha só aparece no perfil que você ligar.")}${registrationFormMarkup({ form, busy, invalid: invalidField })}`,
+      body: updating
+        ? `${heading("Cadastro", "Atualize seu cadastro", "O PoliMatch passou a pedir a cidade e atualizou o texto de autorização.")}${registrationUpdateMarkup(fields)}`
+        : `${heading("Cadastro", "Faça seu voto contar", "Um CPF, uma pessoa. A sua escolha só aparece no perfil que você ligar.")}${registrationFormMarkup(fields)}`,
     });
+    // Com estado escolhido, a lista de cidades começa a chegar. Se ela já
+    // falhou, só a tela aberta de novo (`again`) pede outra vez: um aviso
+    // redesenhado não refaz o pedido.
+    cityField.ensure({ again });
     if (target) {
       // O aviso fica no topo, à vista; o foco vai para o campo que ele cita.
+      // O campo da cidade parado (lista por chegar, ou que não chegou) não
+      // recebe foco: vai para "Tentar de novo", se houver, ou para o título.
       window.scrollTo(0, 0);
-      root.querySelector(target)?.focus({ preventScroll: true });
+      const field = root.querySelector(target);
+      const reachable = field && !field.disabled ? field : root.querySelector('[data-action="city-retry"]') || root.querySelector("#ps-title");
+      reachable?.focus({ preventScroll: true });
     }
     return;
   }
@@ -2907,22 +2966,35 @@ function renderGate({ focus = false, mount = true } = {}) {
   if (mount && googleReady && !busy) mountGateGoogle();
 }
 
-/** Abre a entrada ou o formulário. Nada aqui fala com o servidor. */
-function openGate(step, text = "") {
+/**
+ * Abre a entrada, o formulário ou a atualização. Nada aqui fala com o
+ * servidor. `lot` só vem com a atualização: o lote que abre depois dela e o
+ * estado que a pessoa informou no cadastro.
+ */
+function openGate(step, text = "", lot = null) {
   epoch += 1;
   busy = false;
   uncertain = false;
   window.clearTimeout(advanceTimer);
   identity = "";
   // O formulário é de uma sessão. Voltar para a entrada, ou abrir o
-  // formulário para outra sessão, apaga o que estava preenchido.
-  const key = readStored(IDENTITY_KEY);
-  if (step !== "form" || formOwner !== key) form = { ...EMPTY_REGISTRATION_FORM };
-  formOwner = step === "form" ? key : "";
+  // formulário para outra sessão, apaga o que estava preenchido. A
+  // atualização abre sempre limpa, só com o estado do cadastro.
+  const key = step === "update" ? lot.key : readStored(IDENTITY_KEY);
+  if (step === "update") form = { ...EMPTY_REGISTRATION_FORM, state: lot.state };
+  else if (step !== "form" || formOwner !== key) form = { ...EMPTY_REGISTRATION_FORM };
+  pendingLot = step === "update" ? { result: lot.result, options: lot.options, key } : null;
+  formOwner = step === "signin" ? "" : key;
   invalidField = "";
   gateStep = step;
   notice = text;
-  renderGate({ focus: true });
+  renderGate({ focus: true, again: true });
+}
+
+/** No lugar do duelo, a atualização do cadastro; o lote sorteado fica para depois dela. */
+function openUpdate(result, options) {
+  const state = STATES.includes(result.registration.state) ? result.registration.state : "";
+  openGate("update", "", { result, options, key: identity, state });
 }
 
 async function mountGateGoogle() {
@@ -2970,7 +3042,7 @@ function clearFormNotice() {
   invalidField = "";
   const target = root.querySelector("#ps-notice");
   if (target) target.hidden = true;
-  for (const marked of root.querySelectorAll('#ps-register [aria-describedby="ps-notice"]')) {
+  for (const marked of root.querySelectorAll(':is(#ps-register, #ps-update) [aria-describedby="ps-notice"]')) {
     marked.removeAttribute("aria-invalid");
     marked.removeAttribute("aria-describedby");
   }
@@ -2993,7 +3065,9 @@ async function submitRegistration() {
     gateIdentityMoved();
     return;
   }
-  const problem = registrationProblem(form);
+  // O nome da cidade escrito por inteiro, sem toque na lista, vale como escolha.
+  cityField.settle();
+  const problem = registrationProblem(form, { isCityOfState: cityField.isCityOfState });
   if (problem) {
     notice = problem.text;
     invalidField = problem.field;
@@ -3035,6 +3109,79 @@ async function submitRegistration() {
 }
 
 /**
+ * "Continuar" na tela de atualização (ICM 88, #377): grava o estado, a cidade
+ * e o aceite do texto novo. Gravado, a pessoa segue para o duelo do lote que
+ * já tinha sido sorteado, sem novo sorteio.
+ */
+async function submitUpdate() {
+  if (busy || view !== "gate" || gateStep !== "update" || !pendingLot) return;
+  // Como no cadastro: nada é enviado na sessão de outra conta.
+  if (readStored(IDENTITY_KEY) !== formOwner) {
+    gateIdentityMoved();
+    return;
+  }
+  cityField.settle();
+  const problem = registrationUpdateProblem(form, { isCityOfState: cityField.isCityOfState });
+  if (problem) {
+    notice = problem.text;
+    invalidField = problem.field;
+    renderGate({ focus: true });
+    return;
+  }
+  const key = formOwner;
+  busy = true;
+  notice = "";
+  invalidField = "";
+  const run = ++epoch;
+  renderGate();
+  try {
+    await updateRegistration(key, registrationUpdateBody(form));
+  } catch (error) {
+    if (run !== epoch) return;
+    busy = false;
+    const refusal = registrationUpdateRefusal(error);
+    if (refusal.next === "signin") {
+      // A sessão que o servidor não reconhece mais sai do aparelho, como no cadastro.
+      forgetDeadSession(key);
+      openGate("signin", refusal.text);
+      return;
+    }
+    if (refusal.next === "register") {
+      // A conta não tem cadastro: o formulário abre vazio, com o motivo.
+      formOwner = "";
+      openGate("form", refusal.text);
+      return;
+    }
+    if (refusal.next === "update") {
+      notice = refusal.text;
+      invalidField = refusal.field;
+      renderGate({ focus: true });
+      return;
+    }
+    // `continue`: o servidor não tem a rota de atualização. A pessoa segue
+    // para o duelo, como com um servidor de antes.
+  }
+  if (run !== epoch) return;
+  busy = false;
+  const lot = pendingLot;
+  updatedKeys.add(key);
+  pendingLot = null;
+  form = { ...EMPTY_REGISTRATION_FORM };
+  formOwner = "";
+  invalidField = "";
+  gateStep = "signin";
+  notice = "";
+  // A conta do aparelho mudou enquanto o pedido ia: o lote era da conta de
+  // antes, e a de agora pede o próprio sorteio.
+  if (readStored(IDENTITY_KEY) !== key) {
+    start({ fromGate: true });
+    return;
+  }
+  identity = key;
+  applyDraw(lot.result, lot.options);
+}
+
+/**
  * A conta do aparelho mudou com a entrada ou o formulário na tela (pelo menu,
  * ou em outra aba). Entrou: o sorteio diz se falta o cadastro. Saiu: volta
  * para a entrada.
@@ -3044,9 +3191,10 @@ function gateIdentityMoved() {
   const key = readStored(IDENTITY_KEY);
   if (accountKind(key) !== "google") {
     if (gateStep === "form") openGate("signin", "Você saiu da conta neste aparelho. Entre de novo para fazer o cadastro.");
+    else if (gateStep === "update") openGate("signin", "Você saiu da conta neste aparelho. Entre de novo para continuar.");
     return;
   }
-  if (gateStep === "form" && key === formOwner) return;
+  if (fillingGate() && key === formOwner) return;
   // Na pesquisa criada, a conta nova pode ser a de quem criou (ou não ver a
   // pesquisa): a página reabre com ela, como em `identityChanged`.
   if (created) {
@@ -3055,10 +3203,12 @@ function gateIdentityMoved() {
     return;
   }
   // Entrou uma conta (ou outra conta, com o formulário na tela): o que estava
-  // preenchido não é dela, e o sorteio diz se ela já tem cadastro.
+  // preenchido não é dela, e o sorteio diz se ela já tem cadastro. O lote
+  // guardado pela atualização era da conta de antes: sai junto.
   form = { ...EMPTY_REGISTRATION_FORM };
   formOwner = "";
   invalidField = "";
+  pendingLot = null;
   gateStep = "signin";
   start({ fromGate: true });
 }
@@ -3085,16 +3235,26 @@ root.addEventListener("input", (event) => {
 });
 
 root.addEventListener("change", (event) => {
-  if (event.target.id === "ps-state") form = { ...form, state: event.target.value };
-  else if (event.target.id === "ps-consent") form = { ...form, consent: event.target.checked };
+  if (event.target.id === "ps-state") {
+    // Mudar o estado limpa a cidade: ela era do estado de antes. A lista de
+    // cidades começa a chegar (ou é pedida de novo, se não tinha chegado), e
+    // o campo é redesenhado no lugar, já dizendo em que pé está.
+    form = { ...form, state: event.target.value, city: null, cityText: "" };
+    cityField.ensure({ again: true });
+    cityField.refresh();
+  } else if (event.target.id === "ps-consent") form = { ...form, consent: event.target.checked };
   else return;
   clearFormNotice();
 });
 
 root.addEventListener("submit", (event) => {
-  if (event.target.id !== "ps-register") return;
-  event.preventDefault();
-  submitRegistration();
+  if (event.target.id === "ps-register") {
+    event.preventDefault();
+    submitRegistration();
+  } else if (event.target.id === "ps-update") {
+    event.preventDefault();
+    submitUpdate();
+  }
 });
 
 // As abas do resultado final andam com as setas, como uma lista de abas.
@@ -3318,10 +3478,12 @@ function resetSurveyState() {
   finalTab = "";
   resultFromFeed = false;
   notice = "";
-  // O formulário do cadastro é desta visão: o CPF não fica para depois.
+  // O formulário do cadastro é desta visão: o CPF não fica para depois. O
+  // lote guardado pela atualização do cadastro também.
   form = { ...EMPTY_REGISTRATION_FORM };
   formOwner = "";
   invalidField = "";
+  pendingLot = null;
   gateStep = "signin";
 }
 

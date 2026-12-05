@@ -24,8 +24,8 @@ os dados é o estágio seguinte (89) e é só para ele ("Só eu").
   conferência do cadastro, a conferência da atualização do cadastro.
 - `shared/`: a lista de municípios do IBGE por estado (dado público).
 - `back/src/registration-store.js` e `back/src/http-app.js`: a coluna da
-  cidade, o histórico de aceites, a rota de atualização e o que a leitura
-  do perfil devolve sobre o cadastro.
+  cidade, o histórico de aceites, a rota de atualização e o que o sorteio
+  do lote devolve sobre o cadastro.
 - App (`registration-view.js`, `photo-survey-page.js` e o que for preciso):
   a cidade no formulário e a tela curta de atualização para quem já se
   cadastrou.
@@ -54,7 +54,8 @@ os dados é o estágio seguinte (89) e é só para ele ("Só eu").
    `citiesOfState(state)` (lista `{ code, name }`, em ordem alfabética) e
    `isCityOfState(state, code)`. O arquivo de dados diz a fonte e a data em
    que foi lido. No aplicativo, a lista só é baixada quando o formulário
-   precisa dela (não entra no pacote principal).
+   precisa dela (não entra no pacote principal): vai num arquivo de dados à
+   parte, que a tela busca; se a busca falha, a tela oferece tentar de novo.
 3. **Cadastro novo.** `validateRegistration` passa a pedir `city` (o código
    do município, inteiro) quando `consentVersion` é a versão atual: cidade
    que não é do estado informado, ou ausente, recusa com
@@ -71,7 +72,12 @@ os dados é o estágio seguinte (89) e é só para ele ("Só eu").
    `accepted_at timestamptz NOT NULL`), com um registro por aceite: o do
    cadastro e o de cada atualização. Na migração, cada cadastro existente
    ganha o registro do aceite que já tinha (versão e hora que estão na
-   linha dele). Migração `2026-12-05-registration-city-consent-v2`.
+   linha dele). Migração `2026-12-05-registration-city-consent-v2`. Cada
+   conta tem no máximo um registro por versão do aceite, e o histórico
+   pertence à conta, como o cadastro. Um cadastro gravado por um servidor de
+   antes, depois da migração, ganha o registro do aceite antigo na
+   instalação seguinte ou, se a pessoa atualizar antes disso, na própria
+   atualização.
 6. **Rotas.** `POST /api/registration` aceita `city` no corpo.
    `POST /api/registration/update`, com a sessão de quem já se cadastrou,
    corpo `{ state, city, consent, consentVersion }`, grava estado, cidade,
@@ -98,7 +104,14 @@ os dados é o estágio seguinte (89) e é só para ele ("Só eu").
    curta: "Atualize seu cadastro", o estado (já preenchido com o que ela
    informou), a cidade, o texto novo com a caixa de aceite e o botão
    "Continuar". Depois de gravar, a pessoa segue para o duelo de onde
-   estava. Não há "agora não": navegar e ver resultado continuam livres.
+   estava. Não há "agora não": navegar e ver resultado continuam livres. A
+   tela aparece também quando a página retoma sozinha um lote em andamento.
+   Com o servidor de antes, que não tem a rota de atualização, a pessoa
+   segue para o duelo.
+10. **Textos em volta.** "Como funciona" e o perfil deixam de dizer que só
+    sai o resultado somado ou que ninguém vê as escolhas: passam a dizer o
+    que aparece em público e, em "Como funciona", que a equipe do PoliMatch
+    pode analisar as respostas por pessoa.
 
 ## Regras
 

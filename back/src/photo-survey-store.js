@@ -335,13 +335,15 @@ export function photoSurveyStore({
 
   // findPlayer trava `player:<id>` até o fim da transação: sorteios e
   // respostas do mesmo jogador, em abas diferentes, entram em fila.
+  // O que `requireRegistration` devolve sobre o cadastro (ICM 88, #377) segue
+  // para quem quiser mandar junto da resposta; só o sorteio manda.
   async function transaction(recoveryKey, fn) {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       const player = await findPlayer(client, recoveryKey);
-      await requireRegistration(client, player.id);
-      const result = await fn(client, player);
+      const registration = await requireRegistration(client, player.id);
+      const result = await fn(client, player, registration);
       await client.query("COMMIT");
       return result;
     } catch (error) {
@@ -379,6 +381,18 @@ export function photoSurveyStore({
     progress: progressOf(survey, rounds, view.status),
     lastAnswered: lastAnsweredOf(rounds),
   });
+
+  // O cadastro no sorteio (ICM 88, #377): `{ current: true }`, ou
+  // `{ current: false, state }` para a tela de atualização abrir com o estado
+  // que a pessoa informou. Só esses dois campos saem, o que quer que
+  // `requireRegistration` devolva: nada do CPF e nada da cidade. Quando ele
+  // não diz se o cadastro está em dia, o sorteio vai sem o campo, e o
+  // aplicativo trata como em dia.
+  function registrationView(registration) {
+    if (typeof registration?.current !== "boolean") return {};
+    if (registration.current) return { registration: { current: true } };
+    return { registration: { current: false, state: String(registration.state ?? "") } };
+  }
 
   // O recibo é único entre todas as respostas, de todas as rodadas e das duas
   // tabelas. A trava é derivada do recibo e vale até o fim da transação: quem
@@ -421,12 +435,15 @@ export function photoSurveyStore({
     // verdadeiro, emite a rodada seguinte quando a última está respondida, a
     // pesquisa está aberta e sobra duelo por fazer (dupla sem ordem ou carta
     // por provar); nos outros casos responde como sem `next`.
+    // A resposta leva `registration` (ICM 88, #377): se o cadastro da pessoa
+    // está em dia (ver registrationView). A resposta de `photoSurveyRespond`
+    // não leva.
     async photoSurveyDraw(recoveryKey, surveyId, { now, next } = {}) {
       const survey = requiredSurvey(surveyId);
       if (!isPhotoSurveyNext(next)) throw invalidDraw("next");
       const at = instant(now);
       const view = publicPhotoSurvey(survey, at);
-      return transaction(recoveryKey, async (client, player) => {
+      return transaction(recoveryKey, async (client, player, registration) => {
         const rounds = await personRounds(client, survey, player.id);
         const last = rounds.at(-1);
         if (!last) {
@@ -458,7 +475,7 @@ export function photoSurveyStore({
             rounds.push({ round: last.round + 1, shownIds, response: null, ownerId: player.id });
           }
         }
-        return roundView(view, survey, rounds, rounds.at(-1));
+        return { ...roundView(view, survey, rounds, rounds.at(-1)), ...registrationView(registration) };
       });
     },
 

@@ -4,7 +4,7 @@ import pg from "pg";
 import CATALOG from "../../shared/elections-2026.json" with { type: "json" };
 import { PHOTO_SURVEYS, personalRanking, sumRankings } from "../../shared/photo-survey.js";
 import { PROFILE_CONSENT_VERSION } from "../../shared/profile.js";
-import { CONSENT_VERSION, isValidCpf } from "../../shared/registration.js";
+import { CONSENT_VERSION, CONSENT_VERSION_PREVIOUS, isValidCpf } from "../../shared/registration.js";
 import { SOCIAL_PHOTO_MAX_BYTES, createdPhotoSurvey } from "../../shared/social.js";
 import { createApprovedTestRegistry } from "../test-support/editorial-fixtures.js";
 import { requireDisposableDatabase } from "../test-support/disposable-db.js";
@@ -19,6 +19,8 @@ const connection = requireDisposableDatabase();
 
 const [POLITICS, POLITICS_TWO] = PHOTO_SURVEYS;
 const SECRET = "segredo-do-smoke-social-com-mais-de-32-caracteres";
+// O código do IBGE de um município de SP: o cadastro pede a cidade (ICM 88, #377).
+const SP_CITY = 3550308;
 // Um dia que nenhum outro smoke usa.
 const START = new Date("2036-05-10T12:00:00.000Z");
 let now = START;
@@ -55,12 +57,17 @@ function newCpf() {
   }
 }
 const newAnonymous = () => store.createPlayer({ networkHash: randomBytes(32).toString("hex") });
-async function newAccount({ registered = true, handle, isPrivate = false } = {}) {
+// `oldApp`: o cadastro como o aplicativo de antes da cidade manda, com o texto
+// de aceite anterior e sem cidade.
+async function newAccount({ registered = true, handle, isPrivate = false, oldApp = false } = {}) {
   const subject = `social-smoke-${randomUUID()}`;
   const login = await store.signInWithGoogle({ identity: { subject, displayName: "Teste", avatarUrl: "https://lh3.googleusercontent.com/a/teste" }, currentToken: "", topicId: "eleicoes-2026" });
   const token = login.sessionToken;
   if (registered) {
-    await store.registerCpf({ recoveryKey: token, cpfHash: cpfPseudonym(newCpf(), SECRET), ageRange: "25-34", gender: "mulher", state: "SP", consentVersion: CONSENT_VERSION });
+    await store.registerCpf({
+      recoveryKey: token, cpfHash: cpfPseudonym(newCpf(), SECRET), ageRange: "25-34", gender: "mulher", state: "SP",
+      ...(oldApp ? { consentVersion: CONSENT_VERSION_PREVIOUS } : { cityCode: SP_CITY, consentVersion: CONSENT_VERSION }),
+    });
   }
   if (handle) {
     await store.updateProfile({ recoveryKey: token, enabled: true, handle, consentVersion: PROFILE_CONSENT_VERSION });
@@ -205,6 +212,18 @@ try {
   await rejectsWith(store.createdSurveyDraw(bruno.token, randomUUID()), 404, "SOCIAL_SURVEY_NOT_FOUND");
   const drawn = await store.createdSurveyDraw(bruno.token, first.id);
   assert.deepEqual([drawn.round, drawn.draw.groups.length, drawn.draw.groups[0].length, drawn.survey.question, drawn.survey.drawSize], [1, 3, 2, "Qual camiseta?", 6]);
+  // O sorteio da criada também diz se o cadastro está em dia (ICM 88, #377):
+  // quem se cadastrou pelo aplicativo de antes responde, e o sorteio leva o
+  // estado para a tela de atualização. Depois de atualizar, em dia.
+  assert.deepEqual(Object.keys(drawn), ["survey", "draw", "response", "round", "progress", "lastAnswered", "registration"]);
+  assert.deepEqual(drawn.registration, { current: true });
+  const antiga = await newAccount({ oldApp: true });
+  const antigaDraw = await store.createdSurveyDraw(antiga.token, first.id);
+  assert.deepEqual(antigaDraw.registration, { current: false, state: "SP" });
+  assert.deepEqual(await store.updateRegistration({ recoveryKey: antiga.token, state: "SP", cityCode: SP_CITY, consentVersion: CONSENT_VERSION }), { updated: true });
+  const antigaAgain = await store.createdSurveyDraw(antiga.token, first.id);
+  assert.deepEqual(antigaAgain.registration, { current: true });
+  assert.deepEqual(antigaAgain.draw, antigaDraw.draw, "o lote aberto continua o mesmo depois da atualização");
   assert.ok(drawn.draw.groups.flat().every((id) => anaPhotos.includes(id)));
   await rejectsWith(store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId: randomUUID(), pickIds: [anaPhotos.find((id) => !drawn.draw.groups[0].includes(id)), "", ""], round: 1 }),
     400, "PHOTO_SURVEY_RESPONSE_INVALID", { reason: "pick-outside-group" });

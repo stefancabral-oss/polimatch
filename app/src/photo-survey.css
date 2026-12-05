@@ -880,6 +880,86 @@ select.ps-input {
   margin: 0;
 }
 
+/* Cidade (ICM 88, #377): a pessoa digita o começo do nome e escolhe na lista,
+   que abre embaixo da caixa, por cima do que vem depois. */
+.ps-city {
+  scroll-margin-top: 12px;
+}
+
+.ps-combo {
+  position: relative;
+}
+
+/* O campo parado (falta o estado, ou a lista está chegando) diz o motivo no
+   próprio texto de apoio. */
+.ps-city .ps-input:disabled {
+  border-color: #c7ccd4;
+  background: var(--ps-soft);
+  color: #4b5563;
+  -webkit-text-fill-color: #4b5563;
+  opacity: 1;
+}
+
+.ps-city .ps-input::placeholder {
+  color: #4b5563;
+  opacity: 1;
+}
+
+.ps-city-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  max-height: 362px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1px solid #7b8494;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgb(17 20 24 / 0.14);
+}
+
+.ps-city-option {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--ps-ink);
+  font-size: 16px;
+  line-height: 1.25;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ps-city-option[aria-selected="true"] {
+  background: var(--ps-soft);
+  font-weight: 600;
+}
+
+/* A linha de aviso do campo guarda o lugar dela mesmo vazia: o aviso que
+   aparece quando a pessoa sai do campo não empurra o resto do formulário. */
+.ps-city-hint {
+  min-height: 20px;
+  margin: 0;
+  color: #b42318;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.ps-city-hint .ps-link {
+  display: block;
+  padding: 6px 0 2px;
+  color: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+}
+
 .ps-input:focus-visible,
 .ps-chip:focus-visible,
 .ps-consent input:focus-visible {

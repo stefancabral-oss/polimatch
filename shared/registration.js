@@ -23,9 +23,18 @@ export const GENDERS = Object.freeze([
 export const STATES = Object.freeze("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
 
 // O texto que a pessoa aceita. Mudar o texto pede versão nova: o servidor
-// guarda a versão aceita e recusa a de um app desatualizado.
-export const CONSENT_VERSION = "2026-11-16";
-export const CONSENT_TEXT = "Autorizo o PoliMatch a usar meu CPF para garantir um voto por pessoa e a guardar minhas escolhas, minha faixa de idade, meu gênero e meu estado para o resultado somado das pesquisas.";
+// guarda a versão aceita. Desde a ICM 88 (#377, decisão 0017) vale a versão
+// de 05/12/2026, que cobre a cidade, o tempo de cada escolha, as pesquisas
+// abertas e a leitura por pessoa. A versão de antes continua aceita no
+// cadastro, sem cidade: é a do aplicativo que ficou em cache. Qualquer outra
+// é recusada. O texto de cada versão fica aqui, e nenhum é apagado.
+export const CONSENT_VERSION = "2026-12-05";
+export const CONSENT_VERSION_PREVIOUS = "2026-11-16";
+export const CONSENT_TEXTS = Object.freeze({
+  "2026-11-16": "Autorizo o PoliMatch a usar meu CPF para garantir um voto por pessoa e a guardar minhas escolhas, minha faixa de idade, meu gênero e meu estado para o resultado somado das pesquisas.",
+  "2026-12-05": "Autorizo o PoliMatch a usar meu CPF para garantir um voto por pessoa e a guardar minhas escolhas, o tempo que levo em cada uma, as pesquisas que abro, minha faixa de idade, meu gênero, meu estado e minha cidade. O resultado das pesquisas mostra esses dados somados. A equipe do PoliMatch pode analisá-los por pessoa, com o meu nome.",
+});
+export const CONSENT_TEXT = CONSENT_TEXTS[CONSENT_VERSION];
 
 /** Os dígitos de um CPF escrito com ou sem pontuação. Qualquer outro caractere invalida. */
 export function cpfDigits(value) {
@@ -60,17 +69,46 @@ export function formatCpf(value) {
 const refused = (code, field) => ({ ok: false, code, field });
 const listed = (list, value) => typeof value === "string" && list.some((item) => item.id === value);
 
+// A cidade é o código do município no IBGE, um inteiro. Quem diz se o código
+// é de um município do estado é `isCityOfState`, que depende da lista inteira
+// (no servidor, a de shared/municipios.js; no aplicativo, a do arquivo que
+// ele baixa à parte): por isso ela chega aqui como argumento, e este módulo
+// segue leve no pacote principal do aplicativo. Sem a função, nenhuma cidade
+// passa: esquecer de entregá-la recusa o pedido, não o aceita.
+const cityOf = (state, city, check) => typeof check === "function" && Number.isInteger(city) && check(state, city) === true;
+
 /**
  * Confere um pedido de cadastro, um campo por vez, na ordem da tela. Devolve
  * o CPF só em dígitos, ou o código da recusa com o nome do campo.
+ *
+ * Com a versão atual do aceite o pedido precisa da cidade (`city`), um
+ * município do estado informado. Com a versão de antes ele é conferido como
+ * antes, sem cidade: o que vier em `city` é ignorado e o valor sai com
+ * `city: null`.
  */
-export function validateRegistration(input) {
-  const { cpf, ageRange, gender, state, consent, consentVersion } = input && typeof input === "object" ? input : {};
+export function validateRegistration(input, { isCityOfState } = {}) {
+  const { cpf, ageRange, gender, state, city, consent, consentVersion } = input && typeof input === "object" ? input : {};
   if (!isValidCpf(cpf)) return refused("CPF_INVALID", "cpf");
   if (!listed(AGE_RANGES, ageRange)) return refused("REGISTRATION_INVALID", "ageRange");
   if (!listed(GENDERS, gender)) return refused("REGISTRATION_INVALID", "gender");
   if (typeof state !== "string" || !STATES.includes(state)) return refused("REGISTRATION_INVALID", "state");
+  const current = consentVersion === CONSENT_VERSION;
+  if (current && !cityOf(state, city, isCityOfState)) return refused("REGISTRATION_INVALID", "city");
+  if (consent !== true) return refused("CONSENT_REQUIRED", "consent");
+  if (!current && consentVersion !== CONSENT_VERSION_PREVIOUS) return refused("CONSENT_VERSION_MISMATCH", "consentVersion");
+  return { ok: true, value: { cpf: cpfDigits(cpf), ageRange, gender, state, city: current ? city : null, consentVersion } };
+}
+
+/**
+ * Confere a atualização do cadastro de quem já se cadastrou (ICM 88, #377): o
+ * estado, a cidade desse estado e o aceite do texto atual. Só a versão atual
+ * serve. As recusas usam os mesmos códigos do cadastro.
+ */
+export function validateRegistrationUpdate(input, { isCityOfState } = {}) {
+  const { state, city, consent, consentVersion } = input && typeof input === "object" ? input : {};
+  if (typeof state !== "string" || !STATES.includes(state)) return refused("REGISTRATION_INVALID", "state");
+  if (!cityOf(state, city, isCityOfState)) return refused("REGISTRATION_INVALID", "city");
   if (consent !== true) return refused("CONSENT_REQUIRED", "consent");
   if (consentVersion !== CONSENT_VERSION) return refused("CONSENT_VERSION_MISMATCH", "consentVersion");
-  return { ok: true, value: { cpf: cpfDigits(cpf), ageRange, gender, state, consentVersion } };
+  return { ok: true, value: { state, city, consentVersion } };
 }

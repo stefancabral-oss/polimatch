@@ -70,6 +70,10 @@ seguinte (89), o do painel interno.
 7. **Leitura por pessoa só com o aceite novo.** O painel do estágio 89 só
    mostra por pessoa, com nome, quem aceitou a versão `2026-12-05`. Quem
    ficou no aceite antigo entra só nos totais.
+8. **Textos em volta (escolha do agente).** "Como funciona" e o perfil
+   deixam de dizer que só sai o resultado somado ou que ninguém vê as
+   escolhas. Passam a dizer o que aparece em público e, em "Como funciona",
+   que a equipe do PoliMatch pode analisar as respostas por pessoa.
 
 ## O que não muda
 
@@ -89,6 +93,11 @@ seguinte (89), o do painel interno.
   sendo guardados, como já eram (decisões 0015 e 0016), sem o aceite que os
   cita. Ela só aparece por pessoa no painel depois de aceitar o texto novo.
 - **A cidade é declarada.** Ninguém confere se a pessoa mora onde disse.
+- **Sem a lista de municípios, o cadastro novo não conclui.** Se a lista
+  não carrega (falha de rede), a tela oferece tentar de novo; não há
+  cadastro sem cidade no aplicativo novo.
+- **A cidade não muda depois.** A atualização vale uma vez por versão do
+  aceite; quem errou a cidade não tem, por enquanto, onde corrigir.
 - **Revisão jurídica (#283) segue pendente**, pelo modo protótipo.
 
 ## Referências

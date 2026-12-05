@@ -8,8 +8,10 @@
 // aviso de menos de 5 pessoas), Atividade com os pedidos, denunciar e apagar.
 // Tudo cabe em 360×640 sem rolar para o lado. No duelo de uma pesquisa criada,
 // a faixa "A seguir" (ICM 87, #375) com o feed da pessoa e o toque que ela
-// manda. A simulação segue as regras de back/src/social-store.js e usa as
-// regras compartilhadas de shared/.
+// manda. Com o cadastro por atualizar (ICM 88, #377), a pesquisa criada
+// também mostra a tela de atualização no lugar do duelo, e depois o duelo do
+// lote já sorteado. A simulação segue as regras de back/src/social-store.js e
+// usa as regras compartilhadas de shared/.
 // `POLIMATCH_E2E_SHOTS=<pasta>` grava as capturas da faixa "A seguir".
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
@@ -26,6 +28,8 @@ import {
   surveyProgress,
   validateBracket,
 } from "../../shared/photo-survey.js";
+import { citiesOfState, isCityOfState } from "../../shared/municipios.js";
+import { CONSENT_VERSION, validateRegistrationUpdate } from "../../shared/registration.js";
 import {
   PIN_LIMIT,
   REPORT_REASONS,
@@ -141,6 +145,9 @@ function createServer() {
     holdUpload: null,
     // Os toques em sugestão da faixa "A seguir" gravados (ICM 87): { by, fromSurveyId, … }.
     taps: [],
+    // Sessões com o cadastro por atualizar (ICM 88, #377): a chave e o estado
+    // do cadastro. O sorteio delas pede a atualização.
+    outdated: new Map(),
     calls(method, pattern) {
       return server.requests.filter((request) => request.method === method && pattern.test(request.pathname));
     },
@@ -395,7 +402,9 @@ function createServer() {
           if (shownIds.length) rounds.push({ round: last.round + 1, shownIds, response: null });
         }
         const current = roundsOf(survey.id, key);
-        return send(200, roundView(definition, current, current.at(-1)));
+        // O estado do cadastro vai na resposta do sorteio, como nas pesquisas do site (ICM 88).
+        const registration = server.outdated.has(key) ? { current: false, state: server.outdated.get(key) } : { current: true };
+        return send(200, { ...roundView(definition, current, current.at(-1)), registration });
       }
       if (action === "response" && method === "POST") {
         const target = body?.round === undefined ? rounds.find((entry) => !entry.response) || rounds[0] : rounds.find((entry) => entry.round === body.round);
@@ -407,6 +416,13 @@ function createServer() {
         const current = roundsOf(survey.id, key);
         return send(200, { status: "created", ...roundView(definition, current, target) });
       }
+    }
+    // Atualização do cadastro (ICM 88, #377), com as regras e a lista de municípios compartilhadas.
+    if (pathname === "/api/registration/update" && method === "POST") {
+      const checked = validateRegistrationUpdate(body, { isCityOfState });
+      if (!checked.ok) return send(400, { error: "atualização recusada", code: checked.code, current: { field: checked.field } });
+      server.outdated.delete(key);
+      return send(200, { updated: true });
     }
     if (pathname === "/api/feed" && method === "GET") {
       const answeredByMe = (survey) => roundsOf(survey.id, key).some((entry) => entry.response);
@@ -682,6 +698,50 @@ try {
     assert.deepEqual(stillThere, [], "as fotos da pesquisa foram soltas ao sair");
     // Respondida, ela sai do feed.
     assert.equal(await page.locator(`.sp-post[data-created="${anaSurvey.id}"]`).count(), 0);
+  });
+
+  await scenario("pesquisa criada com o cadastro por atualizar: no lugar do duelo, a tela de atualização; gravada, o duelo do lote já sorteado, com as fotos pelo Blob, e a resposta vai para as rotas sociais", async () => {
+    const { server, bia, anaSurvey } = world();
+    server.outdated.set(bia, "SP");
+    const drawPath = new RegExp(`^/api/social/surveys/${anaSurvey.id}/draw$`);
+    // Abre numa tela sem fotos, como no cenário de sair da conta.
+    const page = await open(await newContext(server, { key: bia, width: 360, height: 640 }), "./?v=buscar");
+    await page.locator("#sp-search").waitFor();
+    await page.goto(at(`./?c=${anaSurvey.id}`), { waitUntil: "domcontentloaded" });
+    await page.locator("#ps-action:not([disabled])").waitFor({ timeout: 15000 });
+    await page.locator("#ps-action").click();
+    await waitStep(page, "Atualização do cadastro");
+    assert.equal(await page.locator("#ps-title").innerText(), "Atualize seu cadastro");
+    assert.equal(await page.locator("#ps-state").inputValue(), "SP", "o estado do cadastro vem preenchido");
+    assert.equal(await page.locator(".ps-grid").count(), 0, "o duelo espera a atualização");
+    assert.equal(server.calls("POST", drawPath).length, 1);
+    assert.equal(await noSideScroll(page), true);
+    await page.locator('[data-city-field][data-status="ready"]').waitFor();
+    await page.locator("#ps-city").fill("campin");
+    await page.getByRole("option", { name: "Campinas", exact: true }).click();
+    await page.locator("#ps-consent").check();
+    await page.locator('#ps-update button[type="submit"]').click();
+    // O duelo do lote que já estava sorteado: as fotos pelo Blob, sem novo sorteio.
+    await waitStepEnd(page, "Duelo 1 de 4");
+    await page.locator('.ps-grid[data-ready="true"]').waitFor();
+    const sources = await page.locator(".ps-grid button[data-card] img").evaluateAll((images) => images.map((image) => image.currentSrc || image.src));
+    assert.equal(sources.length, 2);
+    for (const src of sources) assert.match(src, /^blob:/, "a carta é a foto pelo Blob");
+    assert.equal(server.calls("POST", drawPath).length, 1, "depois da atualização não há novo sorteio");
+    const updates = server.calls("POST", /^\/api\/registration\/update$/);
+    assert.equal(updates.length, 1);
+    assert.deepEqual(updates[0].body, { state: "SP", city: citiesOfState("SP").find((city) => city.name === "Campinas").code, consent: true, consentVersion: CONSENT_VERSION });
+    assert.equal(updates[0].key, bia);
+    assert.equal(updates[0].search, "", "nada vai no endereço");
+    // O lote segue pelo voto de sempre, nas rotas sociais.
+    for (let duel = 1; duel <= 4; duel += 1) {
+      await waitStepEnd(page, `Duelo ${duel} de 4`);
+      await tapCard(page, 0);
+    }
+    await page.waitForFunction(() => /Resultado|Rodada 2/.test(document.querySelector("#ps-step")?.textContent || ""), null, { timeout: 15000 });
+    assert.equal(server.calls("POST", new RegExp(`^/api/social/surveys/${anaSurvey.id}/response$`)).length, 1);
+    assert.equal(server.calls("POST", /^\/api\/photo-surveys\//).length, 0, "nada vai para as rotas do site");
+    assert.equal(server.calls("POST", /^\/api\/registration\/update$/).length, 1, "a atualização aparece uma vez só");
   });
 
   await scenario("pesquisa criada: a conta sai noutra aba, antes do primeiro toque e no meio do voto; as fotos saem da tela e são soltas", async () => {
