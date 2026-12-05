@@ -131,6 +131,13 @@
  *  47. No feed, a encerrada leva ao resultado final sem recarregar: a aba
  *      "Geral" com a soma de todos e a "Você" com a escolha da pessoa; voltar
  *      traz o feed.
+ *
+ * Cidade no cadastro e atualização do cadastro (ICM 88, #377). O cadastro
+ * destes cenários leva a cidade, escolhida na lista; o percurso do campo e da
+ * tela de atualização é do roteiro photo-duel.mjs. Aqui fica a conta:
+ *  48. Com a atualização na tela: a sessão vencida e a saída da conta voltam
+ *      para a entrada, cada uma com o seu motivo; a conta que entra em dia
+ *      segue para a pesquisa; a mesma conta que volta vê a atualização limpa.
  */
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
@@ -148,7 +155,9 @@ import {
   totalPairCount,
   validateBracket,
 } from "../../shared/photo-survey.js";
+import { citiesOfState, isCityOfState } from "../../shared/municipios.js";
 import { PROFILE_CONSENT_TEXT, PROFILE_CONSENT_VERSION, isValidHandle, normalizeHandle } from "../../shared/profile.js";
+import { CONSENT_VERSION, validateRegistration, validateRegistrationUpdate } from "../../shared/registration.js";
 import CELEBRITY_CARDS from "../src/celebrity-cards.json" with { type: "json" };
 import CLOTHES_CARDS from "../src/clothes-cards.json" with { type: "json" };
 import { ENTRY_CARD_IDS, PHOTO_SURVEY_STORAGE_KEY, identityTag, savedProgressText } from "../src/photo-survey-flow.js";
@@ -215,8 +224,11 @@ function createServer() {
     session: GOOGLE_KEY,
     // Recusas programadas do cadastro: "down", ou um objeto com status e código.
     failRegistration: [],
+    // Contas com o cadastro por atualizar (ICM 88, #377): a chave e o estado
+    // que a pessoa informou no cadastro. O sorteio delas pede a atualização.
+    outdated: new Map(),
     // Um servidor de antes das rodadas (ICM 75): não lê `next` nem `round` e
-    // não manda `round`, `progress` nem `lastAnswered`.
+    // não manda `round`, `progress`, `lastAnswered` nem `registration`.
     legacy: false,
     // Perfis (ICM 76, #354), por chave: nome, ligado, versão e data do aceite
     // e pesquisas marcadas. Nascem desligados.
@@ -333,8 +345,23 @@ function createServer() {
         if (failure === "down") return route.abort("connectionrefused");
         return send(failure.status, { error: "recusa do cadastro", code: failure.code, ...(failure.retryAfterSeconds ? { retryAfterSeconds: failure.retryAfterSeconds } : {}) });
       }
+      // As mesmas regras do servidor de verdade, com a mesma lista de municípios (ICM 88).
+      const checked = validateRegistration(sent, { isCityOfState });
+      if (!checked.ok) return send(400, { error: "cadastro recusado", code: checked.code, current: { field: checked.field } });
       server.registered.add(key);
       return send(200, { registered: true, status: "created", registeredAt: new Date().toISOString() });
+    }
+    // Atualização do cadastro (ICM 88, #377): estado, cidade e o aceite do texto atual.
+    if (pathname === "/api/registration/update" && method === "POST") {
+      // O servidor de antes não tem a rota: 404 com uma página, sem código,
+      // como o Express responde quando nenhuma rota casa.
+      if (server.legacy) return route.fulfill({ status: 404, contentType: "text/html; charset=utf-8", body: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot POST /api/registration/update</pre>\n</body>\n</html>\n" });
+      if (!key || server.revoked.has(key)) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
+      if (!server.registered.has(key)) return send(403, { error: "cadastro com CPF obrigatório para responder", code: "CPF_REGISTRATION_REQUIRED" });
+      const checked = validateRegistrationUpdate(sent, { isCityOfState });
+      if (!checked.ok) return send(400, { error: "atualização recusada", code: checked.code, current: { field: checked.field } });
+      server.outdated.delete(key);
+      return send(200, { updated: true });
     }
     // Perfil da conta e perfil público (ICM 76, #354).
     // Um servidor de antes das rodadas também é de antes do perfil e do resultado (ICM 76): rota desconhecida.
@@ -442,7 +469,11 @@ function createServer() {
         }
       }
       const current = roundsOf(key, survey);
-      return send(200, roundView(survey, current, current.at(-1)));
+      const drawn = roundView(survey, current, current.at(-1));
+      if (server.legacy) return send(200, drawn);
+      // O estado do cadastro vai só na resposta do sorteio (ICM 88): em dia,
+      // ou por atualizar, com o estado que a pessoa informou.
+      return send(200, { ...drawn, registration: server.outdated.has(key) ? { current: false, state: server.outdated.get(key) } : { current: true } });
     }
     // Sem `round`, a resposta vale para a rodada aberta e, sem rodada aberta,
     // para a rodada 1. Com `round`, a rodada precisa existir.
@@ -633,6 +664,17 @@ const ARTS_BY_NAME = new Map([...ALL_ARTS].reverse().map((art) => [art.name, art
 const VALID_CPF = "529.982.247-25";
 const formNotice = (page) => page.locator("#ps-notice:not([hidden])");
 const submitButton = (page) => page.locator('#ps-register button[type="submit"]');
+const updateButton = (page) => page.locator('#ps-update button[type="submit"]');
+// A cidade (ICM 88, #377): o código do município pelo nome, da mesma lista que a página baixa.
+const cityCode = (state, name) => citiesOfState(state).find((city) => city.name === name).code;
+const cityReady = (page) => page.locator('[data-city-field][data-status="ready"]').waitFor();
+/** Digita o começo do nome e escolhe a cidade na lista, quando a lista do estado chegar. */
+async function pickCity(page, typed, name) {
+  await cityReady(page);
+  await page.locator("#ps-city").fill(typed);
+  await page.getByRole("option", { name, exact: true }).click();
+  assert.equal(await page.locator("#ps-city").inputValue(), name);
+}
 
 /** Preenche o formulário de cadastro inteiro, sem enviar. */
 async function fillRegistration(page, cpf = VALID_CPF) {
@@ -641,6 +683,7 @@ async function fillRegistration(page, cpf = VALID_CPF) {
   await page.getByRole("button", { name: "35 a 44" }).click();
   await page.getByRole("button", { name: "Mulher" }).click();
   await page.locator("#ps-state").selectOption("RJ");
+  await pickCity(page, "rio de j", "Rio de Janeiro");
   await page.locator("#ps-consent").check();
 }
 
@@ -912,6 +955,7 @@ try {
       // O que a pessoa preencheu continua na tela, e o botão volta.
       assert.equal(await page.locator("#ps-cpf").inputValue(), VALID_CPF);
       assert.equal(await page.locator("#ps-state").inputValue(), "RJ");
+      assert.equal(await page.locator("#ps-city").inputValue(), "Rio de Janeiro");
       assert.equal(await page.locator("#ps-consent").isChecked(), true);
       assert.equal(await page.getByRole("button", { name: "35 a 44" }).getAttribute("aria-pressed"), "true");
       assert.equal(await submitButton(page).isEnabled(), true);
@@ -923,6 +967,10 @@ try {
     await waitStep(page, "Tela 1 de 4");
     assert.equal(server.count("POST", "/api/registration"), refusals.length + 1);
     assert.deepEqual(server.requests.filter((request) => request.pathname === "/api/registration").map((request) => request.key), Array(refusals.length + 1).fill(GOOGLE_KEY));
+    // O corpo leva o código do município e a versão atual do aceite (ICM 88).
+    assert.deepEqual(server.last("/api/registration").body, {
+      cpf: VALID_CPF, ageRange: "35-44", gender: "mulher", state: "RJ", city: cityCode("RJ", "Rio de Janeiro"), consent: true, consentVersion: CONSENT_VERSION,
+    });
   });
 
   await scenario("sessão vencida no cadastro volta para a entrada, com o formulário vazio, e entrar de novo conclui", async () => {
@@ -955,6 +1003,8 @@ try {
     // Quem entra agora pode ser outra pessoa: o formulário recomeça vazio.
     assert.equal(await page.locator("#ps-cpf").inputValue(), "");
     assert.equal(await page.locator("#ps-state").inputValue(), "");
+    assert.equal(await page.locator("#ps-city").inputValue(), "");
+    assert.equal(await page.locator("#ps-city").isDisabled(), true, "sem estado, a cidade fica parada");
     assert.equal(await page.locator("#ps-consent").isChecked(), false);
     assert.equal(await page.locator('#ps-register [aria-pressed="true"]').count(), 0);
     await fillRegistration(page);
@@ -1045,6 +1095,7 @@ try {
     // O que a conta anterior preencheu não aparece para esta.
     assert.equal(await page.locator("#ps-cpf").inputValue(), "", "o CPF de uma conta não aparece para a seguinte");
     assert.equal(await page.locator("#ps-state").inputValue(), "");
+    assert.equal(await page.locator("#ps-city").inputValue(), "", "nem a cidade");
     assert.equal(await page.locator("#ps-consent").isChecked(), false);
     assert.equal(await page.locator('#ps-register [aria-pressed="true"]').count(), 0);
     await fillRegistration(page);
@@ -1149,6 +1200,19 @@ try {
     assert.equal(await formNotice(page).innerText(), "Escolha o estado.");
     assert.deepEqual(await focused(), { id: "ps-state", field: "", invalid: "true", described: "ps-notice" });
     await page.locator("#ps-state").selectOption("PE");
+    // A cidade (ICM 88): com a lista do estado na tela, o foco vai para o campo dela.
+    await cityReady(page);
+    await submitButton(page).click();
+    assert.equal(await formNotice(page).innerText(), "Escolha a sua cidade na lista.");
+    assert.deepEqual(await focused(), { id: "ps-city", field: "", invalid: "true", described: "ps-notice" });
+    // Um texto que não é da lista não vale como cidade.
+    await page.locator("#ps-city").fill("Cidade Que Não Existe");
+    assert.equal(await page.locator("#ps-city").getAttribute("aria-invalid"), null, "digitar tira a marca de erro");
+    await submitButton(page).click();
+    assert.equal(await formNotice(page).innerText(), "Escolha a sua cidade na lista.");
+    assert.deepEqual(await focused(), { id: "ps-city", field: "", invalid: "true", described: "ps-notice" });
+    assert.equal(server.count("POST", "/api/registration"), 0);
+    await pickCity(page, "recif", "Recife");
     await submitButton(page).click();
     assert.equal(await formNotice(page).innerText(), "Marque a autorização para concluir.");
     assert.deepEqual(await focused(), { id: "ps-consent", field: "", invalid: "true", described: "ps-notice" });
@@ -1238,10 +1302,10 @@ try {
       await waitStep(page, "Cadastro");
       if (wide) await page.addStyleTag({ content: WIDE_FONT });
       assert.equal(await noSideScroll(), true, `${label}: o formulário rola para o lado`);
-      await inside("#ps-cpf, .ps-chip, #ps-state, .ps-consent, .ps-form-note, #ps-register .ps-btn, #ps-title");
+      await inside("#ps-cpf, .ps-chip, #ps-state, #ps-city, .ps-consent, .ps-form-note, #ps-register .ps-btn, #ps-title");
       const chips = await page.locator(".ps-chip").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
       assert.ok(chips.every((tall) => tall >= 44), `${label}: opção com menos de 44 px de altura`);
-      const fonts = await page.locator("#ps-cpf, #ps-state").evaluateAll((nodes) => nodes.map((node) => parseFloat(getComputedStyle(node).fontSize)));
+      const fonts = await page.locator("#ps-cpf, #ps-state, #ps-city").evaluateAll((nodes) => nodes.map((node) => parseFloat(getComputedStyle(node).fontSize)));
       assert.ok(fonts.every((size) => size >= 16), `${label}: campo com fonte menor que 16 px faz o iPhone aproximar a tela`);
       // O botão de concluir e o Voltar ficam inteiros na tela ao chegar ao fim.
       await page.getByRole("link", { name: "Voltar" }).scrollIntoViewIfNeeded();
@@ -1306,6 +1370,92 @@ try {
     await submitButton(page).click();
     // Com o cadastro refeito, a pesquisa volta de onde parou.
     await waitStep(page, "Tela 2 de 4");
+  });
+
+  await scenario("atualização do cadastro e a conta: sessão vencida e saída da conta voltam para a entrada, cada uma com o seu motivo, e a conta em dia que entra segue para a pesquisa", async () => {
+    const toUpdate = async (server, options = {}) => {
+      const context = await newContext(server, { storedKey: GOOGLE_KEY, ...options });
+      const page = await open(context, surveyUrl(SURVEY));
+      await entryReady(page);
+      await page.locator("#ps-action").click();
+      await waitStep(page, "Atualização do cadastro");
+      return { context, page };
+    };
+
+    // A sessão vence com a atualização preenchida: a entrada, com o motivo, e a sessão morta sai do aparelho.
+    const server = createServer();
+    const renewed = `pms_${"r".repeat(43)}`;
+    server.outdated.set(GOOGLE_KEY, "RJ");
+    const { page } = await toUpdate(server);
+    assert.equal(await page.locator("#ps-title").innerText(), "Atualize seu cadastro");
+    assert.equal(await page.locator("#ps-state").inputValue(), "RJ", "o estado do cadastro vem preenchido");
+    assert.equal(await page.locator("#ps-cpf, #ps-register").count(), 0, "a atualização não pede o CPF de novo");
+    assert.equal(server.count("POST", "/draw"), 1);
+    await pickCity(page, "rio de j", "Rio de Janeiro");
+    await page.locator("#ps-consent").check();
+    server.revoked.add(GOOGLE_KEY);
+    server.session = renewed;
+    server.registered.add(renewed);
+    await updateButton(page).click();
+    await waitStep(page, "Entrar");
+    assert.equal(await formNotice(page).innerText(), "Sua sessão venceu. Entre de novo para continuar.");
+    assert.equal(await storedKey(page), null, "a sessão que o servidor não reconhece sai do aparelho");
+    assert.equal(server.count("POST", "/api/registration/update"), 1);
+    // A conta que entra está em dia: vai direto para a pesquisa, sem tela de atualização.
+    await page.locator("#ps-google #e2e-google").click();
+    await waitStep(page, "Tela 1 de 4");
+    assert.equal(server.last("/draw").key, renewed);
+    assert.equal(server.count("POST", "/api/registration/update"), 1, "nada da conta de antes é enviado na sessão da nova");
+    assert.equal(server.count("POST", "/api/registration"), 0);
+
+    // A pessoa sai da conta pelo menu com a atualização na tela: a entrada, com o motivo.
+    const second = createServer();
+    second.outdated.set(GOOGLE_KEY, "PE");
+    const { page: leaving } = await toUpdate(second);
+    await pickCity(leaving, "recif", "Recife");
+    await leaving.locator("#ps-consent").check();
+    await openMenu(leaving);
+    await leaving.locator('dialog.pm-menu[open] [data-menu="signout"]').click();
+    await leaving.locator("dialog.pm-menu[open] #e2e-google").waitFor();
+    await waitStep(leaving, "Entrar");
+    assert.equal(await formNotice(leaving).innerText(), "Você saiu da conta neste aparelho. Entre de novo para continuar.");
+    assert.equal(await leaving.locator("#ps-update").count(), 0);
+    assert.equal(await storedKey(leaving), null);
+    assert.equal(second.count("POST", "/api/registration/update"), 0);
+    // A mesma conta entra de novo, pelo botão do menu que ficou aberto: a
+    // atualização abre limpa, só com o estado do cadastro.
+    await leaving.locator("dialog.pm-menu[open] #e2e-google").click();
+    await waitStep(leaving, "Atualização do cadastro");
+    await leaving.waitForFunction(() => !document.querySelector("dialog.pm-menu").open);
+    assert.equal(await leaving.locator("#ps-state").inputValue(), "PE");
+    await cityReady(leaving);
+    assert.equal(await leaving.locator("#ps-city").inputValue(), "", "a cidade escolhida antes de sair não volta");
+    assert.equal(await leaving.locator("#ps-consent").isChecked(), false);
+    await pickCity(leaving, "recif", "Recife");
+    await leaving.locator("#ps-consent").check();
+    await updateButton(leaving).click();
+    await waitStep(leaving, "Tela 1 de 4");
+    assert.deepEqual(second.last("/api/registration/update").body, { state: "PE", city: cityCode("PE", "Recife"), consent: true, consentVersion: CONSENT_VERSION });
+    assert.equal(second.last("/api/registration/update").key, GOOGLE_KEY);
+    assert.equal(second.last("/api/registration/update").search, "", "nada vai no endereço");
+    assert.equal(second.outdated.size, 0);
+
+    // Outra aba troca a conta do aparelho por uma em dia, com a atualização
+    // preenchida: esta aba segue para a pesquisa da conta nova, sem enviar nada.
+    const third = createServer();
+    const other = `pms_${"b".repeat(43)}`;
+    third.outdated.set(GOOGLE_KEY, "BA");
+    third.registered.add(other);
+    const { context, page: swapped } = await toUpdate(third);
+    await pickCity(swapped, "salv", "Salvador");
+    await swapped.locator("#ps-consent").check();
+    const helper = await context.newPage();
+    await helper.goto(new URL("robots.txt", appUrl).href);
+    await helper.evaluate(([name, key]) => localStorage.setItem(name, key), [IDENTITY_KEY, other]);
+    await waitStep(swapped, "Tela 1 de 4");
+    assert.equal(third.last("/draw").key, other);
+    assert.equal(third.count("POST", "/api/registration/update"), 0, "a atualização de uma conta não é enviada na sessão de outra");
+    assert.equal(third.outdated.has(GOOGLE_KEY), true);
   });
 
   await scenario("o resultado oferece continuar votando e as outras pesquisas, sem \"Ir para o início\"", async () => {
@@ -1373,12 +1523,14 @@ try {
         "Um CPF, uma pessoa: todas as suas rodadas contam como a resposta de uma pessoa só.",
       );
       assert.doesNotMatch(await page.locator(".ps-list").innerText(), /responde uma vez/);
-      // A nota fala do perfil que a própria pessoa liga (ICM 76, #354).
+      // A nota fala do perfil que a própria pessoa liga (ICM 76, #354) e, desde
+      // o aceite novo (ICM 88, #377), do que aparece em público e da leitura
+      // por pessoa que a equipe pode fazer.
       assert.equal(
         await page.locator(".pm-note").innerText(),
-        "Do PoliMatch só sai o resultado somado. A sua escolha só aparece no perfil que você ligar, e só nas pesquisas que marcar. Do CPF guardamos só um código, nunca o número.",
+        "Em público aparecem só o resultado somado e o perfil que você ligar. A equipe pode analisar as respostas por pessoa. Do CPF fica só um código, nunca o número.",
       );
-      assert.match(await page.locator(".pm-note").innerText(), /Do CPF guardamos só um código, nunca o número/);
+      assert.match(await page.locator(".pm-note").innerText(), /Do CPF fica só um código, nunca o número/);
       assert.equal(await fits(page), true, `${width}×${height}: a página cabe sem rolar`);
       const action = page.locator(".ps-stack a.ps-btn");
       assert.equal(await action.innerText(), "Responder a pesquisa");
@@ -3145,6 +3297,8 @@ try {
     assert.equal(await profileTitle(page), "Meu perfil", "sem nome de perfil ainda");
     assert.equal(await page.locator("#pf-state").innerText(), "Perfil desligado");
     assert.equal(await page.locator("#pf-preview").innerText(), "Prévia. Ninguém vê o seu perfil enquanto ele estiver desligado.");
+    // Desde o aceite novo (ICM 88, #377) a frase fala do que aparece em público.
+    assert.equal(await page.locator("main .ps-hint").first().innerText(), "Em público, ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar.");
     assert.equal(await page.locator(".ps-me .ps-profile-grid").count(), 0, "nada marcado, nada na prévia");
     assert.equal(await page.getByRole("link", { name: "Ver como os outros veem" }).count(), 0);
     assert.equal(await page.title(), "Meu perfil — PoliMatch");

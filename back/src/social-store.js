@@ -18,7 +18,7 @@ import {
   validateSuggestionTap,
 } from "../../shared/social.js";
 import { personResult, photoSurveyStore, surveyPeople } from "./photo-survey-store.js";
-import { hasCpfRegistration, registrationRequiredError } from "./registration-store.js";
+import { cpfRegistrationStatus, hasCpfRegistration, registrationRequiredError } from "./registration-store.js";
 
 // Parte social do protótipo (ICM 80, #358, decisão 0010): seguir, pesquisas
 // criadas pela pessoa com fotos dela, denúncia, feed, insights, atividade,
@@ -239,6 +239,9 @@ export function socialStore({
   surveys = PHOTO_SURVEYS,
   randomInt = cryptoRandomInt,
   hasRegistration = hasCpfRegistration,
+  // O que o sorteio da pesquisa criada diz do cadastro (ICM 88, #377): `null`
+  // sem cadastro. Quem troca `hasRegistration` num teste troca este junto.
+  registrationStatus = cpfRegistrationStatus,
 }) {
   const instant = (now) => (now instanceof Date ? now : clock());
 
@@ -471,13 +474,16 @@ export function socialStore({
       surveys: [definition],
       randomInt,
       requireRegistration: async (client, playerId) => {
-        if (!(await hasRegistration(client, playerId))) throw registrationRequiredError();
+        const registration = await registrationStatus(client, playerId);
+        if (!registration) throw registrationRequiredError();
         const viewer = await accountOf(client, playerId);
         // Quem criou também responde (ICM 84, #369), com as mesmas regras. As
         // respostas dela ficam fora dos insights e das respostas das últimas
         // 24 h do feed: ver `surveyInsights` e `responsesSince`.
         const { row: current } = await visibleSurvey(client, viewer, surveyId);
         if (current.status !== "active") throw surveyNotFound();
+        // Segue para o sorteio, que diz se o cadastro está em dia (ICM 88, #377).
+        return registration;
       },
     });
     return { row, engine };

@@ -214,6 +214,18 @@ test("Como funciona fala do duelo de duas fotos, do pular e do superlike (ICM 83
   assert.doesNotMatch(page, /confirma/);
 });
 
+// O aceite de 05/12/2026 (ICM 88, #377) diz que a equipe pode analisar as
+// respostas por pessoa. Os textos que falam de quem vê as escolhas passam a
+// falar do que aparece em público.
+test("Como funciona e Meu perfil falam do que aparece em público, sem prometer que ninguém vê as escolhas (ICM 88)", () => {
+  const page = readFileSync(new URL("../como-funciona.html", import.meta.url), "utf8");
+  assert.ok(page.includes('<p class="pm-note">Em público aparecem só o resultado somado e o perfil que você ligar. A equipe pode analisar as respostas por pessoa. Do CPF fica só um código, nunca o número.</p>'));
+  assert.doesNotMatch(page, /só sai o resultado somado/);
+  const myPage = readFileSync(new URL("./my-profile-page.js", import.meta.url), "utf8");
+  assert.ok(myPage.includes('"Em público, ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar."'));
+  assert.doesNotMatch(myPage, /"Ninguém vê as suas escolhas/);
+});
+
 test("pesquisa concluída pela pessoa: no feed fica Concluída e só leva ao resultado", async () => {
   const { feedEntries, profileState, feedHref } = await import("./profile-view.js");
   const { PHOTO_SURVEYS } = await import("../../shared/photo-survey.js");
