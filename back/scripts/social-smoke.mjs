@@ -9,7 +9,7 @@ import { SOCIAL_PHOTO_MAX_BYTES, createdPhotoSurvey } from "../../shared/social.
 import { createApprovedTestRegistry } from "../test-support/editorial-fixtures.js";
 import { requireDisposableDatabase } from "../test-support/disposable-db.js";
 import { cpfPseudonym } from "../src/registration-store.js";
-import { CREATED_SURVEYS_PER_DAY, PENDING_PHOTO_LIMIT, SOCIAL_MIGRATION_ID } from "../src/social-store.js";
+import { CREATED_SURVEYS_PER_DAY, PENDING_PHOTO_LIMIT, SOCIAL_MIGRATION_ID, SUGGESTION_TAPS_DAILY_MAX, SUGGESTION_TAPS_MIGRATION_ID } from "../src/social-store.js";
 import { createTopicStore } from "../src/topic-store.js";
 
 // Parte social (ICM 80, #358, decisão 0010) contra um PostgreSQL de verdade.
@@ -98,6 +98,7 @@ async function answer(account, surveyId, rounds = 1, offset = 0) {
 
 try {
   assert.equal(await count("schema_migrations", "WHERE id = $1", [SOCIAL_MIGRATION_ID]), 1);
+  assert.equal(await count("schema_migrations", "WHERE id = $1", [SUGGESTION_TAPS_MIGRATION_ID]), 1);
 
   const ana = await newAccount({ handle: handleOf("ana") });
   const bruno = await newAccount({ handle: handleOf("bruno") });
@@ -448,19 +449,114 @@ try {
   assert.equal(sorteio.survey.id, POLITICS.id);
   assert.deepEqual(sorteio.draw.groups.map((group) => group.length), Array(8).fill(2));
 
+  // --- Toque em sugestão da faixa "A seguir" (ICM 87, #375): só grava ---
+  const playerOf = async (subject) => (await audit.query("SELECT player_id FROM player_identities WHERE provider = 'google' AND subject = $1", [subject])).rows[0].player_id;
+  const tapsOf = async (playerId) => (await audit.query(`SELECT player_id, from_survey_id, to_survey_id, shown_ids, position, tapped_at
+    FROM survey_suggestion_taps WHERE player_id = $1 ORDER BY id`, [playerId])).rows;
+  const brunoPlayer = await playerOf(bruno.subject);
+  // O que as outras tabelas tinham antes: o toque não muda nenhuma delas.
+  const untouched = ["photo_survey_responses", "photo_survey_round_responses", "photo_survey_draws", "created_surveys", "social_events", "social_follows", "profile_surveys"];
+  const totalsBefore = [];
+  for (const table of untouched) totalsBefore.push(await count(table));
+  const feedBefore = await store.feed(bruno.token);
+  const shown = [third.id, POLITICS_TWO.id, "famosos-01"];
+  const tap = { recoveryKey: bruno.token, fromSurveyId: POLITICS.id, toSurveyId: third.id, shownIds: shown, position: 0 };
+  assert.deepEqual(await store.suggestionTap(tap), { ok: true });
+  const [savedTap] = await tapsOf(brunoPlayer);
+  assert.deepEqual([savedTap.player_id, savedTap.from_survey_id, savedTap.to_survey_id, savedTap.shown_ids, savedTap.position, savedTap.tapped_at.toISOString()],
+    [brunoPlayer, POLITICS.id, third.id, shown, 0, now.toISOString()], "quem tocou, de onde saiu, para onde foi, o que havia na faixa, a posição e a hora");
+  // De uma criada para uma do site, na última posição.
+  advance(1);
+  assert.deepEqual(await store.suggestionTap({ ...tap, fromSurveyId: third.id, toSurveyId: "famosos-01", shownIds: [POLITICS.id, "famosos-01"], position: 1 }), { ok: true });
+  // A pesquisa criada vale em qualquer estado: de uma apagada para uma tirada do ar.
+  assert.deepEqual(await store.suggestionTap({ ...tap, fromSurveyId: second.id, toSurveyId: first.id, shownIds: [first.id] }), { ok: true });
+  assert.deepEqual((await tapsOf(brunoPlayer)).map((row) => [row.from_survey_id, row.to_survey_id, row.shown_ids, row.position]), [
+    [POLITICS.id, third.id, shown, 0],
+    [third.id, "famosos-01", [POLITICS.id, "famosos-01"], 1],
+    [second.id, first.id, [first.id], 0],
+  ]);
+  // Só grava quem entrou com Google e fez o cadastro, como nas outras rotas
+  // que pedem cadastro: o visitante e a conta sem cadastro são recusados, e
+  // nada é gravado. Sem sessão, também não.
+  const tapsOfBruno = await count("survey_suggestion_taps");
+  await rejectsWith(store.suggestionTap({ ...tap, recoveryKey: visitor.recoveryKey }), 403, "CPF_REGISTRATION_REQUIRED");
+  await rejectsWith(store.suggestionTap({ ...tap, recoveryKey: semCadastro.token }), 403, "CPF_REGISTRATION_REQUIRED");
+  await assert.rejects(store.suggestionTap({ ...tap, recoveryKey: "pms_sessao-que-nao-existe" }), (error) => error.status === 401);
+  await assert.rejects(store.suggestionTap({ ...tap, recoveryKey: "" }), (error) => error.status === 401);
+  assert.equal(await count("survey_suggestion_taps"), tapsOfBruno, "sem cadastro ou sem sessão, nada é gravado");
+  // Toque inválido: corpo fora do contrato e pesquisa que não existe. Nada é gravado.
+  const tapsBefore = await count("survey_suggestion_taps");
+  const unknown = randomUUID();
+  for (const [change, reason] of [
+    [{ fromSurveyId: undefined }, "from"],
+    [{ fromSurveyId: "Política 2026" }, "from"],
+    [{ fromSurveyId: unknown }, "from"],
+    [{ fromSurveyId: "pesquisa-que-nao-existe" }, "from"],
+    [{ toSurveyId: POLITICS.id }, "to"],
+    [{ toSurveyId: unknown, shownIds: [unknown] }, "to"],
+    [{ toSurveyId: "pesquisa-que-nao-existe", shownIds: ["pesquisa-que-nao-existe"] }, "to"],
+    [{ shownIds: [] }, "shown"],
+    [{ shownIds: [third.id, third.id] }, "shown"],
+    [{ shownIds: [third.id, POLITICS.id] }, "shown"],
+    [{ shownIds: Array.from({ length: 13 }, (_, index) => (index ? `pesquisa-${index}` : third.id)) }, "shown"],
+    [{ shownIds: "famosos-01" }, "shown"],
+    [{ position: 1 }, "position"],
+    [{ position: -1 }, "position"],
+    [{ position: "0" }, "position"],
+    [{ position: 0.5 }, "position"],
+  ]) {
+    await rejectsWith(store.suggestionTap({ ...tap, ...change }), 400, "SOCIAL_SUGGESTION_INVALID", { reason });
+  }
+  assert.equal(await count("survey_suggestion_taps"), tapsBefore, "nenhuma recusa grava");
+  // O banco segura o jogador mesmo sem passar pelo store.
+  await assert.rejects(audit.query("INSERT INTO survey_suggestion_taps (player_id, from_survey_id, to_survey_id, shown_ids, position) VALUES ($1, 'a', 'b', '{b}', 0)", [randomUUID()]), (error) => error.code === "23503");
+  // O toque é dado de interesse, não é voto: nenhuma outra tabela mudou, e o feed é o mesmo.
+  const totalsAfter = [];
+  for (const table of untouched) totalsAfter.push(await count(table));
+  assert.deepEqual(totalsAfter, totalsBefore);
+  assert.deepEqual(await store.feed(bruno.token), feedBefore);
+  // Teto: 200 toques guardados por jogador a cada 24 horas. Acima disso a
+  // resposta é a mesma e nada é gravado; o teto é de cada jogador.
+  const tapper = await newAccount();
+  const tapperPlayer = await playerOf(tapper.subject);
+  for (let index = 0; index < SUGGESTION_TAPS_DAILY_MAX; index += 1) {
+    assert.deepEqual(await store.suggestionTap({ ...tap, recoveryKey: tapper.token }), { ok: true });
+  }
+  assert.equal(await count("survey_suggestion_taps", "WHERE player_id = $1", [tapperPlayer]), SUGGESTION_TAPS_DAILY_MAX);
+  advance(1);
+  assert.deepEqual(await store.suggestionTap({ ...tap, recoveryKey: tapper.token }), { ok: true });
+  assert.deepEqual(await Promise.all([0, 1, 2].map(() => store.suggestionTap({ ...tap, recoveryKey: tapper.token }))), [{ ok: true }, { ok: true }, { ok: true }]);
+  assert.equal(await count("survey_suggestion_taps", "WHERE player_id = $1", [tapperPlayer]), SUGGESTION_TAPS_DAILY_MAX, "acima do teto, nada é gravado");
+  assert.deepEqual(await store.suggestionTap(tap), { ok: true });
+  assert.equal(await count("survey_suggestion_taps", "WHERE player_id = $1", [brunoPlayer]), 4, "o teto de um jogador não segura o outro");
+  // Passadas 24 horas dos toques de antes, volta a gravar.
+  advance(24 * 60);
+  assert.deepEqual(await store.suggestionTap({ ...tap, recoveryKey: tapper.token }), { ok: true });
+  assert.equal(await count("survey_suggestion_taps", "WHERE player_id = $1", [tapperPlayer]), SUGGESTION_TAPS_DAILY_MAX + 1);
+  // Dois toques ao mesmo tempo, na beira do teto: só um cabe.
+  const edge = await newAccount();
+  const edgePlayer = await playerOf(edge.subject);
+  await audit.query(`INSERT INTO survey_suggestion_taps (player_id, from_survey_id, to_survey_id, shown_ids, position, tapped_at)
+    SELECT $1, $2, $3, $4, 0, $5 FROM generate_series(1, $6)`, [edgePlayer, POLITICS.id, third.id, [third.id], now, SUGGESTION_TAPS_DAILY_MAX - 1]);
+  await Promise.all([0, 1, 2].map(() => store.suggestionTap({ ...tap, recoveryKey: edge.token })));
+  assert.equal(await count("survey_suggestion_taps", "WHERE player_id = $1", [edgePlayer]), SUGGESTION_TAPS_DAILY_MAX, "em disputa, o teto não é furado");
+
   // --- Um segundo boot no mesmo banco não falha nem perde nada ---
   const surveysBefore = await count("created_surveys");
+  const tapsStored = await count("survey_suggestion_taps");
   const restarted = createTopicStore(connection, options);
   try {
     await restarted.init();
     assert.equal(await count("created_surveys"), surveysBefore);
+    assert.equal(await count("survey_suggestion_taps"), tapsStored, "os toques guardados ficam");
     assert.equal((await restarted.socialProfile(bruno.token, ana.handle)).relation, "following");
   } finally {
     await restarted.close();
   }
   assert.equal(await count("schema_migrations", "WHERE id = $1", [SOCIAL_MIGRATION_ID]), 1);
+  assert.equal(await count("schema_migrations", "WHERE id = $1", [SUGGESTION_TAPS_MIGRATION_ID]), 1);
 
-  console.log("Smoke social aprovado: fotos com tipo pelos bytes e teto de 2 MB, criar com 4 a 20 fotos da própria conta, seguir público na hora e privado com pedido, aceitar, recusar e virar público, responder a criada com a regra do site, insights só para quem criou com ranking em blocos de 5, fixar até 3, perfil, busca, sugestões, feed na ordem da escolha 7 e paginado, atividade, denunciar, tirar do ar, apagar, limites, disputa e segundo boot.");
+  console.log("Smoke social aprovado: fotos com tipo pelos bytes e teto de 2 MB, criar com 4 a 20 fotos da própria conta, seguir público na hora e privado com pedido, aceitar, recusar e virar público, responder a criada com a regra do site, insights só para quem criou com ranking em blocos de 5, fixar até 3, perfil, busca, sugestões, feed na ordem da escolha 7 e paginado, atividade, denunciar, tirar do ar, apagar, limites, disputa, toque em sugestão (gravado, só com cadastro, inválido, teto por jogador) e segundo boot.");
 } finally {
   await audit.end();
   await store.close();

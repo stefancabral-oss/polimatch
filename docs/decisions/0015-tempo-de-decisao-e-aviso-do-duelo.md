@@ -7,8 +7,9 @@
   engajamento, e ficam para ele rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 86] #373
-- Estado: em 05/12/2026, em PR. Merge e publicação seguem a autorização
-  permanente de 03/12/2026 (CI verde, mescla, publica).
+- Estado: mesclado e publicado em 05/12/2026 (PR #374, `main` em
+  `d4b054b`), pela autorização permanente de 03/12/2026 (CI verde, mescla,
+  publica).
 - Completa a [decisão 0014](0014-duelo-esperto.md) e vale no modo protótipo
   da [decisão 0010](0010-prototipo-social-como-instagram.md).
 

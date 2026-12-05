@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SOCIAL_PHOTO_MAX_BYTES } from "../../shared/social.js";
 import { createHttpApp } from "./http-app.js";
-import { checkPhotoUpload } from "./social-store.js";
+import { SUGGESTION_TAPS_DAILY_MAX, SUGGESTION_TAPS_MIGRATION_ID, checkPhotoUpload, installSocialSchema, socialStore } from "./social-store.js";
 
 // Rotas da parte social (ICM 80, #358): o store é um espião. O SQL e as
 // regras de quem vê o quê são provados em back/scripts/social-smoke.mjs.
@@ -38,6 +38,7 @@ const ROUTES = [
   ["GET", `/api/social/surveys/${SURVEY}/result`, "createdSurveyResult"],
   ["GET", "/api/feed", "feed"],
   ["GET", "/api/social/activity", "activity"],
+  ["POST", "/api/social/suggestion-taps", "suggestionTap"],
 ];
 
 function spyStore(overrides = {}) {
@@ -143,6 +144,11 @@ test("com sessão: cada rota chama o store com a chave, os parâmetros e só os 
       [["GET", "/api/feed?cursor=20&limit=10"], 200, ["feed", "pms_sessao", { cursor: "20", limit: "10", now: NOW }]],
       [["GET", "/api/feed"], 200, ["feed", "pms_sessao", { cursor: undefined, limit: undefined, now: NOW }]],
       [["GET", "/api/social/activity?before=2026-12-01T00:00:00.000Z"], 200, ["activity", "pms_sessao", { before: "2026-12-01T00:00:00.000Z" }]],
+      // Toque em sugestão (ICM 87): só os quatro campos do contrato, como vieram.
+      [["POST", "/api/social/suggestion-taps", { json: { fromSurveyId: "politica-2026-01", toSurveyId: SURVEY, shownIds: [SURVEY, "famosos-01"], position: 0, playerId: "outro", tappedAt: "2000-01-01", ...extra } }], 200,
+        ["suggestionTap", { recoveryKey: "pms_sessao", fromSurveyId: "politica-2026-01", toSurveyId: SURVEY, shownIds: [SURVEY, "famosos-01"], position: 0, now: NOW }]],
+      [["POST", "/api/social/suggestion-taps"], 200,
+        ["suggestionTap", { recoveryKey: "pms_sessao", fromSurveyId: undefined, toSurveyId: undefined, shownIds: undefined, position: undefined, now: NOW }]],
     ];
     for (const [[method, path, init = {}], status, call] of expectations) {
       calls.length = 0;
@@ -237,4 +243,179 @@ test("checkPhotoUpload: tipo declarado, vazio, teto e tipo pelos bytes", () => {
   refuses({ type: "image/jpeg", bytes: "texto" }, 400, "SOCIAL_PHOTO_EMPTY");
   refuses({ type: "image/jpeg", bytes: Buffer.concat([JPEG, Buffer.alloc(SOCIAL_PHOTO_MAX_BYTES)]) }, 413, "SOCIAL_PHOTO_TOO_LARGE");
   refuses({ type: "image/webp", bytes: JPEG }, 415, "SOCIAL_PHOTO_TYPE_INVALID");
+});
+
+// --- Toque em sugestão (ICM 87, #375, decisão 0016) ---
+
+// Um banco de mentira só para o toque: guarda o que foi gravado e responde
+// às consultas que `suggestionTap` faz. O SQL de verdade é provado no smoke.
+function tapDb({ created = [SURVEY], playerId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" } = {}) {
+  // `google` são os jogadores com conta Google; `registered`, os com cadastro.
+  const db = { taps: [], statements: [], playerId, committed: 0, rolledBack: 0, google: new Set([playerId]), registered: new Set([playerId]) };
+  const client = {
+    async query(sql, values = []) {
+      db.statements.push(sql.trim().split(/\s+/).slice(0, 4).join(" "));
+      if (sql === "BEGIN") return { rows: [] };
+      if (sql === "COMMIT") { db.committed += 1; return { rows: [] }; }
+      if (sql === "ROLLBACK") { db.rolledBack += 1; return { rows: [] }; }
+      if (sql.includes("FROM player_identities")) return { rows: db.google.has(values[0]) ? [{ provider: "google", subject: `sub-${values[0]}` }] : [] };
+      if (sql.includes("FROM created_surveys")) return { rows: values[0].filter((id) => created.includes(id)).map((id) => ({ id })) };
+      if (sql.includes("pg_advisory_xact_lock")) return { rows: [] };
+      if (sql.includes("count(*)") && sql.includes("FROM survey_suggestion_taps")) {
+        return { rows: [{ total: db.taps.filter((tap) => tap.playerId === values[0] && tap.at > values[1]).length }] };
+      }
+      if (sql.includes("INSERT INTO survey_suggestion_taps")) {
+        const [player, from, to, shown, position, at] = values;
+        db.taps.push({ playerId: player, from, to, shown, position, at });
+        return { rows: [], rowCount: 1 };
+      }
+      throw new Error(`consulta não esperada: ${sql}`);
+    },
+    release() {},
+  };
+  db.pool = { connect: async () => client };
+  return db;
+}
+
+const tapStore = (db, { findPlayer } = {}) => socialStore({
+  pool: db.pool,
+  findPlayer: findPlayer || (async (_client, key) => {
+    if (key !== "pms_sessao") throw Object.assign(new Error("sessão de jogador obrigatória"), { status: 401, code: "PLAYER_SESSION_REQUIRED" });
+    return { id: db.playerId };
+  }),
+  hasRegistration: async (_client, playerId) => db.registered.has(playerId),
+  clock: () => NOW,
+});
+
+const TAP = { recoveryKey: "pms_sessao", fromSurveyId: "politica-2026-01", toSurveyId: SURVEY, shownIds: [SURVEY, "famosos-01", "politica-2026-02"], position: 0 };
+const refusedTap = (promise, reason) => assert.rejects(promise, (error) => {
+  assert.deepEqual([error.status, error.code, error.current], [400, "SOCIAL_SUGGESTION_INVALID", { reason }]);
+  return true;
+});
+
+test("toque em sugestão: grava quem tocou, de onde saiu, para onde foi, o que havia na faixa e a posição", async () => {
+  const db = tapDb();
+  const store = tapStore(db);
+  assert.deepEqual(await store.suggestionTap(TAP), { ok: true });
+  assert.deepEqual(db.taps, [{ playerId: db.playerId, from: "politica-2026-01", to: SURVEY, shown: TAP.shownIds, position: 0, at: NOW }]);
+  // De uma criada para uma do site, na última posição, com a hora que a rota passou.
+  const later = new Date(NOW.getTime() + 60_000);
+  assert.deepEqual(await store.suggestionTap({ ...TAP, fromSurveyId: SURVEY, toSurveyId: "famosos-01", shownIds: ["politica-2026-02", "famosos-01"], position: 1, now: later }), { ok: true });
+  assert.deepEqual(db.taps[1], { playerId: db.playerId, from: SURVEY, to: "famosos-01", shown: ["politica-2026-02", "famosos-01"], position: 1, at: later });
+  assert.equal(db.committed, 2);
+  // Só escreve na tabela do toque: nenhuma outra tabela é alterada.
+  assert.deepEqual(db.statements.filter((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql)), ["INSERT INTO survey_suggestion_taps (player_id,", "INSERT INTO survey_suggestion_taps (player_id,"]);
+});
+
+test("toque em sugestão: corpo fora do contrato é recusado antes de tocar o banco", async () => {
+  const db = tapDb();
+  const store = tapStore(db);
+  for (const [change, reason] of [
+    [{ fromSurveyId: undefined }, "from"],
+    [{ fromSurveyId: "Política 2026" }, "from"],
+    [{ toSurveyId: "politica-2026-01" }, "to"],
+    [{ toSurveyId: 7 }, "to"],
+    [{ shownIds: [] }, "shown"],
+    [{ shownIds: [SURVEY, SURVEY] }, "shown"],
+    [{ shownIds: [SURVEY, "politica-2026-01"] }, "shown"],
+    [{ shownIds: Array.from({ length: 13 }, (_, index) => (index ? `pesquisa-${index}` : SURVEY)) }, "shown"],
+    [{ position: 1 }, "position"],
+    [{ position: "0" }, "position"],
+    [{ position: 0.5 }, "position"],
+    [{ position: undefined }, "position"],
+  ]) {
+    await refusedTap(store.suggestionTap({ ...TAP, ...change }), reason);
+  }
+  await refusedTap(store.suggestionTap(), "from");
+  assert.deepEqual([db.statements, db.taps], [[], []], "nada chegou ao banco");
+});
+
+test("toque em sugestão: só de quem entrou com Google e fez o cadastro; visitante e conta sem cadastro não gravam", async () => {
+  const VISITOR = "cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const NO_CPF = "dddddddd-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const db = tapDb();
+  db.google.add(NO_CPF);
+  const players = { pm2_visitante: VISITOR, pms_sem_cadastro: NO_CPF, pms_sessao: db.playerId };
+  const store = tapStore(db, { findPlayer: async (_client, key) => ({ id: players[key] }) });
+  // A mesma recusa das outras rotas que pedem cadastro.
+  const refused = (key) => assert.rejects(store.suggestionTap({ ...TAP, recoveryKey: key }), (error) => {
+    assert.deepEqual([error.status, error.code], [403, "CPF_REGISTRATION_REQUIRED"], key);
+    return true;
+  });
+  await refused("pm2_visitante");
+  await refused("pms_sem_cadastro");
+  assert.deepEqual(db.taps, [], "nenhuma das duas recusas grava");
+  assert.equal(db.rolledBack, 2);
+  // Cadastro sem conta Google (não acontece pelo aplicativo): também não grava.
+  db.registered.add(VISITOR);
+  await refused("pm2_visitante");
+  assert.deepEqual(db.taps, []);
+  assert.deepEqual(await store.suggestionTap(TAP), { ok: true });
+  assert.equal(db.taps.length, 1);
+});
+
+test("toque em sugestão: pede sessão, e as duas pesquisas precisam existir (do site ou criada)", async () => {
+  const db = tapDb();
+  const store = tapStore(db);
+  await assert.rejects(store.suggestionTap({ ...TAP, recoveryKey: "pms_outra" }), (error) => error.status === 401 && error.code === "PLAYER_SESSION_REQUIRED");
+  const UNKNOWN = "99999999-2222-4333-8444-555555555555";
+  // Id no formato certo de uma pesquisa que não existe: criada ou do site, na saída ou na chegada.
+  await refusedTap(store.suggestionTap({ ...TAP, toSurveyId: UNKNOWN, shownIds: [UNKNOWN] }), "to");
+  await refusedTap(store.suggestionTap({ ...TAP, fromSurveyId: UNKNOWN }), "from");
+  await refusedTap(store.suggestionTap({ ...TAP, toSurveyId: "pesquisa-que-nao-existe", shownIds: ["pesquisa-que-nao-existe"] }), "to");
+  await refusedTap(store.suggestionTap({ ...TAP, fromSurveyId: "pesquisa-que-nao-existe" }), "from");
+  assert.deepEqual(db.taps, []);
+  assert.equal(db.rolledBack, 5);
+  // O que mais havia na faixa não é conferido no banco: só a saída e a chegada.
+  assert.deepEqual(await store.suggestionTap({ ...TAP, shownIds: [SURVEY, UNKNOWN, "pesquisa-que-nao-existe"] }), { ok: true });
+  assert.equal(db.taps.length, 1);
+});
+
+test("toque em sugestão: acima do teto do dia a resposta é a mesma e nada é gravado; passadas 24 horas, volta a gravar", async () => {
+  const db = tapDb();
+  const store = tapStore(db);
+  const minute = (count) => new Date(NOW.getTime() + count * 60_000);
+  for (let count = 0; count < SUGGESTION_TAPS_DAILY_MAX; count += 1) {
+    assert.deepEqual(await store.suggestionTap({ ...TAP, now: minute(count) }), { ok: true });
+  }
+  assert.equal(db.taps.length, SUGGESTION_TAPS_DAILY_MAX);
+  assert.deepEqual(await store.suggestionTap({ ...TAP, now: minute(SUGGESTION_TAPS_DAILY_MAX) }), { ok: true });
+  assert.equal(db.taps.length, SUGGESTION_TAPS_DAILY_MAX, "o toque acima do teto não é gravado");
+  // O teto é de cada jogador: outro jogador grava.
+  const OTHER = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  db.google.add(OTHER);
+  db.registered.add(OTHER);
+  const other = tapStore(db, { findPlayer: async () => ({ id: OTHER }) });
+  assert.deepEqual(await other.suggestionTap({ ...TAP, now: minute(SUGGESTION_TAPS_DAILY_MAX) }), { ok: true });
+  assert.equal(db.taps.length, SUGGESTION_TAPS_DAILY_MAX + 1);
+  // 24 horas depois do primeiro toque, ele sai da conta e cabe mais um.
+  assert.deepEqual(await store.suggestionTap({ ...TAP, now: new Date(minute(0).getTime() + 24 * 60 * 60 * 1000) }), { ok: true });
+  assert.equal(db.taps.filter((tap) => tap.playerId === db.playerId).length, SUGGESTION_TAPS_DAILY_MAX + 1);
+});
+
+test("a tabela do toque nasce na subida da API, com migração própria, sem alterar tabela que já existia", async () => {
+  const statements = [];
+  await installSocialSchema({ query: async (sql) => { statements.push(sql); } });
+  const sql = statements.join("\n");
+  assert.equal(SUGGESTION_TAPS_MIGRATION_ID, "2026-12-05-survey-suggestion-taps-v1");
+  const table = sql.match(/CREATE TABLE IF NOT EXISTS survey_suggestion_taps \(([^;]*)\);/);
+  assert.ok(table, "a tabela é criada só se não existe");
+  assert.deepEqual(table[1].split(",\n").map((line) => line.trim()), [
+    "id bigserial PRIMARY KEY",
+    "player_id uuid NOT NULL REFERENCES anonymous_players(id)",
+    "from_survey_id text NOT NULL",
+    "to_survey_id text NOT NULL",
+    "shown_ids text[] NOT NULL",
+    "position smallint NOT NULL",
+    "tapped_at timestamptz NOT NULL DEFAULT now()",
+  ]);
+  assert.ok(sql.includes("CREATE INDEX IF NOT EXISTS survey_suggestion_taps_player_idx ON survey_suggestion_taps (player_id, tapped_at);"));
+  assert.deepEqual(sql.match(/\('20\d\d-\d\d-\d\d-[a-z0-9-]+'\)/g), ["('2026-12-02-social-v1')", "('2026-12-05-survey-suggestion-taps-v1')"], "a migração social de antes segue registrada, e a do toque vem depois");
+  // As alterações de tabela são as três de antes (ICM 80): o toque não muda tabela que já existia.
+  assert.deepEqual(sql.match(/ALTER TABLE[^;]*;/g), [
+    "ALTER TABLE profile_settings ADD COLUMN IF NOT EXISTS private boolean NOT NULL DEFAULT false;",
+    "ALTER TABLE profile_surveys ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;",
+    "ALTER TABLE profile_surveys ADD COLUMN IF NOT EXISTS pinned_at timestamptz;",
+  ]);
+  assert.doesNotMatch(sql, /DROP TABLE|DROP COLUMN|ALTER COLUMN|RENAME|TRUNCATE|DELETE FROM|UPDATE\s+\w+\s+SET/);
 });

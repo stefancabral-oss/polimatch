@@ -1,0 +1,84 @@
+{
+  "checkedAt": "2026-12-05",
+  "issues": [375],
+  "stage": "87_sugestoes_embaixo_do_duelo",
+  "base": "main em d4b054b",
+  "decision": "docs/decisions/0016-sugestoes-embaixo-do-duelo.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "newRoutes": [
+    "POST /api/social/suggestion-taps (sessão de quem entrou com Google e fez o cadastro com CPF; sem sessão 401; visitante ou conta sem cadastro 403 CPF_REGISTRATION_REQUIRED, sem gravar; corpo { fromSurveyId, toSurveyId, shownIds, position }; resposta { ok: true }; fora do contrato, 400 SOCIAL_SUGGESTION_INVALID; acima de 200 toques por jogador em 24 h responde igual e não grava; nenhuma rota lê o que é gravado)"
+  ],
+  "changedRoutes": [],
+  "migration": "2026-12-05-survey-suggestion-taps-v1: tabela nova survey_suggestion_taps (id bigserial, player_id uuid NOT NULL REFERENCES anonymous_players(id), from_survey_id text, to_survey_id text, shown_ids text[], position smallint, tapped_at timestamptz DEFAULT now()) e índice em (player_id, tapped_at); só aditiva, nenhuma tabela de antes muda",
+  "tests": {
+    "ranBy": "o agente que construiu rodou tudo de novo com o código final, depois das correções da revisão, em 05/12/2026, em macOS",
+    "shared": "197 de 197",
+    "app": "331 de 331",
+    "back": "389 de 389",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4173, API simulada",
+      "chromium": { "photo-duel": 26, "social": 14, "photo-survey": 46, "site-shell": 67, "client-error-report": "passou" },
+      "webkit": { "photo-duel": 26, "social": 14, "photo-survey": 46, "site-shell": 67, "client-error-report": "passou" },
+      "stripScenarios": "onze em photo-duel.mjs (14 a 24) e um em social.mjs",
+      "addedAfterReview": "cinco em photo-duel.mjs: leitura do feed a caminho (trocar de pesquisa antes de o feed chegar, reabrir a mesma pesquisa, a capa que pede por cima); foto de capa que falha pedida uma vez só; toque com tecla ou com o botão do meio não manda nada; a faixa que sai e volta acha a fila onde estava; erro no código da faixa não para o duelo. Refeitos: o da faixa (nove telas, com e sem aviso), o da lista vazia (a medida de sempre nas nove telas) e o da lista que chega depois (a barra de botões no mesmo lugar, com itens, com a leitura falhando, vazia e em tela sem lugar). Em social.mjs, a parte do título comprido."
+    },
+    "photoSize": {
+      "how": "medido no E2E em Chromium, com a barra de abas; aviso é o de sem conexão; 'spare' é a altura da moldura menos a altura da tela do duelo sem a faixa, e a faixa pede 64 px; 'withStripLogic' é a tela como a pessoa vê, 'nodeRemoved' a mesma tela com o nó da faixa tirado, 'visitWithoutStrip' uma visita em que a faixa nunca existiu; o WebKit passa pelas mesmas conferências de tamanho igual e de página sem rolar",
+      "views": [
+        { "view": "360x640", "notice": false, "sparePx": 118.69, "strip": "na tela", "withStripLogic": "158 × 221,19", "nodeRemoved": "158 × 221,19", "visitWithoutStrip": "158 × 221,19" },
+        { "view": "360x640", "notice": true, "sparePx": 70.69, "strip": "na tela", "withStripLogic": "138,56 × 193,98", "nodeRemoved": "138,56 × 193,98", "visitWithoutStrip": "138,56 × 193,98" },
+        { "view": "360x601", "notice": false, "sparePx": 79.69, "strip": "na tela", "withStripLogic": "158 × 221,19", "nodeRemoved": "158 × 221,19", "visitWithoutStrip": "158 × 221,19" },
+        { "view": "360x600", "notice": false, "sparePx": 130.75, "strip": "na tela", "withStripLogic": "158 × 221,19", "nodeRemoved": "158 × 221,19", "visitWithoutStrip": "158 × 221,19" },
+        { "view": "375x630", "notice": false, "sparePx": 98.19, "strip": "na tela", "withStripLogic": "165,5 × 231,69", "nodeRemoved": "165,5 × 231,69", "visitWithoutStrip": "165,5 × 231,69" },
+        { "view": "390x844", "notice": false, "sparePx": 297.2, "strip": "na tela", "withStripLogic": "173 × 242,19", "nodeRemoved": "173 × 242,19", "visitWithoutStrip": "173 × 242,19" },
+        { "view": "390x844", "notice": true, "sparePx": 222.02, "strip": "na tela", "withStripLogic": "173 × 242,19", "nodeRemoved": "173 × 242,19", "visitWithoutStrip": "173 × 242,19" },
+        { "view": "414x601", "notice": false, "sparePx": 45.38, "strip": "fora da tela", "withStripLogic": "179,28 × 250,98", "nodeRemoved": "179,28 × 250,98", "visitWithoutStrip": "179,28 × 250,98" },
+        { "view": "430x620", "notice": false, "sparePx": 45.39, "strip": "fora da tela", "withStripLogic": "192,86 × 270", "nodeRemoved": "192,86 × 270", "visitWithoutStrip": "192,86 × 270" }
+      ],
+      "under600": "360×599, 320×568 e 844×390: a faixa não aparece",
+      "baseline": "contra a main, o photo-duel.css só ganhou as regras .ps-next* (114 linhas a mais, nenhuma a menos); a visita sem faixa é a medida de sempre; não houve medida contra um build da main",
+      "outsideTheSuite": "com um roteiro de medida que não ficou no repositório, Chromium / WebKit: 430×640 sobram 65,20 / 65,81 (aparece por pouco); 480×640 sobram 58,20 / 58,81 (não aparece); 360×600 com aviso sobram 60,77 / 63,02 (não aparece); 414×601 e 430×620 com aviso sobram 66,2 / 68,0 (aparece)"
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, banco novo polimatch87b_test",
+      "passedWithFinalCode": ["test:integration", "test:photo-survey", "test:registration", "test:profile", "test:social"],
+      "socialSmokeCovers": "o toque gravado, o toque recusado de visitante e de conta sem cadastro (403, nada gravado), sessão desconhecida (401), o toque inválido e o teto por jogador",
+      "notRun": "os demais smokes do back-shared.yml e o ensaio de backup ficam para o CI"
+    },
+    "simulation": "node stages/85_duelo_esperto/references/simulacao.mjs: os mesmos números do HANDOFF do estágio 85 (71, 75, 78, erro 0,00 na primeira linha de resultado)",
+    "screenshots": "fora do repositório, com API simulada: 360×640 e 390×844 numa pesquisa do site e numa criada, a faixa com o feed, a faixa parada, 360×640 com o aviso de sem conexão (a faixa na tela, as fotos do tamanho de sempre) e 414×601 (sem a faixa, que não cabe)"
+  },
+  "independentReview": {
+    "by": "não foi feita por quem construiu; os achados chegaram pela coordenação depois da primeira entrega",
+    "findings": [
+      { "finding": "a faixa encolhia as fotos fora das duas telas medidas", "done": "--ps-next-room saiu do CSS; a conta das fotos é a da main; a faixa só aparece onde cabe (fitNextStrip), e o lugar guardado segue a mesma regra" },
+      { "finding": "a barra de botões pulava quando a faixa entrava ou saía no meio do duelo", "done": "lugar invisível guardado sempre que há leitura do feed a caminho; a lista entra no mesmo nó; vazia, o lugar só sai no duelo seguinte" },
+      { "finding": "com a leitura do feed a caminho, a segunda abertura saía só com as pesquisas do site", "done": "a parte social guarda a leitura a caminho (homeFeedPending); a faixa espera por ela, também quando a capa pede outra por cima; a lista só enche a abertura que a pediu (comparação pelo objeto da abertura)" },
+      { "finding": "foto de capa que falha era pedida de novo a cada duelo", "done": "a faixa pede cada capa uma vez, com a faixa na tela (hydrateNextStrip); o cache de fotos não mudou" },
+      { "finding": "a rota aceitava sessão sem cadastro", "done": "suggestionTap usa actor(..., { registered: true }); testes de unidade, smoke social e política de voto atualizados" },
+      { "finding": "o toque com tecla de abrir em outra aba também mandava o registro", "done": "tapNext só manda no toque com o botão principal e sem tecla" },
+      { "finding": "subjectFamily repetido; erro na faixa podia parar o duelo; a fila voltava ao começo depois de a faixa sair e voltar", "done": "import de photo-survey-flow.js; nextStripSafely; posição da fila guardada e devolvida" }
+    ],
+    "leftAsIs": ["conferência do corpo antes da sessão", "limit de duelSuggestions", "barra de rolagem escondida no computador", "pesquisa já respondida pode aparecer na faixa"],
+    "predictedButNotMeasured": "a revisão esperava a faixa fora da tela em 360×600 e em 360×640 com aviso; pela medida ela cabe e aparece nessas telas (e em 360×601 e 375×630), com as fotos do tamanho de sempre"
+  },
+  "knownLimits": [
+    "pesquisa já respondida pode aparecer na faixa",
+    "em algumas telas a faixa cabe ou deixa de caber por 1 a 3 px (430×640, 360×600 com aviso); a letra do aparelho pode mudar a resposta, sem mudar o tamanho das fotos nem fazer a página rolar",
+    "capa de faixa que não coube só é pedida quando a faixa aparece",
+    "depois de um erro no código da faixa, ela fica fora até a pesquisa ser aberta de novo"
+  ],
+  "notVerified": [
+    "toque em produção",
+    "botão real do Google",
+    "celular de verdade",
+    "keepalive num Safari de verdade",
+    "servidor de antes de verdade (o 404 da rota é simulado no E2E)",
+    "a aba nova que o navegador abre no toque com tecla (o teste usa cliques de script)",
+    "medida das fotos contra um build da main",
+    "o E2E no Linux do CI, onde a letra é outra",
+    "leitor de tela de verdade",
+    "a migração em banco de produção"
+  ]
+}

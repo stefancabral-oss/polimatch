@@ -15,6 +15,7 @@ import {
   normalizeSearch,
   sniffImageType,
   validateCreatedSurvey,
+  validateSuggestionTap,
 } from "../../shared/social.js";
 import { personResult, photoSurveyStore, surveyPeople } from "./photo-survey-store.js";
 import { hasCpfRegistration, registrationRequiredError } from "./registration-store.js";
@@ -46,6 +47,12 @@ export const CREATED_SURVEYS_PER_DAY = 20;
 export const PHOTOS_PER_DAY = 120;
 export const FEED_PAGE_DEFAULT = 20;
 export const FEED_PAGE_MAX = 50;
+// Toque em sugestão da faixa "A seguir" (ICM 87, #375, decisão 0016): tabela
+// nova, só de escrita. O toque vem do aplicativo e não dá para conferir, por
+// isso há um teto por jogador a cada 24 h; acima dele a rota responde como
+// sempre e não grava.
+export const SUGGESTION_TAPS_MIGRATION_ID = "2026-12-05-survey-suggestion-taps-v1";
+export const SUGGESTION_TAPS_DAILY_MAX = 200;
 const FEED_FOLLOWING_MAX = 200;
 const FEED_SUGGESTED_MAX = 60;
 const ACTIVITY_PAGE = 50;
@@ -65,6 +72,7 @@ const privateProfile = () => socialError("perfil privado", 403, "SOCIAL_PROFILE_
 const surveyNotFound = () => socialError("pesquisa não encontrada", 404, "SOCIAL_SURVEY_NOT_FOUND");
 const photoNotFound = () => socialError("foto não encontrada", 404, "SOCIAL_PHOTO_NOT_FOUND");
 const invalidSurvey = (reason) => socialError("pesquisa inválida", 400, "SOCIAL_SURVEY_INVALID", { reason });
+const invalidSuggestion = (reason) => socialError("toque em sugestão inválido", 400, "SOCIAL_SUGGESTION_INVALID", { reason });
 
 const httpsUrl = (value) => (typeof value === "string" && value.startsWith("https://") ? value : null);
 const iso = (value) => new Date(value).toISOString();
@@ -172,6 +180,24 @@ export async function installSocialSchema(client) {
     CREATE UNIQUE INDEX IF NOT EXISTS social_events_answer_once_idx ON social_events (survey_id, actor_provider, actor_subject) WHERE kind = 'answer';
 
     INSERT INTO schema_migrations(id) VALUES ('${SOCIAL_MIGRATION_ID}') ON CONFLICT DO NOTHING;
+
+    -- Toque em sugestão (ICM 87, #375): quem tocou, de qual pesquisa saiu,
+    -- para qual foi, o que havia na faixa "A seguir", na ordem, e a posição
+    -- tocada. Tabela nova; nenhuma tabela de antes muda. O jogador é o ativo
+    -- na hora do toque, com a mesma chave de photo_survey_responses. Só é
+    -- gravada: nenhuma rota lê esta tabela.
+    CREATE TABLE IF NOT EXISTS survey_suggestion_taps (
+      id bigserial PRIMARY KEY,
+      player_id uuid NOT NULL REFERENCES anonymous_players(id),
+      from_survey_id text NOT NULL,
+      to_survey_id text NOT NULL,
+      shown_ids text[] NOT NULL,
+      position smallint NOT NULL,
+      tapped_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS survey_suggestion_taps_player_idx ON survey_suggestion_taps (player_id, tapped_at);
+
+    INSERT INTO schema_migrations(id) VALUES ('${SUGGESTION_TAPS_MIGRATION_ID}') ON CONFLICT DO NOTHING;
   `);
 }
 
@@ -984,6 +1010,47 @@ export function socialStore({
           })),
         ].sort((left, right) => Date.parse(right.at) - Date.parse(left.at)).slice(0, ACTIVITY_PAGE);
         return { items, nextBefore: items.length === ACTIVITY_PAGE ? items.at(-1).at : null };
+      });
+    },
+
+    // --- Toque em sugestão (ICM 87, decisão 0016) ---
+
+    /**
+     * Guarda o toque numa sugestão da faixa "A seguir": de qual pesquisa a
+     * pessoa saiu, para qual foi, o que havia na faixa e a posição tocada. É
+     * dado de interesse, não é voto: nada aqui muda ponto, ordem, feed ou
+     * insights, e nenhuma rota lê o que foi guardado.
+     *
+     * Só quem entrou com Google e fez o cadastro com CPF chega a um duelo:
+     * a rota pede o mesmo, e a sessão de visitante não grava toque. As duas
+     * pesquisas precisam existir: uma do site, ou uma criada, em qualquer
+     * estado (quem toca pode estar saindo de uma pesquisa que acabou de ser
+     * apagada). Passado o teto do dia, responde igual e não grava.
+     */
+    async suggestionTap({ recoveryKey, fromSurveyId, toSurveyId, shownIds, position, now } = {}) {
+      const checked = validateSuggestionTap({ fromSurveyId, toSurveyId, shownIds, position });
+      if (!checked.ok) throw invalidSuggestion(checked.reason);
+      const tap = checked.value;
+      const at = instant(now);
+      return withClient(async (client) => {
+        const { player } = await actor(client, recoveryKey, { registered: true });
+        const ends = [["from", tap.fromSurveyId], ["to", tap.toSurveyId]];
+        const createdIds = ends.map(([, id]) => id).filter((id) => !photoSurveyById(id, surveys) && isUuid(id));
+        const created = createdIds.length
+          ? new Set((await client.query("SELECT id FROM created_surveys WHERE id = ANY($1::uuid[])", [createdIds])).rows.map((row) => row.id))
+          : new Set();
+        for (const [reason, id] of ends) {
+          if (!photoSurveyById(id, surveys) && !created.has(id)) throw invalidSuggestion(reason);
+        }
+        // A trava por jogador de findPlayer vale até o fim desta transação:
+        // dois toques do mesmo jogador não contam o dia ao mesmo tempo.
+        const recent = await client.query("SELECT count(*)::integer AS total FROM survey_suggestion_taps WHERE player_id = $1 AND tapped_at > $2",
+          [player.id, new Date(at.getTime() - DAY_MS)]);
+        if (Number(recent.rows[0].total) < SUGGESTION_TAPS_DAILY_MAX) {
+          await client.query(`INSERT INTO survey_suggestion_taps (player_id, from_survey_id, to_survey_id, shown_ids, position, tapped_at)
+            VALUES ($1, $2, $3, $4, $5, $6)`, [player.id, tap.fromSurveyId, tap.toSurveyId, tap.shownIds, tap.position, at]);
+        }
+        return { ok: true };
       });
     },
   };
