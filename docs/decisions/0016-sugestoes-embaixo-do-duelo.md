@@ -7,8 +7,8 @@
   ficam para ele rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 87] #375
-- Estado: em 05/12/2026, em PR. Merge e publicação seguem a autorização
-  permanente de 03/12/2026 (CI verde, mescla, publica).
+- Estado: mesclado e publicado em 05/12/2026 (PR #376, `main` em
+  `76dd547`).
 - Completa a [decisão 0012](0012-duelo-de-duas-fotos.md) e vale no modo
   protótipo da [decisão 0010](0010-prototipo-social-como-instagram.md).
 
