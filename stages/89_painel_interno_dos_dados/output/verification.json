@@ -1,0 +1,159 @@
+{
+  "checkedAt": "2026-12-05",
+  "issues": [381],
+  "stage": "89_painel_interno_dos_dados",
+  "base": "main com os estágios 88 e 91 (árvore de 3f7337e), em HEAD solto",
+  "decision": "docs/decisions/0018-painel-interno-dos-dados.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente' (33 escolhas)",
+  "workingTree": "nada do que o estágio construiu está em commit: HEAD solto em 3f7337e, mudanças na árvore de trabalho; o CONTEXT.md do estágio, a decisão 0018 e a linha do AGENTS.md são da coordenação e não foram editados por quem construiu (o git status mostra o AGENTS.md mudado: a mudança é da coordenação)",
+  "access": {
+    "variable": "POLIMATCH_PANEL_EMAILS (e-mails separados por vírgula; sem espaços em volta, sem diferença de maiúscula); lida a cada pedido; vazia ou ausente, o painel está desligado para todos",
+    "opens": "a sessão que nasceu numa entrada com Google feita com o e-mail conferido pelo Google (email_verified exatamente true) e presente na lista; no banco fica player_sessions.panel_until, 12 horas depois da entrada",
+    "email": "o e-mail só existe na memória da rota de entrada, para a comparação; não é gravado, não vai para log e não volta em resposta; conferido em teste de unidade (entrada que dá certo e entrada que falha) e no smoke (nenhuma resposta e nenhuma tabela com o e-mail)",
+    "signal": "panel: true só na resposta de POST /api/auth/google, quando a sessão que nasce ali abre; nenhuma outra rota diz se a sessão abre; GET /api/me/profile não leva o campo, nem para a sessão que abre (conferido em teste de unidade e no smoke)",
+    "deviceMark": "chave polimatch:v3:panel-mark, valor fixo '1', no mesmo armazenamento da sessão; gravada ou apagada em toda entrada com Google (antes da sessão), apagada na saída da conta e quando a página da pesquisa descarta a sessão que o servidor não reconhece mais; o menu mostra 'Painel' quando a conta é Google e a marca existe, sem pedido ao servidor; a página do painel nunca grava nem apaga a marca; a marca não abre nada",
+    "testAccount": "painel@example.test"
+  },
+  "newRoutes": [
+    "GET /api/panel/overview (totais, lista de pesquisas, últimos 14 dias)",
+    "GET /api/panel/surveys/:surveyId (cartas por primeira escolha, recortes por estado, cidade, idade e gênero com cutsWithheld, duplas mais demoradas); pesquisa que não existe: 404 PANEL_SURVEY_NOT_FOUND",
+    "GET /api/panel/surveys/:surveyId/groups (grupos pela primeira escolha, com profileWithheld, e 'contra a corrente'; nome só de quem está em dia com o aceite, os demais só contam)",
+    "GET /api/panel/crossings?a=…&b=… (primeira escolha numa pesquisa contra a primeira escolha na outra); a mesma pesquisa duas vezes: 400 PANEL_CROSSING_INVALID",
+    "GET /api/panel/people?q=…&cursor=… (só quem está em dia; 50 por página; busca por nome, nome do perfil ou cidade, até 60 letras); cursor inválido: 400 PANEL_CURSOR_INVALID",
+    "GET /api/panel/people/:id (cadastro, ordem em cada pesquisa, duelos de cada lote com a escolhida, o superlike e o tempo, toques em sugestão); pessoa que não existe ou fora do aceite atual: 404 PANEL_PERSON_NOT_FOUND",
+    "GET /api/panel/access (as 100 últimas leituras do painel: hora, rota, alvo e quem leu)",
+    "as sete: só GET, Cache-Control: no-store, uma linha em panel_access_events antes de cada leitura, leitura em transação REPEATABLE READ, READ ONLY; sem permissão o pedido, de qualquer método, segue adiante e recebe o 404 do próprio Express (página, sem code), sem leitura de dados e sem linha no registro de acesso (a conferência só consulta a sessão do pedido, e nem isso com a lista vazia ou sem sessão); limite de 120 pedidos por minuto por quem lê e 600 ao todo, 429 PANEL_RATE_LIMITED, que só conta para quem abre"
+  ],
+  "changedRoutes": [
+    "POST /api/auth/google (a identidade conferida traz email e emailVerified; a rota tira os dois antes de chamar o banco, compara com a lista e, se abre, grava panel_until na sessão que nasce ali; a resposta ganha panel: true só nesse caso; nada do e-mail é gravado, registrado em log ou devolvido)"
+  ],
+  "unchangedRoutes": [
+    "GET /api/me/profile voltou a ser como na base: não leva panel"
+  ],
+  "smallCut": {
+    "constant": "SMALL_CUT_MIN = 5 em shared/panel-analysis.js, igual a OVERALL_PEOPLE_BLOCK (um teste confere)",
+    "rule": "por pesquisa, por dimensão (estado, cidade, faixa de idade, gênero) e por valor (inclusive a chave vazia): as pessoas que não estão em dia e têm primeira escolha só entram no valor quando são 5 ou mais com o mesmo valor; de 1 a 4, ficam fora da linha do recorte e do perfil somado de todo grupo e viram contagem por dimensão (cutsWithheld na pesquisa; profileWithheld em cada grupo, sem cidade); quem está em dia sempre entra; a decisão por valor é uma só por pesquisa",
+    "city": "a cidade só é lida de quem está em dia; a de quem não está é ignorada, mesmo que exista no banco",
+    "everyone": "totais por carta, tamanho do grupo, 'logo depois', cruzamento, duplas e tempo contam todo mundo",
+    "screen": "'N sem o aceite novo ficam fora: menos de 5 no mesmo recorte.' embaixo do recorte e do perfil do grupo (singular: '1 sem o aceite novo fica fora: …'); no grupo, com contagens diferentes por dimensão, a frase diz cada uma"
+  },
+  "accessLog": {
+    "target": "gravado só com o formato certo: código de uma pesquisa do site ou identificador em formato de UUID em minúsculas (pesquisa), os dois (cruzamento), identificador em formato de UUID (pessoa); senão 'invalido'; a tela mostra 'alvo inválido'",
+    "when": "a linha é gravada antes da leitura, também quando a leitura responde 404 ou 400; sem permissão não há linha",
+    "notStored": "o texto da busca de pessoas e qualquer texto livre do endereço"
+  },
+  "appAgainstOldServer": "servidor sem o campo panel na entrada: a marca nunca é gravada, o menu não mostra o item e painel.html mostra 'Página não encontrada.' (GET /api/panel/overview recebe o 404 do Express). Aplicativo de antes com o servidor novo: nada muda (ignora o campo novo, não conhece a marca e não tem a página)",
+  "migration": "2026-12-05-panel-v1, que pode rodar de novo: player_sessions ganha panel_until timestamptz (nula); tabela nova panel_access_events (id bigserial, player_id uuid NOT NULL, route text NOT NULL, target text NOT NULL DEFAULT '', at timestamptz NOT NULL DEFAULT now()) com o índice panel_access_events_at_idx; só aditiva, nenhuma coluna de antes muda e nenhuma linha é apagada",
+  "tests": {
+    "ranBy": "o agente que construiu rodou tudo de novo com o código final, depois das correções A a D, em 05/12/2026, em macOS: as três suítes de unidade, os seis smokes de banco, a fila de doze smokes do CI, o build e as seis suítes de navegador nos dois navegadores; depois da última rodada o build foi refeito e só version.json saiu diferente (os arquivos servidos nos testes são os do código final)",
+    "shared": "242 de 242 (eram 224 na base); comando: npm run test:shared",
+    "app": "412 de 412 (eram 364 na base); comando: npm test --prefix app",
+    "back": "444 de 444 (eram 415 na base); comando: npm test --prefix back",
+    "baseCount": "medida de novo numa cópia de 3f7337e fora do repositório (git archive), com os mesmos node_modules: shared 224 de 224, back 415 de 415, app 361 de 364 (nessa cópia, sem o histórico do git, 3 testes do app que leem o histórico falham); a contagem usada é a do total",
+    "added": {
+      "shared": "18 em shared/panel-analysis.test.js",
+      "app": "33 em app/src/panel-view.test.js, 9 em app/src/panel-signal.test.js, 3 em app/src/api.test.js, 3 em app/src/site-menu.test.js",
+      "back": "15 em back/src/panel-http.test.js, 7 em back/src/panel-access.test.js, 4 em back/src/panel-store.test.js, 2 em back/src/google-auth.test.js, 1 gerado por back/src/disposable-db.test.js para o panel-smoke.mjs"
+    },
+    "changed": "back/src/google-auth.test.js: o teste 'email is never promoted to an account key or collected' conferia que a identidade não tinha o campo email; passou a se chamar 'email is never promoted to an account key' e confere que a chave é o sub e que o e-mail não conferido sai marcado como não conferido. Listas de páginas e de roteiros em app/src/share-preview.test.js, edge-delivery.test.js, error-reporter.test.js e repo-hygiene.test.js",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app (6 páginas; eram 5)",
+    "bundle": {
+      "base": "construída numa cópia de 3f7337e fora do repositório, com o mesmo comando",
+      "gzip": "os números com gzip são de gzip -9 sobre cada arquivo",
+      "mainJsBefore": "main-DZSriFb1.js, 113.562 bytes (38.273 com gzip)",
+      "mainJsAfter": "main-DrzKMe6K.js, 111.049 bytes (37.277 com gzip)",
+      "registrationJs": "registration-BK5iUbzT.js, 2.688 bytes (1.294 com gzip); antes ficava dentro do principal",
+      "profileViewJs": "56.647 bytes antes; 5.623 bytes (2.399 com gzip) depois",
+      "politicalChromasJs": "political-chromas-BpkcOP-O.js, 51.039 bytes (8.816 com gzip); antes ficava dentro do profile-view",
+      "siteMenuJs": "20.790 bytes (8.252 com gzip) antes; site-menu-Cnfv161H.js, 21.334 bytes (8.430 com gzip) depois",
+      "socialViewJs": "29.441 bytes, igual",
+      "myProfileJs": "10.658 bytes antes; 10.703 depois",
+      "publicProfileJs": "1.870 bytes antes; 1.915 depois",
+      "panelJs": "panel-DAFivjEr.js, 27.847 bytes (9.262 com gzip), novo",
+      "panelCss": "panel-BQsHxRpp.css, 6.840 bytes (1.802 com gzip), novo",
+      "mainCss": "17.583 bytes, igual",
+      "siteMenuCss": "26.284 bytes, igual",
+      "homePage": "o index.html da base carrega 4 arquivos JavaScript (main, site-menu, profile-view, social-view), 220.440 bytes somados; o do build final carrega 6 (os mesmos mais political-chromas e registration), 221.174 bytes: 734 bytes a mais, 544 deles no menu. O painel usa os nomes das cartas e as opções do cadastro, que a capa também usa, e o build separou esses dois módulos em arquivos próprios",
+      "checked": "conferido no build final: só painel.html carrega panel-*.js e panel-*.css; nenhuma outra página nem o sitemap citam o painel; painel.html tem noindex e título 'PoliMatch'; o arquivo comum site-menu-*.js leva o item 'Painel', o endereço painel.html, a chave da marca e a função que lê /api/panel/…"
+    },
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4189 servindo o build final (main-DrzKMe6K.js, panel-DAFivjEr.js, site-menu-Cnfv161H.js), API simulada; no roteiro novo o servidor simulado faz as contas com shared/panel-analysis.js, as mesmas do servidor de verdade, e responde a quem não abre como o Express responde: 404 com uma página, sem code",
+      "ranHow": "as seis suítes em Chromium e as seis em WebKit, depois do último build; as doze saíram com código 0; a suíte panel rodou mais uma vez em Chromium para gravar as capturas, também com código 0",
+      "commands": "Chromium: POLIMATCH_E2E_URL=http://127.0.0.1:4189/ node --import <chromium-preload.mjs> app/e2e/<suíte>.mjs; WebKit: POLIMATCH_E2E_BROWSER=webkit POLIMATCH_E2E_URL=http://127.0.0.1:4189/ node app/e2e/<suíte>.mjs",
+      "chromium": { "panel": 19, "site-shell": 69, "photo-survey": 46, "photo-duel": 35, "social": 15, "client-error-report": "passou" },
+      "webkit": { "panel": 19, "site-shell": 69, "photo-survey": 46, "photo-duel": 35, "social": 15, "client-error-report": "passou" },
+      "before": "os arquivos de site-shell, photo-survey, photo-duel, social e client-error-report são os de 3f7337e, sem mudança; a base não foi rodada no navegador nesta construção",
+      "added": "app/e2e/panel.mjs, 19 cenários, pelos nomes que o roteiro imprime: sem conta (o menu não tem Painel e a página mostra o aviso de página que não existe); conta Google sem a marca (sem Painel no menu e sem pedido nenhum por causa dele; o mesmo aviso); a marca não abre nada e a falta dela não fecha; entrada com Google (a resposta com panel: true grava a marca e o item aparece na hora; outra entrada apaga); aplicativo novo com o servidor de antes (a marca nunca é gravada); com a marca e a sessão que abre (o menu mostra Painel depois de Editar perfil, sem pedido ao servidor, e leva à página, que abre no Resumo); Pesquisas (cartas por primeira escolha, recorte por estado com a frase dos retidos, duplas demoradas); Grupos (nome só de quem está em dia, a frase dos retidos, contra a corrente, cruzamento); Pessoas (lista em páginas, busca, pessoa com a ordem dela, os duelos e os toques); o registro de acesso só é lido quando pedido e não mostra texto livre no alvo; com a marca e a permissão vencida (a tela vira o aviso das 12 horas; sair e entrar de novo abre); com a marca e sem permissão desde o começo (o aviso das 12 horas); sair da conta pelo menu tira o painel da tela e apaga a marca; a saída que o servidor recusa deixa a sessão e a marca como estavam; do painel, só a marca fica guardada no aparelho, e o endereço não muda; 360×640 e 390×844, as quatro abas e a pessoa sem rolar para o lado; 360×640 e 390×844, o aviso das 12 horas sem rolar para o lado",
+      "ci": "o roteiro entrou em .github/workflows/ui-interaction-smoke.yml depois do social.mjs; app/src/repo-hygiene.test.js confere que todo roteiro de app/e2e roda no CI"
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16.14 local descartável, porta 54380",
+      "order": "test:integration primeiro, depois test:photo-survey, test:registration, test:profile, test:social e test:panel",
+      "passedWithFinalCode": ["test:integration", "test:photo-survey", "test:registration", "test:profile", "test:social", "test:panel"],
+      "firstRun": "banco polimatch89_test apagado e recriado vazio; os seis acima, nessa ordem, com saída 0",
+      "ciQueue": "depois, num banco novo e vazio (polimatch89_fila_test), a fila do back-shared.yml na ordem do CI: test:integration, ordered-choices-smoke.mjs, presidential-duels-smoke.mjs, test:abuse, game-progress-smoke.mjs, civic-schema-smoke.mjs (CIVIC_DISPOSABLE_TEST=1), test:resilience, test:photo-survey, test:registration, test:profile, test:social e test:panel; os doze com saída 0",
+      "panelSmokeCovers": "migração aditiva que roda duas vezes sem mudar nada; sessão da lista abre e as outras não; e-mail não conferido não abre; 12 horas; sair; lista vazia e conta tirada da lista; rotas sem permissão iguais a rota que não existe, também para POST, HEAD, DELETE e o caminho com barra no fim; a leitura do perfil da conta nunca leva panel; totais e 14 dias; pesquisa com recortes e tempo; recorte pequeno (uma pessoa do aceite antigo fica fora e vira contagem; cinco no mesmo valor entram; a cidade gravada numa conta do aceite antigo é ignorada; o perfil dos grupos segue a mesma decisão); grupos e contra a corrente só com nome de quem está em dia; cruzamento; lista paginada e busca; pessoa com duelos e toques; aceite antigo fora de lista, de grupo e de leitura por identificador; uma linha de acesso por leitura, com o alvo 'invalido' para o que não tem formato de código e sem texto livre em nenhuma linha gravada; nenhuma outra gravação; nenhuma resposta com e-mail, código do CPF ou identificador do Google",
+      "notRun": "o ensaio de backup e o partial-restore-smoke.mjs, que vêm depois na fila do CI"
+    },
+    "screenshots": "fora do repositório, com API simulada e dados de teste, em Chromium, da rodada final do roteiro: Resumo, Pesquisas, Grupos, Pessoas e a tela de uma pessoa, cada uma em 360×640 e 390×844, mais a página inteira de cada uma em 390 de largura; e o aviso das 12 horas nos dois tamanhos (89-venceu-360x640.png e 89-venceu-390x844.png); as de Pesquisas e Grupos mostram a frase dos retidos; quem construiu olhou as de Pesquisas, Grupos e do aviso, nos dois tamanhos"
+  },
+  "independentReview": {
+    "by": "a coordenação; o texto da revisão está com ela",
+    "received": "itens A a D (corrigidos) e item E (decisões de não mudar, em knownLimits)",
+    "fixed": [
+      "A: recorte pequeno (menos de 5 pessoas do aceite antigo no mesmo valor ficam fora do recorte e do perfil dos grupos e viram contagem; a cidade só é lida de quem está em dia)",
+      "B: o sinal do menu virou uma marca no aparelho, sem pedido ao servidor; GET /api/me/profile voltou a ser como na base; com a marca e sem permissão, a página mostra o aviso das 12 horas",
+      "C: o alvo do registro de acesso só é gravado com o formato certo; senão 'invalido'",
+      "D: back/src/panel-http.test.js compara status, cabeçalhos e corpo inteiros com os de uma rota desconhecida também para POST, HEAD, PUT, PATCH, DELETE e para o caminho com barra no fim"
+    ],
+    "afterFixes": "não houve nova leitura independente depois das correções"
+  },
+  "differencesFromContext": [
+    "contrato 3: o aplicativo apaga a marca ao sair da conta e também quando a página da pesquisa descarta a sessão que o servidor não reconhece mais",
+    "contrato 9: o site não tinha um aviso de página que não existe; o texto é novo ('Página não encontrada.' / 'Confira o endereço.' / 'Ir para o início'); o aviso das 12 horas pede conta Google no aparelho, além da marca; ele não tem a palavra 'Painel' em cima e o título da aba vira 'Painel — PoliMatch'",
+    "contrato 4: campos a mais (pessoas que responderam, o estado da pesquisa criada, a data do cadastro, a busca pelo nome do perfil, cutsWithheld e profileWithheld)",
+    "contrato 7: 'alvo fora do formato esperado' foi lido como: tudo o que não é código de pesquisa do site nem identificador em formato de UUID em minúsculas",
+    "decisão 0018, item 7: 'quem não abre não fica sabendo que o painel existe' vale para as rotas e para a tela; painel.html e o JavaScript do aplicativo são arquivos públicos (a decisão registra isso nos riscos aceitos)",
+    "AGENTS.md, CONTEXT.md e decisão 0018 não foram editados por quem construiu"
+  ],
+  "knownLimits": [
+    "item E: sem índice novo por player_id; a página de uma pessoa varre a tabela de respostas, que hoje é pequena",
+    "item E: a resposta do dono à própria pesquisa e as pesquisas apagadas ou removidas contam no painel, com o estado à mostra (a resposta traz o estado; a tela diz 'Criada, fora do ar' para as duas)",
+    "item E: quem leu pode aparecer como 'Sem nome' em linhas antigas do registro de acesso, depois de uma fusão de históricos",
+    "item E: a busca e o identificador viajam no endereço do pedido; o log de um proxy no caminho pode guardar o texto buscado",
+    "item E: o código público cita o painel (a palavra 'Painel', o endereço painel.html, a chave da marca e o caminho /api/panel/ estão no arquivo comum das páginas)",
+    "a marca fica depois das 12 horas: o menu segue mostrando 'Painel' e a página mostra o aviso das 12 horas, até a pessoa sair da conta ou entrar de novo",
+    "o aviso das 12 horas aparece para qualquer recusa com a marca no aparelho (permissão vencida, conta tirada da lista, lista esvaziada ou falha na conferência); o texto fala só das 12 horas",
+    "quem escreve a marca à mão ganha o item no menu e o aviso das 12 horas no lugar do aviso de página que não existe; não lê nada",
+    "sessão que abre sem a marca (entrada feita com o aplicativo de antes, em cache, ou armazenamento limpo): o menu não mostra o item até a entrada seguinte; o endereço painel.html funciona",
+    "a marca diz, a quem olha o armazenamento do aparelho, que aquela conta já abriu o painel ali",
+    "a sessão marcada lê o painel enquanto durar: conta tirada da lista segue abrindo por até 12 horas, ou até sair (risco aceito na decisão 0018)",
+    "o recorte pequeno protege quem não está em dia; quem está em dia entra em qualquer recorte, mesmo sozinho, porque já aparece com nome",
+    "o resumo e a lista de pessoas leem todas as respostas a cada pedido e fazem as contas na memória; não foi medido com volume grande",
+    "o limite de pedidos é por processo e zera quando a API reinicia",
+    "a capa carrega dois arquivos JavaScript a mais (734 bytes a mais no total)",
+    "só o primeiro nome: duas pessoas com o mesmo primeiro nome se distinguem pela cidade, pela idade e pelo nome do perfil",
+    "pesquisa que saiu da lista do site aparece no resumo como 'Fora da lista' e não abre",
+    "o smoke do painel não roda sem fim no mesmo banco (a conferência do registro lê as 100 últimas linhas, e cada rodada deixa linhas com hora adiante); no CI o banco é novo a cada vez"
+  ],
+  "notVerified": [
+    "o botão real do Google e uma credencial de verdade: que o Google manda email e email_verified como o código espera só foi conferido com um conferidor de teste",
+    "qualquer coisa em produção; a variável POLIMATCH_PANEL_EMAILS não foi posta em servidor nenhum",
+    "celular de verdade e leitor de tela",
+    "o E2E no Linux do CI, onde a letra é mais larga: só rodou em macOS",
+    "a imagem Docker e o nginx servindo painel.html (só o vite preview; a configuração do nginx foi lida, não exercitada)",
+    "servidor de antes e aplicativo de antes de verdade (os dois são simulados)",
+    "a migração em banco de produção ou em cópia dele (só em banco descartável novo)",
+    "o ensaio de backup do CI e o partial-restore-smoke.mjs",
+    "a base (3f7337e) no navegador: as cinco suítes de antes só rodaram com o código deste estágio",
+    "o tempo de resposta de uma rota do painel sem permissão contra o de um endereço que não existe",
+    "volume grande de respostas",
+    "a marca com o armazenamento do navegador bloqueado, num navegador de verdade (só em teste de unidade)",
+    "capturas no WebKit (as capturas são do Chromium)",
+    "uma nova leitura independente depois das correções"
+  ],
+  "openQuestions": [
+    "resolvida por quem coordena: a frase dos retidos dizia 'do cadastro antigo', mas a contagem inclui quem respondeu sem cadastro nenhum; a frase passou a ser 'N sem o aceite novo ficam fora: menos de 5 no mesmo recorte.'",
+    "o aviso das 12 horas aparece para qualquer recusa com a marca; se a conta saiu da lista, sair e entrar de novo não resolve, e o aviso não diz isso"
+  ]
+}

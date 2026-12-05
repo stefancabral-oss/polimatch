@@ -20,6 +20,7 @@ import { SOCIAL_PHOTO_MAX_BYTES, SOCIAL_PHOTO_TYPES } from "../../shared/social.
 import { isTransientDatabaseError } from "./database-resilience.js";
 import { CLIENT_ERROR_MAX_BYTES, createClientErrorLimiter, normalizeClientErrorReport } from "./client-error-report.js";
 import { createLogger } from "./logger.js";
+import { PANEL_LIMITS, createPanelAccess } from "./panel-access.js";
 
 const WITHHELD_COPY = AGGREGATE_PUBLIC_COPY_POLICY.withheld.copy;
 
@@ -149,6 +150,12 @@ export function createHttpApp({
   clock = () => new Date(),
   aggregatePublication,
   clientErrorLimiter = createClientErrorLimiter(),
+  // Limite de pedidos do painel interno (ICM 89, #381): a mesma janela fixa
+  // de um minuto dos relatos de erro, com a sessão que abre no lugar da rede.
+  panelLimiter = createClientErrorLimiter({
+    perNetworkPerMinute: PANEL_LIMITS.perReaderPerMinute,
+    globalPerMinute: PANEL_LIMITS.globalPerMinute,
+  }),
 } = {}) {
   if (!store) throw new Error("store é obrigatório");
   if (!googleIdentity) throw new Error("googleIdentity é obrigatório");
@@ -445,14 +452,36 @@ export function createHttpApp({
     }
   });
 
+  // Painel interno (ICM 89, #381, decisão 0018). A lista de contas que abrem
+  // vem de POLIMATCH_PANEL_EMAILS e é lida a cada pedido: vazia, o painel
+  // está desligado para todos, mesmo para sessão já marcada.
+  const panelAccess = createPanelAccess(env);
+
+  // A sessão do pedido abre o painel agora: `{ playerId }`, ou `null`.
+  async function panelReader(req) {
+    if (!panelAccess.enabled()) return null;
+    const token = recoveryKeyFrom(req);
+    if (!token) return null;
+    return store.panelSession(token, clock());
+  }
+
   app.post("/api/auth/google", async (req, res) => {
     try {
-      const identity = await googleIdentity.verify(req.body?.credential);
-      res.json(await store.signInWithGoogle({
+      // O e-mail só existe aqui, na memória, para ser comparado com a lista
+      // do painel. Ele é tirado da identidade antes de o banco ser chamado:
+      // não é gravado, não vai para log e não volta na resposta.
+      const { email, emailVerified, ...identity } = await googleIdentity.verify(req.body?.credential);
+      const panelUntil = panelAccess.allows({ email, emailVerified }) ? panelAccess.until(clock()) : null;
+      const result = await store.signInWithGoogle({
         identity,
         currentToken: recoveryKeyFrom(req),
         topicId: String(req.body?.topicId || "eleicoes-2026"),
-      }));
+        ...(panelUntil ? { panelUntil } : {}),
+      });
+      // `panel: true` só quando a sessão que nasce aqui abre o painel; senão o
+      // campo não vem. É o único sinal que o servidor dá ao aplicativo: com
+      // ele o aplicativo grava a marca que mostra "Painel" no menu.
+      res.json(panelUntil ? { ...result, panel: true } : result);
     } catch (error) {
       sendError(req, res, error);
     }
@@ -868,6 +897,50 @@ export function createHttpApp({
     } catch (error) {
       sendError(req, res, error);
     }
+  });
+
+  // Painel interno (ICM 89, #381, decisão 0018): só leitura, só para a sessão
+  // marcada na entrada com Google de uma conta da lista. Sem permissão o
+  // pedido segue adiante, sem ler dado nenhum e sem registro, e recebe a
+  // resposta de uma rota que não existe (o 404 do próprio Express), para não
+  // dizer que o painel existe. Vale para qualquer método e também quando não
+  // dá para conferir a permissão. O limite de
+  // pedidos só conta para quem abre: quem não abre nunca vê um 429 aqui.
+  const panel = express.Router();
+  const panelRoute = (read) => async (req, res) => {
+    noStore(res);
+    try {
+      res.json(await read(req, { readerId: req.panelReaderId, now: clock() }));
+    } catch (error) {
+      sendError(req, res, error);
+    }
+  };
+  panel.get("/overview", panelRoute((_req, reader) => store.panelOverview(reader)));
+  panel.get("/surveys/:surveyId", panelRoute((req, reader) => store.panelSurvey({ ...reader, surveyId: param(req, "surveyId") })));
+  panel.get("/surveys/:surveyId/groups", panelRoute((req, reader) => store.panelGroups({ ...reader, surveyId: param(req, "surveyId") })));
+  panel.get("/crossings", panelRoute((req, reader) => store.panelCrossing({ ...reader, a: queryText(req.query.a), b: queryText(req.query.b) })));
+  panel.get("/people", panelRoute((req, reader) => store.panelPeople({ ...reader, q: queryText(req.query.q), cursor: queryText(req.query.cursor) })));
+  panel.get("/people/:id", panelRoute((req, reader) => store.panelPerson({ ...reader, personId: param(req, "id") })));
+  panel.get("/access", panelRoute((_req, reader) => store.panelAccessLog(reader)));
+  app.use("/api/panel", async (req, res, next) => {
+    let reader = null;
+    try {
+      reader = await panelReader(req);
+    } catch (error) {
+      // Sem detalhe do pedido: só que a conferência falhou.
+      logger.error?.({ event: "panel_gate_failed", requestId: req.requestId, error: error?.message || String(error) });
+    }
+    if (!reader) return next();
+    if (!panelLimiter.take(reader.playerId)) {
+      noStore(res);
+      return sendError(req, res, Object.assign(new Error("pedidos demais ao painel; tente em um minuto"), {
+        status: 429,
+        code: "PANEL_RATE_LIMITED",
+        retryAfterSeconds: 60,
+      }));
+    }
+    req.panelReaderId = reader.playerId;
+    return panel(req, res, next);
   });
 
   app.use((error, req, res, _next) => sendError(req, res, error));

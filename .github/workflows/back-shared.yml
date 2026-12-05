@@ -124,6 +124,8 @@ jobs:
         run: npm run test:profile --prefix back
       - name: Verify follows, created surveys with photos, feed order, insights and pins
         run: npm run test:social --prefix back
+      - name: Verify the internal panel opens only for the listed account, reads without writing and logs each read
+        run: npm run test:panel --prefix back
       # pg_dump/pg_restore do próprio container, como no cron da VPS via docker exec.
       - name: Back up with manifest and rehearse the restore
         env:

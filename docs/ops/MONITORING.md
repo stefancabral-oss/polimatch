@@ -121,6 +121,7 @@ Outros eventos:
 | `database_ready`, `listening` | boot concluído |
 | `boot_failed` | o boot falhou; o processo sai com código 1 |
 | `client_error` | erro relatado pelo navegador, com `requestId` e os campos de [Erros do navegador](#erros-do-navegador) |
+| `panel_gate_failed` | a API não conseguiu conferir se a sessão abre o painel interno ([ICM 89] #381); traz `requestId` e a mensagem do erro, e o pedido recebe o 404 de rota que não existe |
 | `unhandled_rejection` | promessa rejeitada sem tratamento; registrada, a API continua |
 | `uncaught_exception` | exceção não capturada; a API fecha servidor e pool e sai com código 1 |
 | `shutdown_started`, `shutdown_completed`, `shutdown_failed`, `shutdown_forced` | encerramento ordenado (SIGTERM, falha fatal) |

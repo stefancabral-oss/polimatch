@@ -7,6 +7,7 @@ import { installPhotoSurveySchema, photoSurveyParticipation, photoSurveyStore } 
 import { installRegistrationSchema, registrationStore } from "./registration-store.js";
 import { installProfileSchema, profileStore } from "./profile-store.js";
 import { installSocialSchema, socialStore } from "./social-store.js";
+import { installPanelSchema, panelStore } from "./panel-store.js";
 import { AGGREGATE_PUBLIC_COPY_POLICY } from "../../shared/aggregate-publication-copy.js";
 import { eloTier, isZebra, ratingDeltas } from "../../shared/elo.js";
 import {
@@ -1965,6 +1966,9 @@ export function createTopicStore(connectionString = process.env.DATABASE_URL, {
         await installProfileSchema(client);
         // Parte social (ICM 80, #358): depende do perfil e das identidades.
         await installSocialSchema(client);
+        // Painel interno (ICM 89, #381): uma coluna nula na sessão e a
+        // tabela do registro de acesso.
+        await installPanelSchema(client);
         await client.query("COMMIT");
         return migration;
       } catch (error) {
@@ -2034,8 +2038,14 @@ export function createTopicStore(connectionString = process.env.DATABASE_URL, {
       return ranking;
     },
 
-    async signInWithGoogle({ identity, currentToken, topicId }) {
+    // `panelUntil` (ICM 89, #381): até quando a sessão que nasce aqui abre o
+    // painel interno; ausente ou nulo, a sessão não abre. Quem decide é a
+    // rota, comparando na memória o e-mail conferido com a lista do servidor.
+    // O e-mail não chega aqui: `identity` vem sem ele.
+    async signInWithGoogle({ identity, currentToken, topicId, panelUntil = null }) {
       const normalizedTopic = validateTopic(topicId, candidateRegistry);
+      const panelMark = panelUntil === null || panelUntil === undefined ? null : new Date(panelUntil);
+      if (panelMark && Number.isNaN(panelMark.getTime())) throw new TypeError("panelUntil inválido");
       const subject = String(identity?.subject || "").trim();
       if (!subject) {
         const error = new Error("identidade Google inválida");
@@ -2092,9 +2102,9 @@ export function createTopicStore(connectionString = process.env.DATABASE_URL, {
         }
         const sessionToken = createSessionToken();
         await client.query(
-          `INSERT INTO player_sessions (session_hash, player_id, expires_at)
-           VALUES ($1, $2, now() + ($3 * interval '1 day'))`,
-          [accessTokenHash(sessionToken), playerId, SESSION_TTL_DAYS],
+          `INSERT INTO player_sessions (session_hash, player_id, expires_at, panel_until)
+           VALUES ($1, $2, now() + ($3 * interval '1 day'), $4)`,
+          [accessTokenHash(sessionToken), playerId, SESSION_TTL_DAYS, panelMark],
         );
         await client.query("DELETE FROM player_sessions WHERE expires_at <= now()");
         const personal = await registryRanking(client, normalizedTopic, { playerId });
@@ -2918,6 +2928,17 @@ export function createTopicStore(connectionString = process.env.DATABASE_URL, {
   Object.assign(store, registrationStore({ pool, findPlayer, clock }));
   Object.assign(store, profileStore({ pool, findPlayer, clock, surveys: photoSurveys }));
   Object.assign(store, socialStore({ pool, findPlayer, clock, surveys: photoSurveys }));
+  // Painel interno (ICM 89, #381): só leituras e o registro de acesso. A
+  // chave que não é de sessão Google não tem o que abrir.
+  Object.assign(store, panelStore({
+    pool,
+    clock,
+    surveys: photoSurveys,
+    sessionHash: (token) => {
+      const value = String(token || "").trim();
+      return SESSION_TOKEN_PATTERN.test(value) ? accessTokenHash(value) : null;
+    },
+  }));
   return store;
 }
 
