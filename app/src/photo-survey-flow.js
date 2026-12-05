@@ -4,7 +4,7 @@
 // desde a ICM 70 (#334) as da capa com várias pesquisas e, desde a ICM 75
 // (#350), as das rodadas.
 
-import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
+import { DUEL_MS_MAX, PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 
 export const PHOTO_SURVEY_STORAGE_KEY = "polimatch:photo-survey:v1";
 
@@ -242,21 +242,26 @@ export function duelUndo(progress) {
 /**
  * O corpo da resposta de uma rodada de duelos, ou null enquanto faltar duelo
  * por decidir: uma entrada por duelo ("" no pulado) e as escolhidas com
- * superlike, na ordem dos duelos.
+ * superlike, na ordem dos duelos. Com o tempo do lote medido (`ms`, ICM 86),
+ * vai também `duelMs`, um tempo por duelo; sem ele, o corpo é o de antes.
  */
 export function duelBody(progress, round = 0) {
   if (!isDuelProgress(progress) || progress.picks.some((pick) => typeof pick !== "string")) return null;
   const supers = new Set(Array.isArray(progress.supers) ? progress.supers : []);
+  const duelMs = validTimes(progress.ms, progress.groups.length);
   const body = {
     answerId: progress.answerId,
     pickIds: [...progress.picks],
     superIds: progress.picks.filter((id) => id !== "" && supers.has(id)),
+    ...(duelMs ? { duelMs } : {}),
   };
   return Number.isInteger(round) && round >= 1 ? { ...body, round } : body;
 }
 
 // O que estava salvo de uma rodada de duelos. Vale até o primeiro duelo sem
-// decisão válida: dali em diante, tudo volta a ficar por decidir.
+// decisão válida: dali em diante, tudo volta a ficar por decidir. O tempo
+// medido (`ms`, ICM 86) volta inteiro quando está bem formado: o duelo que
+// volta a ser decidido soma ao que já tinha.
 function restoreDuel(saved, groups, uuid, round) {
   const savedPicks = Array.isArray(saved.picks) ? saved.picks : [];
   let decided = 0;
@@ -265,6 +270,7 @@ function restoreDuel(saved, groups, uuid, round) {
   const picks = groups.map((_group, index) => (index < step ? savedPicks[index] : null));
   const supers = [...new Set(Array.isArray(saved.supers) ? saved.supers : [])]
     .filter((id) => typeof id === "string" && id !== "" && picks.includes(id));
+  const ms = validTimes(saved.ms, groups.length);
   return {
     groups: groups.map((group) => [...group]),
     picks,
@@ -273,7 +279,190 @@ function restoreDuel(saved, groups, uuid, round) {
     answerId: typeof saved.answerId === "string" && UUID_PATTERN.test(saved.answerId) ? saved.answerId : uuid(),
     step,
     ...roundMark(round),
+    ...(ms ? { ms } : {}),
   };
+}
+
+// Tempo de decisão e aviso do duelo (ICM 86, #373, decisão 0015) ------------
+//
+// O aplicativo mede quanto a pessoa leva em cada duelo e manda junto das
+// escolhas do lote (`duelMs`). O tempo fica guardado com as escolhas, em
+// `ms`: um número por duelo, em milissegundos. É só dado: não muda escolha,
+// ordem nem tela. Um lote sem `ms` (guardado pelo aplicativo de antes, já
+// com escolhas) segue sem tempo: nada é inventado.
+
+const isMs = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const wholeMs = (value) => Math.max(0, Math.min(DUEL_MS_MAX, Math.round(value)));
+
+// Os tempos de um lote, conferidos: um por duelo, inteiros de 0 ao teto. O
+// que foi salvo é texto que qualquer um edita: lista torta vale como ausente.
+function validTimes(times, duels) {
+  return Array.isArray(times) && times.length === duels && times.every(isMs) ? times.map(wholeMs) : null;
+}
+
+/**
+ * Os tempos com que o relógio retoma um lote: os guardados com as escolhas;
+ * zero em cada duelo num lote ainda não tocado; null (tempo desconhecido)
+ * num lote já começado sem tempo guardado.
+ */
+export function duelTimes(progress) {
+  if (!isDuelProgress(progress)) return null;
+  const saved = validTimes(progress.ms, progress.groups.length);
+  if (saved) return saved;
+  return progress.step === 0 && !hasStartedPicks(progress) ? progress.groups.map(() => 0) : null;
+}
+
+/** As escolhas do lote com os tempos do relógio; sem tempo conhecido, sem `ms`. */
+export function withDuelTimes(progress, times) {
+  const next = { ...progress };
+  delete next.ms;
+  const valid = isDuelProgress(progress) ? validTimes(times, progress.groups.length) : null;
+  return valid ? { ...next, ms: valid } : next;
+}
+
+/**
+ * O relógio dos duelos de um lote. Conta o tempo de decisão do duelo que
+ * está na tela, só com a página visível (`setVisible`). Cada duelo soma tudo
+ * o que passou na tela: voltar a ele com "Voltar" continua a conta. `now`
+ * devolve o instante em milissegundos e vem de fora, para o teste andar o
+ * tempo.
+ *
+ * - `load(list)`: os tempos com que o lote começa (ver duelTimes). Com null
+ *   o tempo é desconhecido e nada é contado.
+ * - `enter(index)`: o duelo foi desenhado, mas as fotos ainda não estão
+ *   prontas. Esse trecho é só espera: não entra no tempo, a não ser que a
+ *   decisão chegue antes das fotos.
+ * - `show(index)`: as fotos ficaram prontas e o toque foi liberado. O tempo
+ *   de decisão corre daqui; a espera é descartada.
+ * - `decide()`: a pessoa decidiu (escolha, superlike ou pulo). Se as fotos
+ *   não chegaram a ficar prontas (o "Pular" não espera por elas), vale a
+ *   espera desde que o duelo foi desenhado: uma decisão nunca fica com zero
+ *   por falta de medida.
+ * - `stop()`: o duelo saiu da tela sem decisão (a tela foi redesenhada, ou a
+ *   pessoa voltou ao anterior). Fica o que já contou; a espera é descartada.
+ * - `adopt(list)`: troca os tempos pelos que outra aba guardou, sem tirar o
+ *   duelo da tela: a conta dele segue daqui, a partir do que foi guardado.
+ * - `times()`: um inteiro por duelo, até o teto de 10 minutos, com o trecho
+ *   que está correndo; ou null.
+ */
+export function duelClock({ now = () => Date.now(), visible = true } = {}) {
+  let times = null;
+  // O duelo na tela, ou -1.
+  let duel = -1;
+  // As fotos dele já ficaram prontas: o trecho que corre é tempo de decisão.
+  let ready = false;
+  // Antes disso, quanto a página visível esperou com o duelo desenhado.
+  let waited = 0;
+  // Quando começou o trecho que está correndo, ou null com o relógio parado.
+  let since = null;
+  let shown = visible === true;
+  const parse = (list) => (Array.isArray(list) && list.every(isMs) ? list.map(wholeMs) : null);
+  const counting = () => times !== null && duel >= 0 && duel < times.length;
+  const elapsed = () => {
+    if (since === null || !counting()) return 0;
+    const span = now() - since;
+    // Um relógio que anda para trás não desconta tempo.
+    return Number.isFinite(span) && span > 0 ? span : 0;
+  };
+  const add = (span) => {
+    times[duel] = Math.min(DUEL_MS_MAX, times[duel] + span);
+  };
+  // Fecha o trecho que corre: tempo de decisão com as fotos prontas, espera antes disso.
+  const settle = () => {
+    const span = elapsed();
+    if (counting()) {
+      if (ready) add(span);
+      else waited = Math.min(DUEL_MS_MAX, waited + span);
+    }
+    since = null;
+  };
+  const resume = () => {
+    since = shown && counting() ? now() : null;
+  };
+  const leave = () => {
+    duel = -1;
+    ready = false;
+    waited = 0;
+  };
+  return {
+    load(list) {
+      since = null;
+      leave();
+      times = parse(list);
+    },
+    enter(index) {
+      settle();
+      leave();
+      duel = Number.isInteger(index) ? index : -1;
+      resume();
+    },
+    show(index) {
+      settle();
+      if (index !== duel) {
+        leave();
+        duel = Number.isInteger(index) ? index : -1;
+      }
+      ready = true;
+      waited = 0;
+      resume();
+    },
+    decide() {
+      settle();
+      if (counting() && !ready) add(waited);
+      leave();
+    },
+    stop() {
+      settle();
+      leave();
+    },
+    adopt(list) {
+      settle();
+      times = parse(list);
+      resume();
+    },
+    setVisible(value) {
+      settle();
+      shown = value === true;
+      resume();
+    },
+    times() {
+      if (times === null) return null;
+      const running = ready ? elapsed() : 0;
+      return times.map((value, index) => wholeMs(index === duel ? value + running : value));
+    },
+  };
+}
+
+// O aviso em cima do duelo: por que aquela dupla apareceu. O motivo vem do
+// servidor com o lote (`draw.reasons`, ver duelReason em shared/duel-order.js).
+const DUEL_NOTICES = Object.freeze({
+  tiebreak: Object.freeze({ label: "Tira-teima", text: "suas respostas se cruzaram" }),
+  proof: Object.freeze({ label: "Confirmando", text: "só para ter certeza" }),
+});
+
+/**
+ * O aviso de um motivo: a primeira palavra (`label`, mais forte na tela) e o
+ * resto da frase (`text`). Sem motivo, ou com motivo que este aplicativo não
+ * conhece, null: fica a linha de ajuda do duelo.
+ */
+export function duelNotice(reason) {
+  return typeof reason === "string" && Object.hasOwn(DUEL_NOTICES, reason) ? DUEL_NOTICES[reason] : null;
+}
+
+/** A frase inteira do aviso, como a pessoa lê. */
+export const duelNoticeText = (notice) => `${notice.label} · ${notice.text}`;
+
+/**
+ * Os motivos do lote, um por duelo de `groups`, lidos do sorteio. O servidor
+ * de antes não manda `reasons`, e lista de outro tamanho não se alinha aos
+ * duelos: nos dois casos, nenhum duelo leva aviso. Motivo desconhecido vale
+ * como sem motivo.
+ */
+export function lotReasons(draw, groups) {
+  const total = Array.isArray(groups) ? groups.length : 0;
+  const reasons = draw?.reasons;
+  if (!Array.isArray(reasons) || reasons.length !== total) return Array.from({ length: total }, () => "");
+  return reasons.map((reason) => (duelNotice(reason) ? reason : ""));
 }
 
 /**

@@ -135,6 +135,11 @@ test("com sessão: cada rota chama o store com a chave, os parâmetros e só os 
       [["POST", `/api/social/surveys/${SURVEY}/draw`, { json: {} }], 200, ["createdSurveyDraw", "pms_sessao", SURVEY, { now: NOW }]],
       [["POST", `/api/social/surveys/${SURVEY}/response`, { json: { answerId: "a", pickIds: ["x"], championId: "x", round: 2, ...extra } }], 200,
         ["createdSurveyRespond", { recoveryKey: "pms_sessao", surveyId: SURVEY, answerId: "a", pickIds: ["x"], championId: "x", round: 2, now: NOW }]],
+      // Duelo (ICM 83) e tempo de decisão (ICM 86): `superIds` e `duelMs` seguem como vieram.
+      [["POST", `/api/social/surveys/${SURVEY}/response`, { json: { answerId: "a", pickIds: ["x", ""], superIds: ["x"], duelMs: [900, 1500.4], round: 1, ...extra } }], 200,
+        ["createdSurveyRespond", { recoveryKey: "pms_sessao", surveyId: SURVEY, answerId: "a", pickIds: ["x", ""], championId: undefined, superIds: ["x"], duelMs: [900, 1500.4], round: 1, now: NOW }]],
+      [["POST", `/api/social/surveys/${SURVEY}/response`, { json: { answerId: "a", pickIds: ["x", ""], duelMs: "rápido" } }], 200,
+        ["createdSurveyRespond", { recoveryKey: "pms_sessao", surveyId: SURVEY, answerId: "a", pickIds: ["x", ""], championId: undefined, duelMs: "rápido", now: NOW }]],
       [["GET", "/api/feed?cursor=20&limit=10"], 200, ["feed", "pms_sessao", { cursor: "20", limit: "10", now: NOW }]],
       [["GET", "/api/feed"], 200, ["feed", "pms_sessao", { cursor: undefined, limit: undefined, now: NOW }]],
       [["GET", "/api/social/activity?before=2026-12-01T00:00:00.000Z"], 200, ["activity", "pms_sessao", { before: "2026-12-01T00:00:00.000Z" }]],

@@ -230,9 +230,10 @@ export function drawPhotoSurvey(surveyId, recoveryKey, { next = false } = {}) {
 // vai no corpo quando o servidor disse o número: um servidor de antes das
 // rodadas recebe o corpo de sempre.
 // Numa rodada de duelos (ICM 83, #367) vão as escolhidas com superlike
-// (`superIds`) no lugar da campeã, que não existe.
-export function respondPhotoSurvey(surveyId, recoveryKey, { answerId, pickIds, championId, superIds, round } = {}) {
-  const body = { answerId, pickIds, ...(Array.isArray(superIds) ? { superIds } : { championId }) };
+// (`superIds`) no lugar da campeã, que não existe. Com o tempo de cada duelo
+// medido (ICM 86, #373), vai também `duelMs`; sem ele, o corpo é o de antes.
+export function respondPhotoSurvey(surveyId, recoveryKey, { answerId, pickIds, championId, superIds, duelMs, round } = {}) {
+  const body = { answerId, pickIds, ...(Array.isArray(superIds) ? { superIds } : { championId }), ...(Array.isArray(duelMs) ? { duelMs } : {}) };
   return gameRequest(photoSurveyPath(surveyId, "/response"), recoveryKey, Number.isInteger(round) && round >= 1 ? { ...body, round } : body);
 }
 

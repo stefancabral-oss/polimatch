@@ -222,6 +222,31 @@ test("a resposta repassa superIds só quando ele vem no corpo, como veio", async
   ]);
 });
 
+// --- Tempo de decisão (ICM 86, #373): `duelMs` na resposta ---
+
+test("a resposta repassa duelMs só quando ele vem no corpo, como veio, e nunca recusa por causa dele", async () => {
+  const { app, calls } = harness();
+  const answer = { answerId: "5f0c2c0e-8a55-4a52-9d6c-0d2b8a1f3c11", pickIds: ["a", "", "c", "d"] };
+  const bodies = [
+    { ...answer, superIds: ["c"], duelMs: [900, 1500.4, 0, 700000], round: 2 },
+    { ...answer, duelMs: [] },
+    // O formato é conferido pelo store: tempo torto vira tempo vazio lá.
+    { ...answer, duelMs: "rápido" },
+    { ...answer, duelMs: [900, -1, null, "2"] },
+    { ...answer, duelMs: null },
+    answer,
+  ];
+  await withServer(app, async (base) => {
+    for (const body of bodies) {
+      const response = await post(`${base}/api/photo-surveys/politica-2026-01/response`, body, BEARER);
+      assert.equal(response.status, 200, JSON.stringify(body));
+    }
+  });
+  const expected = { recoveryKey: "pm2_jogador", surveyId: "politica-2026-01", championId: undefined, now: NOW };
+  assert.deepEqual(calls, bodies.map((body) => ["photoSurveyRespond", { ...expected, ...body }]));
+  assert.equal("duelMs" in calls.at(-1)[1], false, "sem duelMs no corpo, o store não recebe o campo");
+});
+
 test("round que não é um inteiro a partir de 1 é recusado antes do store", async () => {
   const { app, calls } = harness();
   const answer = { answerId: "5f0c2c0e-8a55-4a52-9d6c-0d2b8a1f3c11", pickIds: ["a", "b", "c", "d"], championId: "c" };

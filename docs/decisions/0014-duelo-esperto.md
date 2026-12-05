@@ -7,8 +7,10 @@
   engajamento, e ficam para ele rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 85] #371
-- Estado: em 04/12/2026, em PR. Merge e publicação seguem a autorização
-  permanente de 03/12/2026 (CI verde, mescla, publica).
+- Estado: mesclado e publicado em 04/12/2026 (PR #372, `main` em `3e8a304`),
+  pela autorização permanente de 03/12/2026 (CI verde, mescla, publica).
+- Depois da publicação, à pergunta "A linha de andamento no topo do duelo
+  fica, ou tiro?", o Stefan respondeu "Fica" (item 9).
 - Altera a [decisão 0007](0007-rodadas-enquanto-houver-confrontos.md) (quando
   a pesquisa termina para a pessoa), a
   [0009](0009-voto-sem-confirmacao-feed-e-perfil-como-instagram.md) (item 10,
@@ -90,8 +92,8 @@ São dois problemas: duelos demais, e a tela não dizer quanto falta.
    estimativa do momento.) O leitor de tela ouve "Faltam cerca de N
    duelos". **Isto altera o item 10 da decisão 0009, que foi pedido do
    Stefan ("sem contagem à vista"), e o item 8 da 0012.** *(Escolha do
-   agente, a partir do relato: quem respondia perguntou se tinha fim. Fica
-   para ele rever; tirar a linha é uma mudança só de tela.)*
+   agente, a partir do relato: quem respondia perguntou se tinha fim.
+   Confirmada pelo Stefan em 04/12/2026, depois da publicação: "Fica".)*
 10. **Texto.** Na tela do resultado parcial, "Você viu X de Y confrontos" dá
     lugar a "Faltam cerca de N duelos."; ao terminar, "Você concluiu esta
     pesquisa." *(Escolha do agente.)*

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PROOF_DUELS, duelOrder, hasPendingDuels, isAbove, isSettled, nextDuels, orderedCards, remainingDuels } from "./duel-order.js";
+import { PROOF_DUELS, duelOrder, duelReason, hasPendingDuels, isAbove, isSettled, nextDuels, orderedCards, remainingDuels } from "./duel-order.js";
 
 // Gerador com semente (mulberry32), como em photo-survey.test.js.
 function seededRandomInt(seed) {
@@ -300,4 +300,116 @@ test("estimativa de duelos que faltam: sem sorteio, perto do que acontece, zero 
   // Duplas vistas sem resultado (pulos, telas de antes) entram na conta.
   const seen = duelOrder(4, [[A, B, SKIP]], [[C, D]]);
   assert.ok(remainingDuels(seen, 2) >= 3);
+});
+
+// --- Motivo do duelo (ICM 86, #373, decisão 0015) ---
+
+test("motivo do duelo: tira-teima na contradição, prova na dedução, vazio quando nada ordena a dupla", () => {
+  // Sem resposta nenhuma, e com duas respostas soltas: duelo comum.
+  assert.equal(duelReason(duelOrder(3), A, B), "");
+  const loose = duelOrder(4, [[A, B, A], [C, D, C]]);
+  for (const [a, b] of [[A, C], [A, D], [B, C], [B, D]]) assert.equal(duelReason(loose, a, b), "", `${a} x ${b}`);
+  // A > B > C: A e C nunca se enfrentaram, e só A está acima, por dedução.
+  const chain = duelOrder(3, [[A, B, A], [B, C, B]]);
+  assert.equal(duelReason(chain, A, C), "proof");
+  assert.equal(duelReason(chain, C, A), "proof", "o lado de cada carta no duelo não muda o motivo");
+  // A > B > C > D > A: entre A e C, e entre B e D, há caminho nos dois sentidos.
+  const cycle = duelOrder(4, [[A, B, A], [B, C, B], [C, D, C], [D, A, D]]);
+  assert.equal(isSettled(cycle, A, C), false);
+  assert.equal(duelReason(cycle, A, C), "tiebreak");
+  assert.equal(duelReason(cycle, D, B), "tiebreak");
+  // A contradição que a regra do saldo já decide (A acima de C) segue sendo
+  // tira-teima: as respostas continuam cruzadas. Fora do ciclo, é prova.
+  const leaning = duelOrder(5, [[A, B, A], [B, C, B], [C, D, C], [D, A, D], [A, E, A]]);
+  assert.equal(isAbove(leaning, A, C), true);
+  assert.equal(duelReason(leaning, A, C), "tiebreak");
+  assert.equal(duelReason(leaning, B, D), "tiebreak");
+  for (const card of [B, C, D]) assert.equal(duelReason(leaning, card, E), "proof", `${card} x E`);
+  // Duelo pulado e dupla vista numa tela de antes do duelo não ordenam ninguém.
+  assert.equal(duelReason(duelOrder(3, [[A, B, SKIP]]), A, B), "");
+  assert.equal(duelReason(duelOrder(3, [[A, B, A]], [[B, C]]), B, C), "");
+  // Entrada torta vale como sem motivo.
+  for (const [a, b] of [[A, A], [-1, B], [A, 9], [0.5, B], [undefined, B], ["0", B]]) assert.equal(duelReason(chain, a, b), "", `${a} x ${b}`);
+});
+
+test("motivo do duelo: dupla que a pessoa já viu (respondida, pulada ou de antes do duelo) fica sem motivo", () => {
+  const chain = duelOrder(3, [[A, B, A], [B, C, B]]);
+  const cycle = duelOrder(4, [[A, B, A], [B, C, B], [C, D, C], [D, A, D]]);
+  // Dupla que a pessoa já viu não volta como duelo: fica sem motivo, mesmo
+  // quando as outras respostas ordenam as duas cartas ou se cruzam nelas.
+  // Respondida direto: A > B e B > C.
+  assert.equal(duelReason(chain, A, B), "");
+  assert.equal(duelReason(chain, B, A), "");
+  assert.equal(duelReason(chain, C, B), "");
+  // Pulada: A > B, B > C e A x C pulado. A dedução põe A acima de C, e a dupla não volta.
+  const skipped = duelOrder(3, [[A, B, A], [B, C, B], [A, C, SKIP]]);
+  assert.equal(skipped.reach[A][C], 1, "a dedução existe");
+  assert.equal(duelReason(skipped, A, C), "");
+  assert.equal(duelReason(skipped, C, A), "");
+  // Vista numa tela de antes do duelo, com a dedução dos duelos novos.
+  const old = duelOrder(3, [[A, B, A], [B, C, B]], [[A, C]]);
+  assert.equal(isAbove(old, A, C), true, "a dedução vale para a ordem");
+  assert.equal(duelReason(old, A, C), "", "e a dupla de antes não volta como duelo");
+  // Respondida dentro de um ciclo (A > B > C > D > A): as respostas se cruzam em toda dupla, e as já respondidas ficam sem motivo.
+  for (const [a, b] of [[A, B], [B, C], [C, D], [D, A]]) {
+    assert.equal(cycle.reach[a][b] && cycle.reach[b][a], 1, `${a} x ${b}: caminho nos dois sentidos`);
+    assert.equal(duelReason(cycle, a, b), "", `${a} x ${b}`);
+  }
+  // Pulada dentro do ciclo: também sem motivo.
+  assert.equal(duelReason(duelOrder(4, [[A, B, A], [B, C, B], [C, D, C], [D, A, D], [A, C, SKIP]]), A, C), "");
+  // E a dupla ainda não vista, nos mesmos estados, segue com o motivo dela.
+  assert.equal(duelReason(chain, A, C), "proof");
+  assert.equal(duelReason(cycle, A, C), "tiebreak");
+});
+
+test("motivo do duelo: só lê; com a ordem fechada todo duelo é de prova, e quem não se contradiz não vê tira-teima", () => {
+  const taste = (a, b) => Math.min(a, b);
+  for (const seed of [1, 2, 3]) {
+    const randomInt = seededRandomInt(8600 + seed);
+    const duels = [];
+    const counts = { "": 0, proof: 0, tiebreak: 0 };
+    for (let lot = 0; ; lot += 1) {
+      const state = duelOrder(12, duels);
+      // O mesmo estado dá o mesmo lote antes e depois da leitura dos motivos.
+      const twin = seededRandomInt(9000 + seed * 100 + lot);
+      const again = seededRandomInt(9000 + seed * 100 + lot);
+      const expected = nextDuels(state, 6, twin);
+      for (const [a, b] of expected) duelReason(state, a, b);
+      assert.deepEqual(nextDuels(state, 6, again), expected, "ler o motivo não muda o sorteio");
+      const next = nextDuels(state, 6, randomInt);
+      if (!next.length) break;
+      for (const [a, b] of next) {
+        const reason = duelReason(state, a, b);
+        counts[reason] += 1;
+        if (!lot) assert.equal(reason, "", "no primeiro lote nada está ordenado");
+        if (state.settled === state.total) assert.equal(reason, "proof", "ordem fechada: o duelo confirma uma posição deduzida");
+        // Com motivo, a dupla nunca foi enfrentada: o motivo vem das outras respostas.
+        assert.equal(state.direct[a][b], 0);
+        duels.push([a, b, taste(a, b)]);
+      }
+    }
+    assert.equal(counts.tiebreak, 0, "respostas coerentes não se cruzam");
+    assert.ok(counts.proof > 0 && counts[""] > 0, JSON.stringify(counts));
+  }
+  // No ciclo A > B > C > D > A, as duas duplas que sobram saem como tira-teima.
+  const cycle = duelOrder(4, [[A, B, A], [B, C, B], [C, D, C], [D, A, D]]);
+  const crossed = nextDuels(cycle, 2, seededRandomInt(1));
+  assert.equal(crossed.length, 2);
+  for (const [a, b] of crossed) assert.equal(duelReason(cycle, a, b), "tiebreak", `${a} x ${b}`);
+  // Quem responde ao acaso se contradiz: em várias pessoas, aparece tira-teima.
+  let tiebreaks = 0;
+  for (const seed of [8691, 8692, 8693, 8694, 8695]) {
+    const randomInt = seededRandomInt(seed);
+    const duels = [];
+    for (;;) {
+      const state = duelOrder(20, duels);
+      const next = nextDuels(state, 8, randomInt);
+      if (!next.length) break;
+      for (const [a, b] of next) {
+        if (duelReason(state, a, b) === "tiebreak") tiebreaks += 1;
+        duels.push([a, b, randomInt(2) ? a : b]);
+      }
+    }
+  }
+  assert.ok(tiebreaks > 0, "respostas ao acaso se cruzam");
 });

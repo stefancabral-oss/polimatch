@@ -295,7 +295,9 @@ test("as telas são fatias de quatro na ordem do sorteio", () => {
 test("uma chave válida é aceita e devolvida normalizada", () => {
   const shown = drawCards(SURVEY, seededRandomInt(11));
   const { pickIds, championId } = validBracket(shown);
-  assert.deepEqual(validateBracket(SURVEY, shown, { pickIds, championId }), { ok: true, pickIds, championId, superIds: [] });
+  assert.deepEqual(validateBracket(SURVEY, shown, { pickIds, championId }), { ok: true, pickIds, championId, superIds: [], duelMs: [] });
+  // Fora do duelo não há tempo de decisão: o que vier é ignorado (ICM 86).
+  assert.deepEqual(validateBracket(SURVEY, shown, { pickIds, championId, duelMs: pickIds.map(() => 900) }).duelMs, []);
 });
 
 test("chave forjada é recusada com o motivo", () => {
@@ -766,7 +768,7 @@ test("duelo: escolha, duelo pulado e superlike são aceitos e voltam normalizado
   const pickIds = groups.map((group, index) => (index === 2 || index === 7 ? "" : group[0]));
   const superIds = [pickIds[4], pickIds[0]];
   const answer = validateBracket(DUEL, shown, { pickIds, superIds });
-  assert.deepEqual(answer, { ok: true, pickIds, championId: "", superIds: [pickIds[0], pickIds[4]] }, "sem campeã; superlikes na ordem dos duelos");
+  assert.deepEqual(answer, { ok: true, pickIds, championId: "", superIds: [pickIds[0], pickIds[4]], duelMs: [] }, "sem campeã; superlikes na ordem dos duelos; sem tempo");
   assert.deepEqual(validateDuels(shown, { pickIds, superIds }), answer);
   // Sem superlike, e tudo pulado: valem.
   assert.deepEqual(validateBracket(DUEL, shown, { pickIds }).superIds, []);
@@ -1092,8 +1094,10 @@ test("duelo: sorteio de número ímpar, de pesquisa criada antes do duelo, vale 
   const shown = DUEL.cardIds.slice(0, 5);
   assert.deepEqual(duelGroups(shown), [[shown[0], shown[1]], [shown[2], shown[3]]]);
   assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], ""], superIds: [shown[1]] }), {
-    ok: true, pickIds: [shown[1], ""], championId: "", superIds: [shown[1]],
+    ok: true, pickIds: [shown[1], ""], championId: "", superIds: [shown[1]], duelMs: [],
   });
+  assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], ""], duelMs: [800, 1200] }).duelMs, [800, 1200], "um tempo por duelo; a carta sem par não tem");
+  assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], ""], duelMs: [800, 1200, 50] }).duelMs, []);
   assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], shown[4]] }), { ok: false, reason: "pick-outside-group" });
   assert.deepEqual(validateDuels(shown, { pickIds: [shown[1], "", shown[4]] }), { ok: false, reason: "picks" });
   assert.deepEqual(validateDuels(shown.slice(0, 1), { pickIds: [] }), { ok: false, reason: "shown" });
@@ -1123,4 +1127,155 @@ test("resultado geral: quem só pulou conta em quem respondeu e fica fora dos bl
   assert.deepEqual(result.ranking.map(({ cardId, votes }) => [cardId, votes]), [["a", 3], ["b", 1], ["c", 1]]);
   // A sexta pessoa com escolha fica de fora do bloco, como antes.
   assert.equal(overallResult(OVERALL_SURVEY, [...mixed, chose("d")]).rankedPeople, 5);
+});
+
+// Tempo de decisão e motivo do duelo (ICM 86, #373, decisão 0015) -----------
+
+test("tempo do duelo: um inteiro por duelo, arredondado e cortado em 10 minutos", async () => {
+  const { DUEL_MS_MAX, validateDuels } = await import("./photo-survey.js");
+  assert.equal(DUEL_MS_MAX, 600000);
+  const shown = drawCards(DUEL, seededRandomInt(86));
+  const groups = drawGroups(shown, 2);
+  // Escolhe a primeira de cada duelo e pula o quarto: o pulo também tem tempo.
+  const pickIds = groups.map((group, index) => (index === 3 ? "" : group[0]));
+  const duelMs = [0, 1, 1499.4, 1499.5, 599999.6, 600000, 600001, 86400000];
+  const answer = validateBracket(DUEL, shown, { pickIds, duelMs });
+  assert.equal(answer.ok, true);
+  assert.deepEqual(answer.duelMs, [0, 1, 1499, 1500, 600000, 600000, 600000, 600000]);
+  assert.ok(answer.duelMs.every((value) => Number.isInteger(value) && value >= 0 && value <= DUEL_MS_MAX));
+  assert.deepEqual(validateDuels(shown, { pickIds, duelMs }), answer);
+  // O tempo não mexe no resto da resposta, e a lista de quem chamou não é alterada.
+  const { duelMs: ignored, ...rest } = answer;
+  const { duelMs: none, ...plain } = validateBracket(DUEL, shown, { pickIds });
+  assert.deepEqual(rest, plain);
+  assert.deepEqual(none, []);
+  assert.deepEqual(duelMs, [0, 1, 1499.4, 1499.5, 599999.6, 600000, 600001, 86400000]);
+  assert.notEqual(answer.duelMs, duelMs);
+  // Menos zero vira zero, sem sinal: o banco guarda inteiro.
+  assert.ok(Object.is(validateBracket(DUEL, shown, { pickIds, duelMs: [-0, 0.2, 0, 0, 0, 0, 0, 0] }).duelMs[0], 0));
+  assert.ok(Object.is(validateBracket(DUEL, shown, { pickIds, duelMs: [-0, 0.2, 0, 0, 0, 0, 0, 0] }).duelMs[1], 0));
+});
+
+test("tempo do duelo: lista ausente, de outro tamanho ou com valor torto fica vazia e a resposta vale", () => {
+  const shown = drawCards(DUEL, seededRandomInt(861));
+  const groups = drawGroups(shown, 2);
+  const pickIds = groups.map((group) => group[1]);
+  const superIds = [pickIds[2]];
+  const good = groups.map((_, index) => 700 + index);
+  const expected = validateBracket(DUEL, shown, { pickIds, superIds });
+  assert.deepEqual(expected.duelMs, []);
+  const crooked = [
+    undefined,
+    null,
+    [],
+    good.slice(0, 7),
+    [...good, 5],
+    "12345678",
+    { length: 8 },
+    7,
+    [...good.slice(0, 7), -1],
+    [...good.slice(0, 7), -0.001],
+    [...good.slice(0, 7), Number.NaN],
+    [...good.slice(0, 7), Number.POSITIVE_INFINITY],
+    [...good.slice(0, 7), "700"],
+    [...good.slice(0, 7), null],
+    [...good.slice(0, 7), undefined],
+    [...good.slice(0, 7), [700]],
+    [...good.slice(0, 7), true],
+    [...good.slice(0, 7), 700n],
+  ];
+  for (const duelMs of crooked) {
+    assert.deepEqual(validateBracket(DUEL, shown, { pickIds, superIds, duelMs }), expected, String(duelMs));
+  }
+  // Tempo bom não salva resposta forjada.
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds: pickIds.slice(0, 7), duelMs: good.slice(0, 7) }), { ok: false, reason: "picks" });
+  assert.deepEqual(validateBracket(DUEL, shown, { pickIds, superIds: [groups[0][0]], duelMs: good }), { ok: false, reason: "supers" });
+});
+
+test("motivos do lote: um por duelo, pelas rodadas respondidas antes; fora do duelo, lista vazia", async () => {
+  const { duelGroups, duelReasons } = await import("./photo-survey.js");
+  const letters = definePhotoSurvey({ id: "letras", subject: "Teste", question: "Qual?", cardIds: ["a", "b", "c", "d", "e", "f"], drawSize: 4, groupSize: 2 });
+  const duel = (shownIds, pickIds, superIds = []) => ({ shownIds, pickIds, championId: "", superIds });
+  // Primeiro lote: nada respondido, nenhum motivo.
+  assert.deepEqual(duelReasons(letters, [], ["a", "b", "c", "d"]), ["", ""]);
+  assert.deepEqual(duelReasons(letters, undefined, ["a", "b", "c", "d"]), ["", ""]);
+  // a > b e b > c: a x c confirma uma dedução; d x e é duelo comum.
+  const chain = [duel(["a", "b", "c", "d"], ["a", "c"]), duel(["b", "c"], ["b"])];
+  assert.deepEqual(duelReasons(letters, chain, ["a", "c", "d", "e"]), ["proof", ""]);
+  assert.deepEqual(duelReasons(letters, chain, ["c", "a"]), ["proof"], "o lado da carta não muda o motivo");
+  // a > b, b > c, c > d, d > a: as respostas se cruzaram entre a e c e entre b e d.
+  const cycle = [duel(["a", "b", "c", "d"], ["a", "c"]), duel(["b", "c", "d", "a"], ["b", "d"])];
+  assert.deepEqual(duelReasons(letters, cycle, ["a", "c", "b", "d"]), ["tiebreak", "tiebreak"]);
+  assert.deepEqual(duelReasons(letters, cycle, ["a", "c", "e", "f"]), ["tiebreak", ""]);
+  // Dupla que a pessoa já respondeu não volta como duelo: sem motivo, mesmo com as respostas cruzadas nela.
+  assert.deepEqual(duelReasons(letters, chain, ["a", "b", "c", "b"]), ["", ""]);
+  assert.deepEqual(duelReasons(letters, cycle, ["a", "b", "d", "c", "a", "d"]), ["", "", ""]);
+  // O superlike e o duelo pulado não criam motivo.
+  assert.deepEqual(duelReasons(letters, [duel(["a", "b", "c", "d"], ["a", ""], ["a"])], ["a", "c", "b", "d"]), ["", ""]);
+  // Carta sem par no fim não é duelo; carta que saiu da pesquisa fica sem motivo.
+  assert.deepEqual(duelReasons(letters, chain, ["a", "c", "e"]), ["proof"]);
+  assert.deepEqual(duelReasons(letters, chain, ["a", "saiu", "c", "a"]), ["", "proof"]);
+  assert.deepEqual(duelReasons(letters, chain, []), []);
+  assert.deepEqual(duelReasons(letters, chain, undefined), []);
+  // Rodada de antes do duelo (telas de 4, com campeã) não ordena ninguém aqui.
+  const before = { shownIds: ["a", "b", "c", "d"], pickIds: ["a"], championId: "a" };
+  assert.deepEqual(duelReasons(letters, [before], ["a", "b", "c", "d"]), ["", ""]);
+  // Pesquisa que não é de duelo: lista vazia, com ou sem rodadas.
+  assert.deepEqual(duelReasons(SURVEY, [], drawCards(SURVEY, seededRandomInt(862))), []);
+  assert.deepEqual(duelReasons({ ...letters, groupSize: 4 }, chain, ["a", "c", "d", "e"]), []);
+  // Sempre um motivo por duelo do lote.
+  assert.equal(duelReasons(letters, chain, ["a", "c", "d", "e"]).length, duelGroups(["a", "c", "d", "e"]).length);
+});
+
+test("motivos do lote: a pesquisa inteira leva só motivos conhecidos, e ler o motivo não muda o sorteio", async () => {
+  const { duelReasons } = await import("./photo-survey.js");
+  const rank = new Map(DUEL.cardIds.map((id, index) => [id, index]));
+  // Uma pessoa joga a pesquisa inteira, com as rodadas e o sorteio só dela.
+  // Com `read`, os motivos de cada lote são lidos entre um sorteio e o
+  // seguinte, como o servidor faz ao entregar o lote.
+  const play = (seed, choose, { read }) => {
+    const generator = seededRandomInt(seed);
+    const rounds = [];
+    const lots = [];
+    const counts = { "": 0, proof: 0, tiebreak: 0 };
+    for (;;) {
+      const shown = rounds.length === 0 ? drawCards(DUEL, generator) : drawDuels(DUEL, rounds, generator);
+      if (!shown.length) return { counts, lots, rounds };
+      lots.push([...shown]);
+      const groups = drawGroups(shown, 2);
+      if (read) {
+        const reasons = duelReasons(DUEL, rounds, shown);
+        assert.equal(reasons.length, groups.length);
+        if (!rounds.length) assert.ok(reasons.every((reason) => reason === ""), "primeiro lote sem motivo");
+        for (const reason of reasons) {
+          assert.ok(reason in counts, reason);
+          counts[reason] += 1;
+        }
+      }
+      const pickIds = groups.map(([a, b]) => choose(a, b));
+      rounds.push({ shownIds: shown, pickIds, championId: "", superIds: [] });
+    }
+  };
+  // Quem responde sempre pelo mesmo gosto nunca vê tira-teima, e vê a prova.
+  const taste = (a, b) => (rank.get(a) < rank.get(b) ? a : b);
+  const coherent = play(8601, taste, { read: true });
+  assert.equal(coherent.counts.tiebreak, 0);
+  assert.ok(coherent.counts.proof > 0 && coherent.counts[""] > 0, JSON.stringify(coherent.counts));
+  // A mesma pessoa, com a mesma semente, sem ninguém ler os motivos: os mesmos
+  // lotes, na mesma ordem, e as mesmas rodadas. Ler o motivo não muda o
+  // sorteio nem mexe nas rodadas que recebe.
+  const unread = play(8601, taste, { read: false });
+  assert.ok(coherent.lots.length > 1);
+  assert.deepEqual(coherent.lots, unread.lots);
+  assert.deepEqual(coherent.rounds, unread.rounds);
+  // O mesmo com quem se contradiz (escolhe pela posição na tela, lote sim, lote não).
+  const flip = () => {
+    let turn = 0;
+    return (a, b) => ((turn++ >> 3) % 2 ? a : b);
+  };
+  const crossed = play(8602, flip(), { read: true });
+  const crossedUnread = play(8602, flip(), { read: false });
+  assert.ok(crossed.counts.tiebreak + crossed.counts.proof > 0, JSON.stringify(crossed.counts));
+  assert.deepEqual(crossed.lots, crossedUnread.lots);
+  assert.deepEqual(crossed.rounds, crossedUnread.rounds);
 });

@@ -212,13 +212,20 @@ try {
   const firstAnswer = { pickIds: picks, superIds: [picks[0]] };
   const firstRound = { shownIds: drawn.draw.groups.flat(), ...firstAnswer };
   const answerId = randomUUID();
-  const answered = await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 });
+  // Com o tempo de cada duelo (ICM 86, #373): guardado como nas pesquisas do
+  // site, arredondado e cortado em 10 minutos, e fora de toda resposta.
+  const answered = await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, duelMs: [1200.4, 300, 700000], round: 1 });
   assert.deepEqual([answered.status, answered.round, answered.response.pickIds, answered.response.championId, answered.response.superIds], ["created", 1, picks, "", [picks[0]]]);
+  assert.deepEqual((await audit.query("SELECT duel_ms FROM photo_survey_responses WHERE survey_id = $1", [first.id])).rows, [{ duel_ms: [1200, 300, 600000] }]);
+  assert.doesNotMatch(JSON.stringify(answered), /duel_?ms/i);
+  // O lote por responder leva os motivos, um por duelo: no primeiro, nenhum.
+  assert.deepEqual(drawn.draw.reasons, ["", "", ""]);
   assert.equal((await store.createdSurveyRespond({ recoveryKey: bruno.token, surveyId: first.id, answerId, ...firstAnswer, round: 1 })).status, "alreadyProcessed");
   const brunoAnswers = [firstRound, ...(await answer(bruno, first.id, 2, 1))];
   assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [first.id]), 1, "só a primeira resposta avisa quem criou");
   // O resultado da própria pessoa (ICM 81, #360): as escolhas dela, nada de outras pessoas.
   const brunoResult = await store.createdSurveyResult(bruno.token, first.id);
+  assert.doesNotMatch(JSON.stringify(brunoResult), /duel_?ms/i);
   assert.equal(brunoResult.surveyId, first.id);
   assert.equal(brunoResult.answeredRounds, 3);
   assert.ok(brunoResult.ranking.every((row) => anaPhotos.includes(row.cardId)));
@@ -258,6 +265,7 @@ try {
   assert.deepEqual([insights.people, insights.rounds, insights.rankedPeople], [6, 3 + 2 + 4, 5]);
   assert.deepEqual(insights.ranking, sumRankings(definition, counted.map((rounds) => personalRanking(definition, rounds))));
   assert.deepEqual(Object.keys(insights), ["surveyId", "status", "people", "rounds", "rankedPeople", "ranking"]);
+  assert.doesNotMatch(JSON.stringify(insights), /duel_?ms/i, "os insights não leem o tempo de decisão (ICM 86)");
   assert.ok(!JSON.stringify(insights).includes(bruno.handle), "nenhum nome nos insights");
   // O bloco congelou: uma rodada nova de quem está no ranking muda as rodadas, não o ranking.
   advance(1);
@@ -304,6 +312,7 @@ try {
   assert.equal((await store.socialProfile(ana.token, bruno.handle)).followsYou, true);
   const mine = await store.mySocialProfile(ana.token);
   assert.deepEqual([mine.relation, mine.handle, mine.created.length], ["self", ana.handle, 3]);
+  assert.doesNotMatch(JSON.stringify([anaSeen, mine]), /duel_?ms/i, "o perfil não lê o tempo de decisão (ICM 86)");
   assert.equal((await store.mySocialProfile(semPerfil.token)).handle, null);
   await rejectsWith(store.mySocialProfile(visitor.recoveryKey), 403, "GOOGLE_ACCOUNT_REQUIRED");
   assert.equal((await store.socialProfile(visitor.recoveryKey, ana.handle)).visible, true, "perfil público, qualquer sessão vê");
@@ -334,6 +343,7 @@ try {
   // Uma das seguidas já foi respondida pelo leitor: sai do feed.
   await answer(leitor, autores[8].survey.id);
   const feed = await store.feed(leitor.token, { limit: 50 });
+  assert.doesNotMatch(JSON.stringify(feed), /duel_?ms/i, "o feed não lê o tempo de decisão (ICM 86)");
   const followingIds = feed.items.filter((item) => item.kind === "following").map((item) => item.survey.id);
   assert.equal(followingIds.length, 8);
   assert.ok(!followingIds.includes(autores[8].survey.id), "respondida não aparece");

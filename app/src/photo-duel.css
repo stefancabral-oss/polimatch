@@ -84,6 +84,24 @@ body.pm-has-tabbar .ps-shell .ps-main:has(.ps-notice:not([hidden])) {
   }
 }
 
+/* O aviso do duelo (ICM 86, #373) ------------------------------------------
+   Quando a dupla aparece para tirar uma contradição ("Tira-teima") ou para
+   confirmar uma posição ("Confirmando"), a frase entra no lugar da linha de
+   ajuda: o mesmo parágrafo, a mesma altura e as cores que a tela já usa. Só a
+   primeira palavra vai mais forte. A frase fica numa linha só, para a tela
+   não pular de um duelo para o outro. */
+
+.ps-main--duel .ps-why {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ps-main--duel .ps-why b {
+  color: var(--ps-ink);
+  font-weight: 700;
+}
+
 /* A barra de botões ------------------------------------------------------- */
 
 .ps-actions {

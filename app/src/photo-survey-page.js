@@ -27,8 +27,11 @@ import {
   chooseChampion,
   coverFeature,
   duelBar,
+  duelClock,
+  duelNotice,
   duelPick,
   duelSkip,
+  duelTimes,
   duelUndo,
   duelView,
   entryCardIdsFor,
@@ -40,6 +43,7 @@ import {
   inProgressSurveyIds,
   isDuelProgress,
   isFinalResult,
+  lotReasons,
   nextRoundNumber,
   nextSurveyId,
   overallSummary,
@@ -59,6 +63,7 @@ import {
   savedLaterRound,
   savedProgressText,
   votesText,
+  withDuelTimes,
 } from "./photo-survey-flow.js";
 import {
   EMPTY_REGISTRATION_FORM,
@@ -117,6 +122,12 @@ import { accountKind, menuButtonMarkup, mountSiteMenu, upcomingSectionMarkup } f
 // escolhas vão para o servidor e o lote seguinte entra sem aviso. Quem diz
 // que o sorteio é de duelos é o próprio sorteio (toda tela com duas cartas);
 // um sorteio de telas de quatro cartas segue pelo caminho de antes.
+//
+// Desde a ICM 86 (#373, decisão 0015) a página mede quanto a pessoa leva em
+// cada duelo e manda o tempo junto das escolhas do lote (`duelMs`); o tempo
+// não aparece em tela nenhuma. E, quando o servidor diz por que a dupla
+// apareceu (`draw.reasons`), a linha de ajuda do duelo dá lugar a um aviso
+// curto: "Tira-teima" ou "Confirmando". Com a API de antes, nada muda.
 
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const GRID_SIZES = "(max-width: 440px) 45vw, 198px";
@@ -231,6 +242,17 @@ let advanceTimer = 0;
 // Duelo (ICM 83, #367): o superlike está armado, e o próximo toque numa foto
 // leva a estrela. Desarma a cada decisão e ao trocar de tela.
 let superArmed = false;
+// Tempo de decisão (ICM 86, #373): o relógio dos duelos do lote na tela. Conta
+// só o duelo que está na tela, com as fotos prontas e a página visível, e
+// para na decisão (se ela chega antes das fotos, conta desde que o duelo foi
+// desenhado). Os tempos ficam guardados com as escolhas do lote, também o do
+// duelo ainda por decidir (keepDuelTimes): recarregar não zera a conta dele.
+const lotClock = duelClock({ now: () => performance.now(), visible: document.visibilityState === "visible" });
+// O duelo cujo relógio corre quando as fotos da tela ficam prontas, ou -1.
+let clockDuel = -1;
+// Aviso do duelo (ICM 86, #373): por que cada duelo do lote apareceu, como o
+// sorteio disse; um por duelo, "" sem motivo.
+let duelWhy = [];
 // A folha "Trocar de pesquisa", criada no primeiro toque.
 let switchSheet = null;
 // Cresce a cada "Tentar de novo" das cartas: muda o endereço das imagens.
@@ -307,6 +329,30 @@ function forgetSaved() {
   safeStorage.set(PHOTO_SURVEY_STORAGE_KEY, savedProgressText(readStored(PHOTO_SURVEY_STORAGE_KEY), surveyId, {}));
 }
 
+/**
+ * Guarda com as escolhas o que o relógio já contou do duelo que está na tela
+ * (ICM 86, #373). Sem isso o tempo de um duelo ainda por decidir só existia
+ * na memória: recarregada, ou descartada pelo navegador em segundo plano, a
+ * página recomeçava a conta dele do zero. É chamada quando a página se
+ * esconde ou sai, quando a tela do duelo é redesenhada e quando a pessoa vai
+ * a outra visão. Só acrescenta tempo às mesmas escolhas: sem lote de duelos
+ * na mão, sem tempo conhecido, sem mudança, ou com outras escolhas já
+ * guardadas por outra aba, não grava nada.
+ */
+function keepDuelTimes() {
+  if (!identity || !isDuelProgress(progress)) return;
+  const times = lotClock.times();
+  if (!times) return;
+  const next = withDuelTimes(progress, times);
+  if (JSON.stringify(next) === JSON.stringify(progress)) return;
+  const saved = savedRecord();
+  if (!saved || saved.identity !== identityTag(identity) || !saved.progress || !sameGroups(saved.progress.groups, progress.groups)) return;
+  const stored = restoreProgress(saved.progress, progress.groups, undefined, rounds.round);
+  if (JSON.stringify(withDuelTimes(stored, null)) !== JSON.stringify(withDuelTimes(progress, null))) return;
+  progress = next;
+  persist();
+}
+
 /** Há ao menos uma escolha desta identidade guardada neste aparelho. */
 function hasSavedPicks() {
   const saved = savedRecord();
@@ -369,6 +415,13 @@ const footHint = (text) => (safeStorage.persistent ? text : "Este navegador não
 // `fit`: a tela tem a altura exata da janela e a carta escolhida ocupa o que sobra.
 function shell({ step, filled = null, mainClass = "", body, focus = false, fit = false, progress: progressMarkup = "" }) {
   gridToken += 1;
+  // A tela anterior sai: o relógio do duelo que estava nela para, e o que
+  // ele contou fica guardado com as escolhas. Quem desenha um duelo por
+  // decidir diz, depois, qual volta a contar.
+  const counted = clockDuel >= 0;
+  lotClock.stop();
+  clockDuel = -1;
+  if (counted) keepDuelTimes();
   // Uma tela nova fecha a prévia da imagem, que é da tela anterior, e a
   // folha de trocar de pesquisa.
   closeSharePreview();
@@ -401,7 +454,10 @@ function shell({ step, filled = null, mainClass = "", body, focus = false, fit =
 // O título leva a etapa como descrição, para o leitor de tela dizer "Tela 2 de 4".
 // `note` é a observação da pesquisa, só na entrada: um texto discreto sob o texto de apoio.
 // `credits` põe, ao lado da nota, o caminho para a página de créditos das fotos (ICM 74, #348).
-const heading = (eyebrow, title, hint, note = "", credits = false) => `<p class="ps-kicker">${escapeText(eyebrow)}</p><h1 class="ps-title" id="ps-title" tabindex="-1" aria-describedby="ps-step">${escapeText(title)}</h1><p class="ps-hint">${escapeText(hint)}</p>${note || credits ? `<p class="ps-note">${escapeText(note)}${credits ? `${note ? " " : ""}<a href="./creditos.html">Ver os créditos</a>` : ""}</p>` : ""}${noticeMarkup()}${offlineMarkup()}`;
+// `hintMarkup` é o parágrafo de apoio já montado: só recebe texto escapado.
+// `describedBy` são os ids que descrevem o título, que é onde o foco cai a cada tela.
+const headingWith = (eyebrow, title, hintMarkup, note = "", credits = false, describedBy = "ps-step") => `<p class="ps-kicker">${escapeText(eyebrow)}</p><h1 class="ps-title" id="ps-title" tabindex="-1" aria-describedby="${describedBy}">${escapeText(title)}</h1>${hintMarkup}${note || credits ? `<p class="ps-note">${escapeText(note)}${credits ? `${note ? " " : ""}<a href="./creditos.html">Ver os créditos</a>` : ""}</p>` : ""}${noticeMarkup()}${offlineMarkup()}`;
+const heading = (eyebrow, title, hint, note = "", credits = false) => headingWith(eyebrow, title, `<p class="ps-hint">${escapeText(hint)}</p>`, note, credits);
 
 // O cabeçalho da resposta registrada: a frase dos confrontos segue o texto de
 // apoio, no mesmo parágrafo, para não custar uma linha a mais em tela pequena.
@@ -578,6 +634,31 @@ const ACT_ICON = Object.freeze({
 const DUEL_HINT = "Toque na foto que você prefere.";
 const SUPER_HINT = "Superlike ligado: toque na sua favorita.";
 
+// O aviso do duelo (ICM 86, #373): quando o servidor diz por que a dupla
+// apareceu, a frase entra no lugar da linha de ajuda, no mesmo parágrafo e
+// na mesma altura, com a primeira palavra mais forte. Com o superlike
+// armado vale o texto dele; desarmado, o aviso volta.
+// O foco de cada duelo cai no título: com aviso na tela, o título leva o
+// aviso como descrição, junto da etapa, para o leitor de tela dizer por que
+// a dupla apareceu. A linha de ajuda de sempre fica fora, como era.
+const WHY_ID = "ps-why";
+const titleDescribedBy = (why) => (why ? `ps-step ${WHY_ID}` : "ps-step");
+const whyMarkup = (why) => `<b>${escapeText(why.label)}</b> · ${escapeText(why.text)}`;
+const duelHintMarkup = (why, text) => (why ? `<p class="ps-hint ps-why" id="${WHY_ID}">${whyMarkup(why)}</p>` : `<p class="ps-hint">${escapeText(text)}</p>`);
+
+/** Troca o texto de apoio do duelo sem redesenhar a tela. */
+function paintDuelHint(node, why, text) {
+  node.classList.toggle("ps-why", Boolean(why));
+  if (why) {
+    node.id = WHY_ID;
+    node.innerHTML = whyMarkup(why);
+  } else {
+    node.removeAttribute("id");
+    node.textContent = text;
+  }
+  root.querySelector("#ps-title")?.setAttribute("aria-describedby", titleDescribedBy(why));
+}
+
 // Um botão da barra do duelo: o desenho num círculo e o nome embaixo.
 function actButton(kind, action, label, name, { disabled = false, pressed = null } = {}) {
   return `<button class="ps-act ps-act--${kind}" data-action="${action}" type="button" aria-label="${name}"${pressed === null ? "" : ` aria-pressed="${pressed}"`}${disabled ? " disabled" : ""}><i>${ACT_ICON[kind]}</i><span>${label}</span></button>`;
@@ -603,6 +684,8 @@ function renderDuel({ focus = false, sending = false } = {}) {
   const hint = !done
     ? superArmed ? SUPER_HINT : DUEL_HINT
     : sending ? "Registrando as suas escolhas…" : failed ? "As suas escolhas continuam aqui." : "Falta registrar as suas escolhas.";
+  // O aviso do duelo só entra no duelo por decidir, sem superlike armado.
+  const why = !done && !superArmed ? duelNotice(duelWhy[current.index]) : null;
   const position = sending ? "Registrando" : `Duelo ${current.index + 1} de ${current.total}`;
   const idle = sending || uncertain;
   const foot = done && !sending
@@ -619,10 +702,14 @@ function renderDuel({ focus = false, sending = false } = {}) {
     mainClass: `ps-main--play ps-main--duel${sending ? " ps-main--sending" : ""}`,
     focus,
     progress: bar ? DUEL_BAR : "",
-    body: `${heading(roundKicker(), question(), hint)}
+    body: `${headingWith(roundKicker(), question(), duelHintMarkup(why, hint), "", false, titleDescribedBy(why))}
       <div class="ps-grid ps-grid--duel${current.pickId ? " has-choice" : ""}${superArmed ? " is-super" : ""}" data-ready="false"${done ? ' data-locked="true"' : ""}>${current.cards.map((id) => duelCard(id, current)).join("")}</div>
       ${foot}`,
   });
+  // O relógio deste duelo corre quando as fotos ficam prontas (armGrid). Até
+  // lá é espera, que só conta se a decisão chegar antes das fotos.
+  clockDuel = done ? -1 : current.index;
+  if (clockDuel >= 0) lotClock.enter(clockDuel);
   paintDuelBar(bar);
   if (!done) preload(progress.groups[current.index + 1]);
 }
@@ -665,7 +752,7 @@ function duelSendingInPlace() {
   const hint = root.querySelector(".ps-main--duel .ps-hint");
   const bar = root.querySelector(".ps-actions");
   if (!hint || !bar) return false;
-  hint.textContent = "Registrando as suas escolhas…";
+  paintDuelHint(hint, null, "Registrando as suas escolhas…");
   root.querySelector(".ps-grid")?.setAttribute("data-locked", "true");
   for (const button of root.querySelectorAll(".ps-grid button, .ps-actions button")) button.disabled = true;
   const step = root.querySelector("#ps-step");
@@ -686,10 +773,13 @@ function chooseDuel(cardId, button) {
   const superlike = superArmed;
   const next = duelPick(progress, cardId, { superlike });
   if (next === progress) return;
+  // O relógio para na decisão; o tempo vai guardado com a escolha.
+  lotClock.decide();
+  clockDuel = -1;
   busy = true;
   notice = "";
   superArmed = false;
-  progress = next;
+  progress = withDuelTimes(next, lotClock.times());
   persist();
   const grid = button.closest(".ps-grid");
   grid.classList.add("has-choice");
@@ -708,9 +798,13 @@ function chooseDuel(cardId, button) {
 /** "Pular": o duelo fica sem escolha e o próximo entra. */
 function skipDuel() {
   if (busy || uncertain || view !== "play" || !isDuelProgress(progress) || duelView(progress).complete) return;
+  // O pulo também é decisão. Ele não espera as fotos: se chegou antes delas,
+  // o relógio conta desde que o duelo foi desenhado.
+  lotClock.decide();
+  clockDuel = -1;
   notice = "";
   superArmed = false;
-  progress = duelSkip(progress);
+  progress = withDuelTimes(duelSkip(progress), lotClock.times());
   persist();
   afterDuel();
 }
@@ -720,9 +814,12 @@ function undoDuel() {
   if (busy || uncertain || view !== "play" || !isDuelProgress(progress)) return;
   const previous = duelUndo(progress);
   if (previous === progress) return;
+  // O duelo que sai da tela guarda o que já contou; o que volta segue somando.
+  lotClock.stop();
+  clockDuel = -1;
   notice = "";
   superArmed = false;
-  progress = previous;
+  progress = withDuelTimes(previous, lotClock.times());
   persist();
   renderPlay({ focus: true });
 }
@@ -734,7 +831,7 @@ function toggleSuper(button) {
   button.setAttribute("aria-pressed", String(superArmed));
   root.querySelector(".ps-grid")?.classList.toggle("is-super", superArmed);
   const hint = root.querySelector(".ps-main--duel .ps-hint");
-  if (hint) hint.textContent = superArmed ? SUPER_HINT : DUEL_HINT;
+  if (hint) paintDuelHint(hint, superArmed ? null : duelNotice(duelWhy[duelView(progress).index]), superArmed ? SUPER_HINT : DUEL_HINT);
 }
 
 // Trocar de pesquisa (ICM 83, #367): uma folha com as outras pesquisas
@@ -1323,6 +1420,8 @@ function armGrid() {
       // Travada, a grade mostra as cartas sem liberar o toque.
       if (grid.dataset.locked === "true") return;
       for (const button of grid.querySelectorAll("button")) button.disabled = false;
+      // As fotos do duelo estão na tela e o toque liberado: o tempo de decisão corre daqui.
+      if (clockDuel >= 0) lotClock.show(clockDuel);
     },
     () => {
       window.clearTimeout(timer);
@@ -1441,6 +1540,9 @@ function applyDraw(result, { next = false, auto = false, mix = [] } = {}) {
   // As escolhas salvas só voltam se o sorteio for o mesmo, da mesma rodada,
   // seja qual for a identidade.
   progress = restoreProgress(savedRecord()?.progress, groups, undefined, rounds.round);
+  // O lote na tela: os motivos que o sorteio trouxe e os tempos já contados.
+  duelWhy = lotReasons(result?.draw, groups);
+  lotClock.load(duelTimes(progress));
   response = null;
   superArmed = false;
   persist();
@@ -2772,7 +2874,17 @@ function followOtherTab() {
   if (busy || uncertain || !progress || !saved.progress || !sameGroups(saved.progress.groups, progress.groups)) return;
   const next = restoreProgress(saved.progress, progress.groups, undefined, rounds.round);
   if (JSON.stringify(next) === JSON.stringify(progress)) return;
+  // Só o tempo mudou (a outra aba guardou o que contou ao sair da frente): as
+  // escolhas e a tela são as mesmas. O relógio segue do que ela guardou, sem
+  // redesenhar nada.
+  if (JSON.stringify(withDuelTimes(next, null)) === JSON.stringify(withDuelTimes(progress, null))) {
+    progress = next;
+    lotClock.adopt(duelTimes(progress));
+    return;
+  }
   progress = next;
+  // O tempo de cada duelo passa a ser o que a outra aba guardou.
+  lotClock.load(duelTimes(progress));
   renderPlay({ focus: true });
 }
 
@@ -2841,8 +2953,16 @@ window.addEventListener("pageshow", (event) => {
   else recheckIdentity();
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") recheckIdentity();
+  // O tempo de decisão só conta com a página visível (ICM 86, #373).
+  const visible = document.visibilityState === "visible";
+  lotClock.setVisible(visible);
+  // Escondida, a página pode ser descartada sem aviso: o que o relógio já
+  // contou do duelo na tela fica guardado com as escolhas.
+  if (visible) recheckIdentity();
+  else keepDuelTimes();
 });
+// Recarregar ou sair da página: o mesmo, antes de ela ir embora.
+window.addEventListener("pagehide", keepDuelTimes);
 
 for (const name of ["online", "offline"]) {
   window.addEventListener(name, () => {
@@ -2876,6 +2996,9 @@ function resetSurveyState() {
   uncertain = false;
   switched = false;
   superArmed = false;
+  lotClock.load(null);
+  clockDuel = -1;
+  duelWhy = [];
   identity = "";
   survey = null;
   progress = null;
@@ -2914,6 +3037,9 @@ function answeredAfterLeaving(id, key, result) {
 
 /** Mostra a visão do endereço atual: o feed guardado, ou a página de sempre. */
 function route() {
+  // A pessoa vai a outra visão sem recarregar: o tempo do duelo que estava na
+  // tela fica guardado com as escolhas, para a volta a ele.
+  keepDuelTimes();
   resetSurveyState();
   currentRoute = routeFromSearch(window.location.search);
   const key = readStored(IDENTITY_KEY);

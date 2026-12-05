@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 12, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369 e #371.
+Status: política normativa da API do PoliMatch, versão 13, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371 e #373.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -178,6 +178,19 @@ A versão 12 faz a pesquisa em duelo perguntar só o que as respostas da pessoa 
 - O progresso que a API devolve ganha `answeredDuels` (duplas que a pessoa já viu) e `remainingDuels` (estimativa de quantos duelos faltam; zero só no fim). `seenPairs` passa a contar as duplas resolvidas e fica abaixo de `totalPairs` enquanto houver duelo a fazer.
 - O que não muda: uma resposta por identidade, pesquisa e rodada; o servidor confere cada escolha contra o sorteio que ele emitiu; recibo único; superlike só em carta escolhida no lote. Sem migração de banco.
 - As regras ficam em `shared/duel-order.js`. Os smokes `back/scripts/photo-survey-smoke.mjs`, `profile-smoke.mjs` e `social-smoke.mjs` provam estas regras num PostgreSQL de verdade.
+
+## Tempo de decisão e aviso do duelo (versão 13)
+
+A versão 13 guarda o tempo de decisão de cada duelo e manda, junto do lote, o motivo de cada dupla ([ICM 86] #373, decisão 0015). Não muda quais duelos aparecem, a ordem, a prova nem os pontos da versão 12.
+
+- **Tempo.** O pedido de resposta de um lote de duelos aceita `duelMs`: um inteiro por duelo, em milissegundos, alinhado a `pickIds`. O servidor arredonda, corta em 600000 (10 minutos) e grava em `duel_ms`.
+- **O tempo é dado declarado pelo aplicativo.** O servidor não tem como conferi-lo. Por isso ele não entra em ponto, ordem, prova, fim da pesquisa nem no sorteio dos próximos duelos, e não aparece em nenhuma leitura pública: resultado da pessoa, resultado geral, insights, perfil ou feed.
+- **Resposta sem tempo vale.** Lista ausente, de outro tamanho ou com valor que não é número finito e não negativo: a resposta é aceita e o tempo fica vazio. É o caso do aplicativo em cache, de antes desta versão.
+- **Reenvio.** O tempo não entra na comparação do reenvio da mesma resposta: vale o que foi gravado na primeira vez.
+- **Motivo do duelo.** Toda entrega de um lote de duelos leva `reasons`, um texto por duelo: `tiebreak` quando as respostas da pessoa põem cada carta da dupla acima da outra (contradição), `proof` quando só uma está acima, por dedução, e vazio quando nenhuma resposta ordena a dupla. O motivo sai das rodadas já respondidas e não é gravado; o lote reaberto leva os mesmos motivos. Ele só explica a dupla na tela ("Tira-teima", "Confirmando").
+- **Banco.** Uma coluna nova, `duel_ms`, com padrão vazio, em `photo_survey_responses` e em `photo_survey_round_responses`; as respostas de antes ficam como estão.
+- **Limite conhecido.** O aceite do cadastro (versão de 16/11/2026) não cita o tempo de decisão; a decisão 0015 registra isso para a revisão do aceite.
+- O que não muda: uma resposta por identidade, pesquisa e rodada; o servidor confere cada escolha contra o sorteio que ele emitiu; recibo único. O smoke `back/scripts/photo-survey-smoke.mjs` prova o tempo gravado e a resposta sem tempo num PostgreSQL de verdade.
 
 ## Origem e proxy
 

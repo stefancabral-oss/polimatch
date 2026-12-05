@@ -598,9 +598,12 @@ export function createHttpApp({
     }
   });
 
+  // `duelMs` (ICM 86, #373) é o tempo de cada duelo, declarado pelo
+  // aplicativo: segue para o store só quando vem no corpo, como veio. O
+  // store confere o formato e nunca recusa a resposta por causa dele.
   app.post("/api/photo-surveys/:surveyId/response", async (req, res) => {
     if (!requirePhotoSurveys(req, res)) return;
-    const { answerId, pickIds, championId, superIds, round } = req.body || {};
+    const { answerId, pickIds, championId, superIds, duelMs, round } = req.body || {};
     try {
       const recoveryKey = requiredRecoveryKey(req);
       if (!isPhotoSurveyRound(round)) throw photoSurveyRefusal("resposta não corresponde ao sorteio", "PHOTO_SURVEY_RESPONSE_INVALID", "round");
@@ -611,6 +614,7 @@ export function createHttpApp({
         pickIds,
         championId,
         ...(superIds === undefined ? {} : { superIds }),
+        ...(duelMs === undefined ? {} : { duelMs }),
         ...(round === undefined ? {} : { round }),
         now: clock(),
       }));
@@ -757,10 +761,11 @@ export function createHttpApp({
   // O resultado da pessoa na pesquisa criada (ICM 81, #360): só leitura.
   app.get("/api/social/surveys/:surveyId/result", social(async (req, recoveryKey) => ok(await store.createdSurveyResult(recoveryKey, param(req, "surveyId")))));
   app.post("/api/social/surveys/:surveyId/response", social(async (req, recoveryKey) => {
-    const { answerId, pickIds, championId, superIds, round } = req.body || {};
+    const { answerId, pickIds, championId, superIds, duelMs, round } = req.body || {};
     if (!isPhotoSurveyRound(round)) throw photoSurveyRefusal("resposta não corresponde ao sorteio", "PHOTO_SURVEY_RESPONSE_INVALID", "round");
     return ok(await store.createdSurveyRespond({
-      recoveryKey, surveyId: param(req, "surveyId"), answerId, pickIds, championId, ...(superIds === undefined ? {} : { superIds }), ...(round === undefined ? {} : { round }), now: clock(),
+      recoveryKey, surveyId: param(req, "surveyId"), answerId, pickIds, championId,
+      ...(superIds === undefined ? {} : { superIds }), ...(duelMs === undefined ? {} : { duelMs }), ...(round === undefined ? {} : { round }), now: clock(),
     }));
   }));
 

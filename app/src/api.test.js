@@ -349,6 +349,26 @@ test("a resposta de duelos leva superIds, com o pulo como texto vazio, e não le
   for (const body of bodies) assert.equal("championId" in body, false);
 });
 
+// ICM 86 (#373): o tempo de cada duelo vai junto das escolhas do lote.
+test("a resposta de duelos leva duelMs quando o tempo foi medido, e só então", async () => {
+  const bodies = [];
+  const answer = { answerId: "5f0c2c0e-8a55-4a52-9d6c-0d2b8a1f3c11", pickIds: ["a", "", "c", "d"], superIds: ["c"] };
+  await withFetch(
+    async (_url, options) => {
+      bodies.push(JSON.parse(options.body));
+      return { ok: true, status: 200, json: async () => ({ status: "created" }) };
+    },
+    async () => {
+      await respondPhotoSurvey("politica-2026-01", "pms_private", { ...answer, duelMs: [1200, 800, 4100, 950], round: 2 });
+      await respondPhotoSurvey("politica-2026-01", "pms_private", { ...answer, duelMs: [] });
+      for (const duelMs of [undefined, null, "1200", 1200, { 0: 1200 }]) await respondPhotoSurvey("politica-2026-01", "pms_private", { ...answer, duelMs });
+      await respondPhotoSurvey("politica-2026-01", "pms_private", answer);
+    },
+  );
+  assert.deepEqual(bodies.slice(0, 2), [{ ...answer, duelMs: [1200, 800, 4100, 950], round: 2 }, { ...answer, duelMs: [] }]);
+  for (const body of bodies.slice(2)) assert.deepEqual(body, answer, "sem tempo medido, o corpo é o de antes");
+});
+
 // ICM 76 (#354): resultado da pessoa, perfil da conta e perfil público.
 async function captured(callback, json = {}) {
   const requests = [];
