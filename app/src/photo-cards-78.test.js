@@ -70,8 +70,8 @@ test("as duas pesquisas novas têm 20 cartas de foto cada, 16 por sorteio, em du
   assert.deepEqual([POLITICS.subject, CELEBRITIES.subject], ["Política 2026", "Famosos 2026"]);
   // O assunto não é "Política": a entrada mostra as cartas de foto da própria pesquisa.
   assert.notEqual(POLITICS.subject, "Política");
-  // As de antes continuam, na mesma ordem, e as novas vêm no fim.
-  assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02"]);
+  // As de antes continuam, na mesma ordem, e as novas vêm no fim. Depois delas, a de looks do ICM 91 (#378).
+  assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02", "looks-01"]);
 });
 
 test("toda carta das pesquisas novas tem arte no catálogo, e nenhum código se repete entre catálogos", () => {

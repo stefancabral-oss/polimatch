@@ -1,0 +1,136 @@
+{
+  "checkedAt": "2026-12-05",
+  "issues": [378],
+  "stage": "91_pesquisa_de_looks",
+  "base": "main em 76dd547",
+  "branch": "icm-91-pesquisa-de-looks",
+  "state": "nada em commit em 05/12/2026: o agente que construiu deixou tudo como mudança solta na árvore de trabalho",
+  "mode": "protótipo (decisão 0010): autoria e licença das fotos não conferidas; a pesquisa diz que as fotos são feitas com IA, pelo que os próprios arquivos declaram",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas do agente, para o Stefan rever'",
+  "newRoutes": [],
+  "changedRoutes": [],
+  "migration": "nenhuma; o smoke confere que schema_migrations não ganha linha",
+  "survey": {
+    "id": "looks-01",
+    "subject": "Looks",
+    "question": "Qual look você prefere?",
+    "note": "Fotos feitas com IA.",
+    "people": false,
+    "cards": 12,
+    "drawSize": 12,
+    "groupSize": 2,
+    "duelsPerBatch": 6,
+    "totalPairs": 66,
+    "position": "a sétima e última de PHOTO_SURVEYS"
+  },
+  "aiDisclosure": {
+    "rule": "CREDITS.md, 'Chromas e artes editadas': arte gerada com IA é informada na interface e no manifesto",
+    "whatTheFilesDeclare": "11 das 12 fotos de origem trazem um bloco de credenciais de conteúdo (C2PA) no próprio arquivo (trecho caBX do PNG, de 21 881 a 23 654 bytes): ação c2pa.created, digitalSourceType trainedAlgorithmicMedia, ferramenta ChatGPT (gpt-image), gerador 'OpenAI Media Service API', data de 05/12/2026",
+    "withoutBlock": "look-franjas.png: sem trecho caBX e sem marca nenhuma de C2PA; é da mesma série e entra como as outras",
+    "signatureValidated": false,
+    "whyNot": "não havia ferramenta de validação na máquina e nada foi baixado; é o que os arquivos declaram",
+    "inTheInterface": "a observação 'Fotos feitas com IA.' na entrada da pesquisa, abaixo do texto de apoio, sem link de créditos",
+    "inTheCatalog": "aiAssisted: true nas 12 entradas da edição looks-v1 de app/src/clothes-cards.json; sem drawnByCode e sem photo",
+    "inTheManifest": "aiAssisted: true nas 12; source.contentCredentials (e source.declaredSourceType nas 11); a linha tool diz 'imagem gerada por IA (é o que declaram as credenciais de conteúdo embutidas no arquivo; a assinatura não foi validada)' nas 11 e 'imagem tratada como gerada por IA: este arquivo não traz credenciais de conteúdo, e é da mesma série das outras 11' na de franjas",
+    "inTheSourceList": "output/sources.json: contentCredentials verdadeiro em 11 e falso em look-franjas; declaredSourceType 'trainedAlgorithmicMedia' nas 11; os outros campos e as fotos iguais",
+    "inTheMasters": "o <desc> de cada desenho de origem começa com 'Foto feita com IA'",
+    "inCredits": "CREDITS.md, 'Cartas de looks — estágio 91'",
+    "published": "os WebP publicados não carregam o bloco; as fotos em output/sources/ carregam, e o repositório é público",
+    "checkedBy": "app/src/look-cards.test.js abre cada PNG: as 11 marcadas têm um trecho caBX com 'c2pa' e 'trainedAlgorithmicMedia'; a de franjas não tem nenhum dos dois. app/scripts/build-look-cards.mjs faz a mesma conferência antes de montar"
+  },
+  "cards": {
+    "count": 12,
+    "edition": "looks-v1",
+    "builtWith": "LOOK_CARDS_CHROMIUM=<Chromium headless shell 1187> node scripts/build-look-cards.mjs, a partir de app/",
+    "tools": "Chromium headless shell 1187 (Playwright 1.55.1) e cwebp 1.6.0, em macOS",
+    "source": "12 PNG de 1086×1448 em output/sources/, 23,2 MB, como chegaram; hash e tamanho em output/sources.json",
+    "crop": "só nas laterais, ao centro: 25,86 px de cada lado; nada em cima e embaixo; nenhuma edição da imagem",
+    "cropCheck": "cada carta de 1060 px comparada com a janela central 5 por 7 da foto de origem: diferença média por canal de 0,83 a 1,19 (em 255); com a janela deslocada 8 px, de 6,8 a 11,3",
+    "webpQuality": 90,
+    "published": "app/public/chromas/looks/*.webp, 24 arquivos, 1 614 548 bytes; os de 530×742 têm de 22 928 a 51 954 bytes; os de 1060×1484, de 58 290 a 149 494 bytes",
+    "regenerated": "as cartas foram geradas de novo depois de o desenho de origem passar a dizer 'Foto feita com IA': o hash de cada desenho mudou e os 24 arquivos trocaram de nome; o sha256 e o tamanho dos 24 WebP são os de antes, e a folha de conferência saiu byte a byte igual; não sobrou arquivo com o nome antigo (o teste confere a pasta contra o manifesto)",
+    "masters": "output/masters/*.svg, 12 arquivos, viewBox 1060×1484, com o nome da carta no <title> e, no <desc>, 'Foto feita com IA' e o hash da foto",
+    "catalog": "app/src/clothes-cards.json: 28 entradas; as 16 de roupas-demo-v1 primeiro, depois as 12 de looks-v1",
+    "labels": "as 12 cartas de looks têm aiAssisted: true; nenhuma tem drawnByCode nem photo",
+    "sheet": "references/cartas-looks.jpg, com as 12 cartas, o nome e o código; os nomes foram conferidos contra as fotos a olho, nessa folha",
+    "stageFolder": "stages/91_pesquisa_de_looks: 31 arquivos, 23,5 MB, quase tudo das fotos de origem"
+  },
+  "untouched": {
+    "publicFolder": "git status --short -- app/public: só '?? app/public/chromas/looks/'; git diff --name-only -- app/public: vazio",
+    "clothesCatalog": "as 16 primeiras entradas de app/src/clothes-cards.json iguais às da main; o arquivo da main, sem o fecho da lista, é prefixo byte a byte do arquivo novo",
+    "clothesScript": "app/scripts/build-clothes-cards.mjs passou a guardar as cartas de outra edição; não foi rodado na árvore de trabalho; rodado numa cópia separada, antes da marcação de IA, regravou o catálogo, os 32 WebP de roupas e o output do estágio 73 idênticos aos da árvore de trabalho (cmp e diff -rq)",
+    "sources": "as 12 fotos em output/sources/ com o sha256 de antes; em sources.json só entraram os dois campos novos",
+    "pages": "nenhum arquivo de página mudou: app/src só ganhou o teste novo, os testes ajustados e as 12 entradas do catálogo"
+  },
+  "tests": {
+    "ranBy": "o agente que construiu, com o código final, em 05/12/2026, em macOS 26.5, Node 22.13.0",
+    "shared": "npm run test:shared: 198 de 198, e a taxonomia do catálogo (125 registros)",
+    "app": "npm test --prefix app: 336 de 336",
+    "back": "npm test --prefix back: 389 de 389",
+    "editorial": "npm run editorial:verify --prefix back: passou (0 decisões atestadas, 0 candidatos publicáveis)",
+    "cardArtPilotContract": "npm run test:card-art-pilot-contract --prefix app: 64 de 64",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app: passou, com editorial-assets:check, portraits:check, presidential-assets:check, verify-card-art-pilot-excluded (496 arquivos), verify-share-preview e verify-public-refs (42 referências em 5 páginas e 1 manifesto, nenhuma faltando); nenhum arquivo de app/ ou shared/ mudou depois desse build",
+    "e2e": {
+      "against": "npx vite preview --host 127.0.0.1 --port 4191 --strictPort, a partir de app/, com API simulada e POLIMATCH_E2E_URL=http://127.0.0.1:4191/; rodados depois da última mudança de código",
+      "chromium": { "photo-duel": 27, "social": 14, "photo-survey": 46, "site-shell": 68, "client-error-report": "passou" },
+      "webkit": { "photo-duel": 27, "social": 14, "photo-survey": 46, "site-shell": 68, "client-error-report": "passou" },
+      "onMain": { "photo-duel": 26, "social": 14, "photo-survey": 46, "site-shell": 67 },
+      "added": "em photo-duel.mjs, o cenário da pesquisa de looks (entrada com a observação e sem link de créditos, duelo com duas fotos inteiras e sem a observação, seis duelos por lote, resultado com o nome da roupa, em 360×640 e 390×844); em site-shell.mjs, o cenário da entrada da pesquisa de looks, com a observação depois do texto de apoio e sem link de créditos",
+      "changed": "site-shell.mjs: capa, menu e feed com a sétima pesquisa; a API de antes do ICM 91 (capa sem a de looks e o endereço dela indisponível); as cartas de roupas pela edição roupas-demo-v1. photo-duel.mjs: com um item do feed na frente, a faixa corta em seis",
+      "discarded": "uma primeira passada em WebKit foi feita com o endereço sem a barra final (http://127.0.0.1:4191): site-shell parou no cenário que compara um link com esse endereço, por erro do comando, não do código; as cinco suítes foram rodadas de novo com a barra e são as que valem"
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16.14 local descartável, porta 54380, banco polimatch91_test, criado de novo antes da sequência final",
+      "env": "POLIMATCH_DISPOSABLE_DB=1 NODE_ENV=test DATABASE_URL=postgresql://postgres@127.0.0.1:54380/polimatch91_test",
+      "passedWithFinalCode": ["test:integration", "test:photo-survey", "test:registration", "test:profile", "test:social"],
+      "photoSurveySmokeCovers": "a definição do site com 12 cartas e a observação, seis duelos por lote com as 12 no primeiro, carta de outra pesquisa recusada, a ordem das 66 duplas fechada sem repetir duelo e nenhuma migração nova",
+      "flakyFix": {
+        "what": "test:photo-survey falhava de vez em quando em 'tempo da rodada 10' (esperado [], gravado [700]); antes da correção, 2 falhas em 14 execuções",
+        "where": "back/scripts/photo-survey-smoke.mjs, bloco do tempo de decisão (ICM 86): a lista CROOKED_TIMES",
+        "why": "as rodadas pares do duelo mandam de propósito um tempo torto; um deles era [700], lista de tamanho errado que saía válida quando a rodada tinha um duelo só",
+        "fix": "a lista de tamanho errado passou a ter um tempo a mais que o maior lote possível (drawSize / groupSize + 1 = 9, para lotes de 1 a 8 duelos); a regra do servidor não mudou",
+        "proofRuns": "200 execuções seguidas de test:photo-survey, cada uma com dropdb e createdb de polimatch91_test antes: 200 passaram, 0 falharam",
+        "proofCase": "em 8 das 200 a rodada 10 do duelo teve um duelo só (o caso que antes falhava); nas 8 o tempo gravado ficou vazio e o smoke passou",
+        "proofRule": "fora do banco, validateDuels com lotes de 1 a 8 duelos: a lista nova volta sempre vazia; a de antes voltava [700] no lote de um duelo",
+        "fixed": true
+      },
+      "notRun": "os demais smokes do back-shared.yml e o ensaio de backup ficam para o CI"
+    },
+    "notRun": [
+      "as imagens Docker do app e da API e o smoke do nginx (não há Docker na máquina)",
+      "os roteiros de navegador no Linux do CI",
+      "test:card-art-pilot-form (rodado em WebKit antes da marcação de IA; não foi repetido, e o que mudou depois não toca no piloto)"
+    ]
+  },
+  "screens": {
+    "how": "capturas fora do repositório, em Chromium, com API simulada, contra o build local, em 360×640 e 390×844",
+    "seen": [
+      "capa: 'Qual look você prefere?', 'Looks · 12 cartas', 'Aberta', no fim de 'Mais pesquisas'",
+      "menu: 'Qual look você prefere?', 'Looks', a última das pesquisas",
+      "feed de quem entrou: o cartão 'Looks', com três cartas da pesquisa e 'Começar'",
+      "entrada: 'LOOKS · 12 CARTAS', a pergunta, 'Leva menos de um minuto.', 'Fotos feitas com IA.', três cartas da pesquisa e o botão, sem rolar; sem link de créditos",
+      "duelo: duas fotos inteiras lado a lado, sem nome escrito e sem a observação; o botão de cada foto diz 'Escolher' e o nome da roupa",
+      "resultado: o nome da roupa no título e na lista, com a foto ao lado; sem a observação"
+    ],
+    "noteShows": "só na entrada da pesquisa (renderEntry, em app/src/photo-survey-page.js), que é onde as outras pesquisas mostram a observação delas; vale para quem tem conta e para quem não tem",
+    "noteDoesNotShow": "duelo, resultado, capa, menu, cartão do feed, perfil e imagem do compartilhar; quem já começou a pesquisa no aparelho volta direto ao duelo, sem a entrada",
+    "creditsLink": "nenhum: o link 'Ver os créditos' só entra quando a carta tem crédito de foto (photo), e as de looks não têm",
+    "wrongLabels": "nenhum: nessa pesquisa nenhuma tela diz 'demonstração', 'crédito' ou 'licença'"
+  },
+  "knownLimits": [
+    "a observação 'Fotos feitas com IA.' só aparece na entrada da pesquisa",
+    "no duelo o nome da roupa não aparece escrito, só para o leitor de tela",
+    "a faixa 'A seguir' corta em seis: a pesquisa de looks, a última, fica de fora quando o feed traz item na frente e no duelo de uma pesquisa criada",
+    "'Looks' e 'Roupas' não são tratadas como o mesmo assunto na ordem da folha 'Trocar' e da faixa",
+    "as cartas dependem da versão do Chromium e do cwebp: o teste confere os hashes gravados, não refaz as cartas"
+  ],
+  "notVerified": [
+    "a assinatura do bloco de credenciais de conteúdo: o que as 11 fotos declaram não foi validado",
+    "a foto de franjas não traz bloco: entra como feita com IA por ser da mesma série, não por declaração do arquivo",
+    "autoria, licença e termos de uso das imagens, e direito de imagem",
+    "celular de verdade, botão real do Google e leitor de tela de verdade",
+    "produção: nenhum pedido foi feito ao site nem à API no ar",
+    "a API de antes de verdade (o caso é simulado no roteiro de navegador)",
+    "o CI: nada foi enviado ao GitHub"
+  ]
+}

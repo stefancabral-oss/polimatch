@@ -396,6 +396,10 @@ await page.screenshot({ path: SHEET, type: "jpeg", quality: 86, fullPage: true }
 await browser.close();
 rmSync(work, { recursive: true, force: true });
 
-writeFileSync(CATALOG, `${JSON.stringify(catalog, null, 2)}\n`);
+// Desde o ICM 91 (#378) o catálogo também guarda cartas de outra edição (as
+// de looks, de app/scripts/build-look-cards.mjs). Este roteiro só troca as
+// da edição dele, que ficam na frente; as outras continuam como estavam.
+const others = JSON.parse(readFileSync(CATALOG, "utf8")).filter((entry) => entry.edition !== EDITION);
+writeFileSync(CATALOG, `${JSON.stringify([...catalog, ...others], null, 2)}\n`);
 writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`${catalog.length} cartas geradas em ${PUBLIC_DIR}`);

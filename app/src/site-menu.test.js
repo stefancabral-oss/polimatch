@@ -60,6 +60,9 @@ test("o menu leva cada pesquisa ao endereço dela, na ordem da capa, sem nenhum 
   assert.ok(markup.indexOf("politica-2026-01") < markup.indexOf("politica-2026-02"), "na ordem da capa");
   assert.ok(markup.indexOf("politica-2026-02") < markup.indexOf("famosos-01"), "a de famosos vem depois das de política");
   assert.ok(markup.indexOf("famosos-01") < markup.indexOf("roupas-demo-01"), "a de roupas vem depois da de famosos");
+  // A de looks (ICM 91, #378) é a última pesquisa do menu.
+  assert.match(markup, /<a class="pm-item" href="\.\/\?p=looks-01"><span>Qual look você prefere\?<\/span><small class="pm-sub">Looks<\/small><\/a>\s*<p class="pm-group">PoliMatch<\/p>/);
+  assert.ok(markup.indexOf("famosos-02") < markup.indexOf("looks-01"), "a de looks vem depois das duas do ICM 78");
   // Famosos é pesquisa aberta, não anúncio: nenhum item "Em breve", nem bloco vazio no lugar.
   assert.doesNotMatch(markup, /Em breve|is-soon|pm-tag|Famosos e influenciadores/);
   assert.equal(markup.match(/class="pm-item"/g).length, PHOTO_SURVEYS.length + 3, "as pesquisas, Início, Como funciona e Créditos das fotos");

@@ -51,7 +51,7 @@ test("a definição da pesquisa é pública e não aceita cache", async () => {
   assert.deepEqual(calls, [["photoSurvey", "politica-2026-01", { now: NOW }]]);
 });
 
-test("as seis pesquisas saem pela API como estão em shared; as de famosos, a de roupas e a de Política 2026 levam a observação", async () => {
+test("as sete pesquisas saem pela API como estão em shared; as de famosos, a de roupas e a de Política 2026 levam a observação; a de looks, não", async () => {
   // O store de verdade: a definição de uma pesquisa não lê o banco.
   const { photoSurvey } = photoSurveyStore({ pool: null, findPlayer: null });
   const { app } = harness({ photoSurvey });
@@ -60,7 +60,7 @@ test("as seis pesquisas saem pela API como estão em shared; as de famosos, a de
       const response = await fetch(`${base}/api/photo-surveys/${id}`);
       return { status: response.status, body: await response.json() };
     };
-    assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02"]);
+    assert.deepEqual(PHOTO_SURVEYS.map((survey) => survey.id), ["politica-2026-01", "politica-2026-02", "famosos-01", "roupas-demo-01", "politica-2026-03", "famosos-02", "looks-01"]);
     for (const survey of PHOTO_SURVEYS) {
       assert.deepEqual(await read(survey.id), { status: 200, body: publicPhotoSurvey(survey, NOW) }, survey.id);
     }
@@ -83,6 +83,13 @@ test("as seis pesquisas saem pela API como estão em shared; as de famosos, a de
       assert.deepEqual([body.subject, body.question, body.note], [subject, question, "Fotos de licença livre."], id);
       assert.deepEqual([body.cardIds.length, body.drawSize, body.groupSize, body.screens, body.status], [20, 16, 2, 8, "open"], id);
     }
+    // A de looks do ICM 91 (#378): 12 cartas, sorteio de 12, seis duelos de 2, com a observação das fotos feitas com IA.
+    const { body: looks } = await read("looks-01");
+    assert.deepEqual([looks.subject, looks.question, looks.note], ["Looks", "Qual look você prefere?", "Fotos feitas com IA."]);
+    assert.deepEqual([looks.cardIds.length, looks.drawSize, looks.groupSize, looks.screens, looks.status], [12, 12, 2, 6, "open"]);
+    assert.deepEqual([looks.opensAt, looks.closesAt], [null, null]);
+    assert.deepEqual(looks.cardIds, [...PHOTO_SURVEYS[6].cardIds]);
+    assert.ok(looks.cardIds.every((id) => id.startsWith("look-")));
     // `people` é da definição que a tela importa: não sai pela API em nenhuma pesquisa.
     for (const survey of PHOTO_SURVEYS) {
       const { body } = await read(survey.id);
@@ -91,7 +98,7 @@ test("as seis pesquisas saem pela API como estão em shared; as de famosos, a de
         "cardIds", "closesAt", "drawSize", "groupSize", "id", "note", "opensAt", "question", "screens", "status", "subject",
       ], survey.id);
     }
-    for (const id of ["roupas-demo-02", "famosos-03", "politica-2026-04", "famosos"]) {
+    for (const id of ["roupas-demo-02", "famosos-03", "politica-2026-04", "famosos", "looks-02", "looks"]) {
       const missing = await read(id);
       assert.equal(missing.status, 404, id);
       assert.equal(missing.body.code, "PHOTO_SURVEY_NOT_FOUND", id);

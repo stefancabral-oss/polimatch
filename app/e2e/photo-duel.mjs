@@ -68,6 +68,10 @@
  *  23. A faixa que sai e volta (janela em que não cabe, janela baixa, aviso
  *      na tela) acha a fila onde a pessoa deixou.
  *  24. Um erro no código da faixa não para o duelo.
+ *  25. Pesquisa de looks (ICM 91, #378): a entrada com a observação "Fotos
+ *      feitas com IA." e sem link de créditos, o duelo com duas fotos
+ *      inteiras (sem moldura), seis duelos por lote, e o resultado com o
+ *      nome da roupa em texto, em 360×640 e 390×844.
  *
  * `POLIMATCH_E2E_SHOTS=<pasta>` grava capturas das telas principais.
  */
@@ -92,6 +96,7 @@ import {
   validateBracket,
 } from "../../shared/photo-survey.js";
 import { validateSuggestionTap } from "../../shared/social.js";
+import CLOTHES_CARDS from "../src/clothes-cards.json" with { type: "json" };
 import ARTS from "../src/political-chromas.json" with { type: "json" };
 
 const browserName = process.env.POLIMATCH_E2E_BROWSER || "chromium";
@@ -1722,7 +1727,9 @@ try {
       assert.equal(after.strip.height > 0, roomy, `${late}: a faixa ${roomy ? "entra no lugar guardado" : "segue fora da tela"}`);
       const ids = await stripIds(page);
       if (late === "falha") assert.deepEqual(ids, othersOf(SURVEY).map((survey) => survey.id), "sem o feed, ficam as pesquisas do site");
-      else assert.deepEqual(ids, [createdId, ...othersOf(SURVEY).map((survey) => survey.id)], "o que o feed trouxe vem na frente");
+      // Com sete pesquisas no site (ICM 91, #378), o item do feed na frente
+      // empurra a última para fora: a faixa corta em seis.
+      else assert.deepEqual(ids, [createdId, ...othersOf(SURVEY).map((survey) => survey.id)].slice(0, 6), "o que o feed trouxe vem na frente, e a lista corta em seis");
       assert.equal(feedReads(server), 1);
       // O relógio do duelo não foi tocado: o tempo do duelo 1 conta a espera inteira.
       await tap(page, 0);
@@ -2032,6 +2039,97 @@ try {
     assert.equal(await page.evaluate(() => window.__errosDaFaixa), 1, "a faixa fica fora até a próxima abertura da pesquisa, sem tentar de novo a cada duelo");
     assert.equal(await page.locator(".ps-next").count(), 0);
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
+  });
+
+  // Pesquisa de looks (ICM 91, #378) ------------------------------------------
+
+  await scenario("pesquisa de looks: a entrada com a observação das fotos feitas com IA, o duelo com duas fotos inteiras, seis duelos por lote e o resultado com o nome da roupa", async () => {
+    const LOOKS = photoSurveyById("looks-01");
+    const lookById = new Map(CLOTHES_CARDS.filter((card) => card.edition === "looks-v1").map((card) => [card.id, card]));
+    assert.deepEqual([...lookById.keys()].sort(), [...LOOKS.cardIds], "o catálogo tem as 12 cartas da pesquisa");
+    const lookDuels = LOOKS.drawSize / 2;
+    assert.equal(lookDuels, 6);
+    // Cada foto na tela: a carta de que ela é, se carregou, e se enche a carta sem sobra nem faixa.
+    const photos = (page, selector) => page.locator(selector).evaluateAll((images) => images.map((image) => {
+      const box = image.getBoundingClientRect();
+      const card = image.closest(".ps-card").getBoundingClientRect();
+      return {
+        src: image.getAttribute("src"),
+        loaded: image.complete && image.naturalWidth > 0,
+        natural: image.naturalWidth / image.naturalHeight,
+        fills: Math.abs(box.width - card.width) < 0.5 && Math.abs(box.height - card.height) < 0.5,
+        shape: card.width / card.height,
+        fit: getComputedStyle(image).objectFit,
+      };
+    }));
+    for (const [width, height] of [[360, 640], [390, 844]]) {
+      const size = `${width}x${height}`;
+      const server = createServer();
+      const page = await open(await newContext(server, { width, height }), LOOKS);
+      await page.locator("#ps-action:not([disabled])").waitFor();
+      assert.equal(await page.locator(".ps-kicker").first().innerText(), "LOOKS · 12 CARTAS", size);
+      assert.equal(await page.locator("#ps-title").innerText(), "Qual look você prefere?", size);
+      // A entrada diz que as fotos são feitas com IA, e a observação cabe na
+      // tela, antes do botão. Sem caminho para créditos: a página de créditos
+      // é das fotografias licenciadas.
+      assert.equal(await page.locator(".ps-note").innerText(), "Fotos feitas com IA.", size);
+      assert.equal(await page.locator(".ps-note a").count(), 0, `${size}: sem link de créditos`);
+      const [noteBox, actionBox] = [await page.locator(".ps-note").boundingBox(), await page.locator("#ps-action").boundingBox()];
+      assert.ok(noteBox.y >= 0 && noteBox.y + noteBox.height <= actionBox.y && actionBox.y + actionBox.height <= height + 0.5, `${size}: a observação aparece sem rolar, acima do botão (${JSON.stringify([noteBox, actionBox])})`);
+      assert.doesNotMatch(await page.locator(".ps-main").innerText(), /demonstração|crédito|licença/i, size);
+      await page.waitForFunction(() => [...document.querySelectorAll(".ps-fan img")].every((image) => image.complete && image.naturalWidth > 0));
+      for (const photo of await photos(page, ".ps-fan img")) assert.ok(photo.src.startsWith("/chromas/looks/") && photo.loaded, `${size}: a entrada mostra cartas de look (${photo.src})`);
+      assert.equal(await fits(page), true, `${size}: a entrada cabe na tela`);
+      await shot(page, `26-looks-entrada-${size}`);
+      await begin(page);
+      await step(page, duelStep(1, { total: lookDuels }));
+      await ready(page);
+      assert.equal(await page.locator("#ps-title").innerText(), "Qual look você prefere?", size);
+      const first = await cardIds(page);
+      assert.deepEqual(first, duelGroups(server.roundsOf(KEY, LOOKS)[0].shownIds)[0], `${size}: o primeiro duelo do sorteio`);
+      // O nome da roupa não está desenhado na foto: vai no texto do botão.
+      assert.deepEqual(await page.locator(".ps-grid--duel button[data-card]").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))), first.map((id) => `Escolher ${lookById.get(id).name}`), size);
+      const duel = await photos(page, ".ps-grid--duel button[data-card] img");
+      assert.equal(duel.length, 2, `${size}: duas fotos na tela`);
+      duel.forEach((photo, index) => {
+        assert.equal(photo.src, lookById.get(first[index]).src, `${size}: cada carta mostra a própria foto`);
+        assert.ok(photo.loaded, `${size}: a foto carregou`);
+        // A foto publicada já tem a proporção da carta (5 por 7): entra inteira, sem corte e sem sobra.
+        // (O navegador arredonda o tamanho da imagem escolhida no srcset: daí a folga de 1%.)
+        assert.ok(Math.abs(photo.natural - 5 / 7) < 0.01 && Math.abs(photo.shape - 5 / 7) < 0.01 && photo.fills && photo.fit === "cover", `${size}: a foto ocupa a carta inteira (${JSON.stringify(photo)})`);
+      });
+      // A observação é da entrada, como nas outras pesquisas: o duelo não a repete.
+      assert.equal(await page.locator(".ps-note").count(), 0, `${size}: a observação não aparece no duelo`);
+      assert.equal(await fits(page), true, `${size}: o duelo cabe na tela`);
+      await shot(page, `27-looks-duelo-${size}`);
+      // Seis duelos fecham o lote: uma gravação, e o lote seguinte entra.
+      const picks = await finishBatch(page, { total: lookDuels });
+      assert.equal(picks.length, lookDuels);
+      await page.waitForFunction(() => /^Rodada 2 · Duelo 1 de \d+$/.test(document.querySelector("#ps-step")?.textContent || ""), null, { timeout: 15000 });
+      await ready(page);
+      assert.equal(await page.locator("#ps-step").textContent(), duelStep(1, { total: duelGroups(server.roundsOf(KEY, LOOKS)[1].shownIds).length, round: 2 }), `${size}: o lote seguinte é o que o servidor emitiu`);
+      const bodies = server.bodies(LOOKS);
+      assert.equal(bodies.length, 1, `${size}: uma gravação por lote`);
+      assert.deepEqual(bodies[0].pickIds, picks);
+      assert.equal(bodies[0].duelMs.length, lookDuels, `${size}: um tempo por duelo`);
+      // O resultado: a primeira colocada no título e as outras na lista, todas pelo nome da roupa.
+      await act(page, "switch").click();
+      await page.locator('dialog.ps-switch[open] [data-switch="result"]').click();
+      await step(page, "Resultado");
+      const ranking = personalRanking(LOOKS, [{ shownIds: server.roundsOf(KEY, LOOKS)[0].shownIds, pickIds: picks, championId: "", superIds: [] }]);
+      assert.equal(ranking.length, lookDuels, "as seis fotos escolhidas, com um ponto cada");
+      await page.locator("#ps-title", { hasText: lookById.get(ranking[0].cardId).name }).waitFor();
+      assert.equal(await page.locator("#ps-title").innerText(), lookById.get(ranking[0].cardId).name, size);
+      // A tela mostra as cinco primeiras: a do título e as quatro seguintes.
+      assert.deepEqual(await page.locator(".ps-rank b").allInnerTexts(), ranking.slice(1, 5).map((entry) => lookById.get(entry.cardId).name), `${size}: a lista leva o nome de cada roupa`);
+      const [hero] = await photos(page, ".ps-hero img");
+      assert.equal(hero.src, lookById.get(ranking[0].cardId).src, `${size}: a foto do resultado é a da primeira colocada`);
+      await page.waitForFunction(() => [...document.querySelectorAll(".ps-hero img, .ps-rank img")].every((image) => image.complete && image.naturalWidth > 0));
+      assert.doesNotMatch(await page.locator(".ps-main").innerText(), /demonstração|crédito|licença/i, size);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${size}: o resultado não rola para o lado`);
+      await shot(page, `28-looks-resultado-${size}`);
+      for (const context of contexts.splice(0)) await context.close();
+    }
   });
 } finally {
   await browser.close();

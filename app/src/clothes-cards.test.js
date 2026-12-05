@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import CARDS from "./clothes-cards.json" with { type: "json" };
+import CATALOG from "./clothes-cards.json" with { type: "json" };
 import ARTS from "./political-chromas.json" with { type: "json" };
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 
@@ -18,7 +18,14 @@ import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 // Quem trocar um WebP e, junto, o hash dele no manifesto passa por aqui; quem
 // vê é a revisão do PR. Os roteiros de navegador só carregam as cartas que
 // aparecem em cada execução.
+//
+// Desde o ICM 91 (#378) o mesmo catálogo guarda também as 12 cartas da
+// pesquisa de looks (edição "looks-v1"), conferidas em look-cards.test.js.
+// Aqui valem só as da edição do estágio 73, que continuam as 16 de antes, à
+// frente no catálogo.
 
+const EDITION = "roupas-demo-v1";
+const CARDS = CATALOG.filter((card) => card.edition === EDITION);
 const evidence = JSON.parse(readFileSync(new URL("../../stages/73_clothes_demo/output/manifest.json", import.meta.url), "utf8"));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const survey = PHOTO_SURVEYS.find((item) => item.id === "roupas-demo-01");
@@ -41,6 +48,7 @@ function webpSize(bytes) {
 
 test("as dezesseis cartas de roupas batem com a pesquisa, com os desenhos de origem e com os arquivos publicados", () => {
   assert.equal(CARDS.length, 16);
+  assert.deepEqual(CATALOG.slice(0, 16), CARDS, "as 16 de roupas vêm primeiro no catálogo, na ordem de antes");
   assert.equal(new Set(CARDS.map((card) => card.id)).size, 16);
   assert.deepEqual(CARDS.map((card) => card.id).sort(), [...survey.cardIds].sort(), "o catálogo tem exatamente as cartas da pesquisa");
   assert.deepEqual(evidence.map((item) => item.id), CARDS.map((card) => card.id), "catálogo e manifesto listam as mesmas cartas, na mesma ordem");
@@ -64,7 +72,7 @@ test("as dezesseis cartas de roupas batem com a pesquisa, com os desenhos de ori
     // O aviso de demonstração e a declaração de IA estão no desenho de toda carta.
     assert.ok(drawing.includes(">DEMO</text>"), `${card.id}: selo "DEMO"`);
     assert.ok(drawing.includes(">PEÇA DE DEMONSTRAÇÃO · ARTE COM IA</text>"), `${card.id}: legenda de demonstração e de IA`);
-    assert.equal(card.edition, "roupas-demo-v1", card.id);
+    assert.equal(card.edition, EDITION, card.id);
     assert.ok(typeof proof.tool === "string" && proof.tool.includes("agente de IA"), `${card.id}: o manifesto diz como a arte foi feita`);
 
     // Dois tamanhos, com o código da carta e o começo do hash do desenho no nome.
@@ -95,6 +103,8 @@ test("as pastas das cartas de roupas só têm os arquivos do manifesto", () => {
 
 test("as cartas de roupas e as de política não repetem código", () => {
   // A página junta os dois catálogos num só: um código repetido trocaria uma carta pela outra.
+  // Vale para o catálogo inteiro, com as cartas de looks.
   const political = new Set(ARTS.map((art) => art.id));
-  assert.deepEqual(CARDS.map((card) => card.id).filter((id) => political.has(id)), []);
+  assert.deepEqual(CATALOG.map((card) => card.id).filter((id) => political.has(id)), []);
+  assert.equal(new Set(CATALOG.map((card) => card.id)).size, CATALOG.length, "nenhum código repetido dentro do catálogo");
 });

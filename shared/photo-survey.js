@@ -86,6 +86,15 @@ const CELEBRITY_2026_CARD_IDS = Object.freeze([
   "f26-virginia-fonseca", "f26-larissa-manoela", "f26-marina-ruy-barbosa", "f26-wesley-safadao", "f26-paolla-oliveira",
 ]);
 
+// As 12 cartas da pesquisa de looks (ICM 91, #378), na ordem em que as fotos
+// chegaram em 05/12/2026. Cada carta é a foto inteira, sem moldura e sem nome
+// desenhado (app/public/chromas/looks): o nome da carta é o da roupa e só
+// aparece no texto da tela. O sorteio é de 12: todo mundo vê todas.
+export const LOOKS_CARD_IDS = Object.freeze([
+  "look-noiva", "look-longo-preto", "look-couro-preto", "look-conjunto-vinho", "look-jaqueta-marrom", "look-cargo",
+  "look-couro-e-bege", "look-treino", "look-longo-verde", "look-casaco-e-botas", "look-casaco-e-calca", "look-franjas",
+]);
+
 // A ordem é a da capa: a primeira pesquisa aberta sem resposta fica em destaque.
 export const PHOTO_SURVEYS = Object.freeze([
   definePhotoSurvey({
@@ -156,6 +165,20 @@ export const PHOTO_SURVEYS = Object.freeze([
     drawSize: 16,
     groupSize: DUEL_GROUP_SIZE,
     people: true,
+  }),
+  // Looks (ICM 91, #378): 12 fotos enviadas pelo Stefan em 05/12/2026. Entra
+  // no fim da ordem, como as do estágio 78. Não tem `people`: a carta é a
+  // roupa, não a pessoa. A observação diz que as fotos são feitas com IA: é o
+  // que 11 dos 12 arquivos declaram nas credenciais de conteúdo que trazem
+  // embutidas, e o 12º é da mesma série (CREDITS.md, "Cartas de looks").
+  definePhotoSurvey({
+    id: "looks-01",
+    subject: "Looks",
+    question: "Qual look você prefere?",
+    note: "Fotos feitas com IA.",
+    cardIds: LOOKS_CARD_IDS,
+    drawSize: 12,
+    groupSize: DUEL_GROUP_SIZE,
   }),
 ]);
 
