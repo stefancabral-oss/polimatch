@@ -154,6 +154,49 @@ test("Meu perfil e Editar perfil aparecem no menu só com conta Google, logo dep
   assert.deepEqual(marked, ["./?v=perfil"]);
 });
 
+test("Painel só aparece com conta Google e com a marca do aparelho, depois de Editar perfil (ICM 89)", () => {
+  // Sem a marca, o menu é o de antes, para qualquer conta.
+  for (const account of ["none", "anonymous", "google"]) {
+    assert.doesNotMatch(menuMarkup({ account, googleReady: true }), /painel\.html|Painel/, account);
+    assert.equal(menuMarkup({ account, googleReady: true, panel: false }), menuMarkup({ account, googleReady: true }), account);
+  }
+  // A marca sem conta Google não mostra nada; e só `true` vale.
+  for (const account of ["none", "anonymous"]) {
+    assert.doesNotMatch(menuMarkup({ account, googleReady: true, panel: true }), /painel\.html|Painel/, account);
+  }
+  for (const panel of ["true", 1, {}, null, undefined]) {
+    assert.doesNotMatch(menuMarkup({ account: "google", panel }), /painel\.html|Painel/, String(panel));
+  }
+  const markup = menuMarkup({ account: "google", panel: true });
+  assert.match(markup, /<a class="pm-item" href="\.\/meu-perfil\.html"><span>Editar perfil<\/span><i aria-hidden="true">›<\/i><\/a>\s*<a class="pm-item" href="\.\/painel\.html"><span>Painel<\/span><i aria-hidden="true">›<\/i><\/a>\s*<a class="pm-item" href="\.\/como-funciona\.html">/);
+  assert.equal(markup.match(/class="pm-item"/g).length, PHOTO_SURVEYS.length + 6);
+  const marked = [...menuMarkup({ account: "google", panel: true, current: "panel" }).matchAll(/href="([^"]+)" aria-current="page"/g)].map((match) => match[1]);
+  assert.deepEqual(marked, ["./painel.html"]);
+});
+
+test("o menu mostra Painel pela marca, sem pedido ao servidor, e a saída da conta apaga a marca (ICM 89)", () => {
+  const source = readFileSync(new URL("./site-menu.js", import.meta.url), "utf8");
+  assert.match(source, /const panel = account === "google" && hasPanelMark\(\);/);
+  // O menu não lê o perfil nem pergunta nada por causa do item: da API ele só usa a saída.
+  assert.match(source, /^import \{ endSession \} from "\.\/api\.js";$/m);
+  assert.doesNotMatch(source, /loadMyProfile|loadPanel|askPanel|requestJson|fetch\(/);
+  // Ao sair, a marca sai junto com a sessão que acabou de encerrar, e só com ela.
+  assert.match(source, /if \(readKey\(\) === key\) \{\s*clearPanelMark\(\);\s*safeStorage\.remove\(IDENTITY_KEY\);\s*\}/);
+  assert.equal(source.match(/clearPanelMark\(\)/g).length, 1);
+  // O menu só lê e apaga a marca; quem grava é a entrada com Google.
+  assert.doesNotMatch(source, /setPanelMark|safeStorage\.set\(/);
+  assert.doesNotMatch(source, /(?:local|session)Storage\.setItem/);
+  // A outra aba entrou ou saiu: o menu aberto acompanha também a marca.
+  assert.match(source, /event\.key === IDENTITY_KEY \|\| event\.key === PANEL_MARK_KEY \|\| event\.key === null/);
+});
+
+test("a sessão que o servidor não reconhece mais leva a marca do painel junto (ICM 89)", () => {
+  const source = readFileSync(new URL("./photo-survey-page.js", import.meta.url), "utf8");
+  assert.match(source, /function forgetDeadSession\(key\) \{\s*if \(!key \|\| readStored\(IDENTITY_KEY\) !== key\) return;\s*clearPanelMark\(\);\s*safeStorage\.remove\(IDENTITY_KEY\);\s*\}/);
+  // A página da pesquisa só apaga a marca: não lê, não grava e não pede nada do painel.
+  assert.doesNotMatch(source, /setPanelMark|hasPanelMark|loadPanel|painel\.html/);
+});
+
 test("o rodapé só existe com conta Google, com os cinco botões do Instagram, e marca a página atual (ICM 79 e 81)", () => {
   for (const account of ["none", "anonymous"]) assert.equal(tabBarMarkup({ account, current: "home" }), "", account);
   const links = (markup) => [...markup.matchAll(/<a class="pm-tab(?: pm-tab--create)?" href="([^"]+)"( aria-current="page")?>(<svg[^]*?<\/svg>)<span>([^<]+)<\/span><\/a>/g)]

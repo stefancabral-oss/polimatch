@@ -84,6 +84,11 @@ jobs:
           POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
         run: node app/e2e/social.mjs
 
+      - name: Validate the internal panel (ICM 89, hidden without permission, four tabs, state cut, person, nothing stored)
+        env:
+          POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}
+        run: node app/e2e/panel.mjs
+
       - name: Report forced browser errors to the API without player data
         env:
           POLIMATCH_E2E_BROWSER: ${{ matrix.browser }}

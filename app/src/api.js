@@ -283,3 +283,11 @@ export function registerCpf(sessionToken, body) {
 export function updateRegistration(sessionToken, body) {
   return gameRequest("/api/registration/update", sessionToken, body);
 }
+
+// Painel interno (ICM 89, #381, decisão 0018). Só leitura. `path` é o que vem
+// depois de `/api/panel/`. Sem permissão o servidor responde como uma rota que
+// não existe: um 404 sem `code`. `cache: "no-store"` pede ao navegador para
+// não guardar a resposta.
+export function loadPanel(path, sessionToken) {
+  return requestJson(`/api/panel/${path}`, { headers: authorized(sessionToken), cache: "no-store" });
+}

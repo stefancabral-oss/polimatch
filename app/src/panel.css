@@ -1,0 +1,547 @@
+/* Painel interno dos dados (ICM 89, #381, decisão 0018). A mesma tela clara e
+   mínima das outras: tinta, cinza e linhas finas. As barras são de CSS, na cor
+   da tinta. Feito para o celular (360 px de largura) e usável no computador. */
+
+.ps-shell[data-view="panel"] .ps-main {
+  padding-bottom: 40px;
+}
+
+@media (min-width: 760px) {
+  .ps-shell[data-view="panel"] {
+    max-width: 720px;
+  }
+}
+
+/* As quatro abas: um controle segmentado, como o do resultado final. */
+.pn-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 14px 0 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ps-soft);
+}
+
+.pn-tab {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ps-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pn-tab[aria-selected="true"] {
+  background: #fff;
+  color: var(--ps-ink);
+  box-shadow: 0 1px 3px rgba(17, 20, 24, 0.12);
+}
+
+.pn-tab:focus-visible,
+.pn-line--button:focus-visible,
+.pn-person-link:focus-visible {
+  outline: 2px solid var(--ps-ink);
+  outline-offset: 2px;
+}
+
+.pn-body {
+  min-width: 0;
+  outline: none;
+}
+
+.pn-section {
+  margin: 22px 0 0;
+  min-width: 0;
+}
+
+.pn-h {
+  margin: 0 0 6px;
+  font-size: 17px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pn-h3 {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--ps-muted);
+}
+
+.pn-note,
+.pn-empty,
+.pn-wait,
+.pn-summary {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ps-muted);
+}
+
+.pn-summary {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--ps-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-summary:empty {
+  display: none;
+}
+
+.pn-wait {
+  margin-top: 16px;
+}
+
+.pn-fail {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.pn-fail p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+/* Os totais: dois números por linha. */
+.pn-stats,
+.pn-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.pn-stats > div,
+.pn-facts > div {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ps-soft);
+}
+
+.pn-stats dt,
+.pn-facts dt {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ps-muted);
+}
+
+.pn-stats dd {
+  margin: 2px 0 0;
+  font-size: 22px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-facts dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 760px) {
+  .pn-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Listas: uma linha por item, com uma linha fina entre elas. */
+.pn-list,
+.pn-bars,
+.pn-mini,
+.pn-ranking,
+.pn-duels {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pn-list > li {
+  border-top: 1px solid var(--ps-line);
+}
+
+.pn-list > li:last-child {
+  border-bottom: 1px solid var(--ps-line);
+}
+
+.pn-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 0;
+  text-align: left;
+  color: var(--ps-ink);
+}
+
+.pn-line--button {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pn-line-main,
+.pn-line-side {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pn-line-main {
+  flex: 1 1 auto;
+}
+
+.pn-line-main b {
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* O lado dos números fica do tamanho do que mostra; quem quebra linha é o nome. */
+.pn-line-side {
+  flex: 0 0 auto;
+  max-width: 60%;
+  text-align: right;
+  font-size: 13px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-line small,
+.pn-cut small,
+.pn-group small,
+.pn-bars small {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ps-muted);
+  overflow-wrap: anywhere;
+}
+
+/* A tabela dos 14 dias e a do cruzamento. */
+.pn-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-table th,
+.pn-table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--ps-line);
+  text-align: right;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.pn-table thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ps-muted);
+}
+
+.pn-table th:first-child,
+.pn-table td:first-child,
+.pn-table--cross td:nth-child(2),
+.pn-table--cross th:nth-child(2) {
+  text-align: left;
+}
+
+.pn-table--cross th:last-child,
+.pn-table--cross td:last-child {
+  width: 68px;
+}
+
+/* O campo de escolher a pesquisa. */
+.pn-field {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  min-width: 0;
+}
+
+.pn-select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/* As barras: o nome e o número em cima, a barra embaixo. */
+.pn-bars > li,
+.pn-group,
+.pn-cut,
+.pn-against {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  min-width: 0;
+}
+
+.pn-bars > li {
+  border-top: 1px solid var(--ps-line);
+}
+
+.pn-bars > li:last-child {
+  border-bottom: 1px solid var(--ps-line);
+}
+
+.pn-bars-head,
+.pn-cut-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-bars-head > b,
+.pn-cut-head > b,
+.pn-bars-head > .pn-person-link {
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pn-bars-head > span,
+.pn-cut-head > span {
+  flex: none;
+  color: var(--ps-muted);
+}
+
+.pn-bar {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ps-soft);
+  overflow: hidden;
+}
+
+.pn-bar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 4px;
+  background: var(--ps-ink);
+}
+
+/* Zero não tem barra. */
+.pn-bar i[style="width:0%"] {
+  min-width: 0;
+}
+
+.pn-chips {
+  margin: 4px 0 6px;
+}
+
+.pn-mini > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.pn-mini-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pn-mini-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ps-muted);
+}
+
+.pn-profile {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ps-muted);
+  overflow-wrap: anywhere;
+}
+
+.pn-profile b {
+  font-weight: 600;
+  color: var(--ps-ink);
+}
+
+/* Quem ficou fora de um recorte pequeno: só o número, em itálico. */
+.pn-held {
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.pn-note.pn-held {
+  margin: 8px 0 0;
+}
+
+.pn-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+}
+
+/* O nome de uma pessoa, que abre a pessoa. */
+.pn-person-link {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ps-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--ps-line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pn-names .pn-person-link {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--ps-soft);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pn-bars-head > .pn-person-link {
+  min-height: 32px;
+}
+
+.pn-cross-result {
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.pn-section > .ps-btn {
+  margin-top: 10px;
+}
+
+/* A busca das pessoas. */
+.pn-search {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+}
+
+.pn-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.pn-search-row .ps-btn {
+  width: auto;
+  padding: 6px 18px;
+}
+
+.pn-list + .ps-btn,
+.pn-list + .pn-fail {
+  margin-top: 12px;
+}
+
+/* Uma pessoa. */
+.pn-back {
+  margin: 4px 0 0;
+  padding-left: 0;
+  color: var(--ps-muted);
+}
+
+.pn-person-name {
+  margin: 2px 0 12px;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.pn-ranking,
+.pn-duels {
+  counter-reset: pn-item;
+}
+
+.pn-ranking > li,
+.pn-duels > li {
+  counter-increment: pn-item;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid var(--ps-line);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.pn-ranking > li::before,
+.pn-duels > li::before {
+  content: counter(pn-item);
+  font-size: 12px;
+  color: var(--ps-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-ranking > li > span,
+.pn-duels > li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pn-ranking small,
+.pn-duels small {
+  font-size: 12px;
+  color: var(--ps-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-duels b {
+  font-weight: 700;
+}

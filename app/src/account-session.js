@@ -1,4 +1,5 @@
 import { exchangeGoogleCredential } from "./api.js";
+import { setPanelMark } from "./panel-signal.js";
 import { safeStorage } from "./safe-storage.js";
 
 // A conta neste aparelho: a chave guardada e a entrada com Google. Usado pelo
@@ -40,10 +41,17 @@ async function exchange(credential) {
   }
 }
 
-/** Troca a credencial do Google pela sessão e guarda a sessão no aparelho. */
+/**
+ * Troca a credencial do Google pela sessão e guarda a sessão no aparelho. Em
+ * toda entrada a marca do painel interno (ICM 89, #381) é gravada ou apagada:
+ * fica quando a resposta traz `panel: true`, sai quando não traz. A marca vem
+ * antes da sessão, para a outra aba, que acorda com a troca da sessão, já
+ * achar a marca certa.
+ */
 export async function signInWithGoogleCredential(credential) {
   const result = await exchange(credential);
   if (typeof result?.sessionToken !== "string" || !result.sessionToken) throw new Error("resposta sem sessão");
+  setPanelMark(result.panel === true);
   safeStorage.set(IDENTITY_KEY, result.sessionToken);
   return result;
 }

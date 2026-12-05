@@ -28,7 +28,7 @@ Os 125 perfis estão em revisão editorial. O catálogo de 1.500 Chromas contém
 ```text
 app/       frontend Vite/PWA
 back/      API Express e persistência PostgreSQL
-shared/    catálogo canônico e cálculo Elo compartilhado
+shared/    catálogo canônico e cálculos compartilhados (Elo, pesquisa por foto, contas do painel interno)
 stages/    contexto, entradas, auditorias e handoff do programa ICM
 ```
 
@@ -100,7 +100,7 @@ O contrato de `role`, `party`, `primaryArea`, `contextAffiliation` e da proveni�
 | `GET` | `/api/daily-cut?topic=eleicoes-2026&date=AAAA-MM-DD` | recorte agregado imutável; exige receipt válida de `daily-distribution` |
 | `POST` | `/api/daily-prediction` | registra previsão separada; exige receipt válida de `prediction-reveal` |
 | `GET` | `/api/daily-prediction-results?topic=eleicoes-2026` | revela apuração fechada; exige Bearer e receipt válida de `prediction-reveal` |
-| `POST` | `/api/auth/google` | valida a credencial Google no servidor, liga a conta ao jogador atual e emite uma sessão própria |
+| `POST` | `/api/auth/google` | valida a credencial Google no servidor, liga a conta ao jogador atual e emite uma sessão própria; se o e-mail conferido da conta está em `POLIMATCH_PANEL_EMAILS`, a sessão abre o painel interno por 12 horas e a resposta traz `panel: true` (senão o campo não vem); é o único sinal que o servidor dá: em toda entrada o aplicativo grava ou apaga uma marca no aparelho, e o menu mostra "Painel" por ela, sem pedido ao servidor; o e-mail não é gravado, não vai para log e não volta na resposta ([ICM 89] #381) |
 | `POST` | `/api/auth/logout` | revoga a sessão própria atual |
 | `POST` | `/api/daily-vote` | confirma o próximo slot diário por `editionId`, `slot`, `winnerId` e `answerId`; a ordem das cartas nunca vem do cliente |
 | `POST` | `/api/round-vote` | confirma uma escolha entre quatro pessoas numa transação; exige `roundId`, `winnerId`, quatro `candidateIds` únicos e `playerVersion` |
@@ -113,6 +113,13 @@ O contrato de `role`, `party`, `primaryArea`, `contextAffiliation` e da proveni�
 | `GET` | `/api/profiles/:handle` | perfil público, sem sessão e sem cache: o nome e, por pesquisa marcada com rodada respondida, `surveyId`, `subject`, `question` e a primeira colocada; desligado e inexistente respondem igual, 404 `PROFILE_NOT_FOUND`; as quatro rotas do estágio 76 seguem `PHOTO_SURVEYS_ENABLED` ([ICM 76] #354) |
 | `POST` | `/api/registration` | cadastro com CPF da conta Google da sessão: `cpf`, `ageRange`, `gender`, `state`, `city` (código do município no IBGE, do estado informado), `consent` e `consentVersion`; um CPF por conta e uma conta por CPF; o número do CPF não é guardado, só um código; cinco tentativas por conta por dia ([ICM 71] #336); com a versão anterior do aceite o pedido vale sem `city`, para o aplicativo em cache ([ICM 88] #377) |
 | `POST` | `/api/registration/update` | atualização do cadastro de quem já se cadastrou: `state`, `city`, `consent` e `consentVersion` (a atual); grava estado, cidade, versão e hora do aceite e responde `{ updated: true }`; com o cadastro já em dia responde igual e não muda nada; sem cadastro, 403 `CPF_REGISTRATION_REQUIRED`; não pede o CPF ([ICM 88] #377) |
+| `GET` | `/api/panel/overview` | painel interno, só de leitura ([ICM 89] #381, [decisão 0018](docs/decisions/0018-painel-interno-dos-dados.md)): totais, pesquisas e os últimos 14 dias. As sete rotas `/api/panel/*` só respondem à sessão marcada na entrada com Google de uma conta de `POLIMATCH_PANEL_EMAILS`, por 12 horas; para qualquer outro pedido, de qualquer método, a resposta é a de uma rota que não existe (o 404 do Express, sem `code`). Respostas `no-store`; cada leitura grava antes uma linha em `panel_access_events`, com o alvo só quando ele tem o formato certo (senão `invalido`); 429 `PANEL_RATE_LIMITED` acima de 120 pedidos por minuto de quem lê |
+| `GET` | `/api/panel/surveys/:surveyId` | uma pesquisa, do site ou criada: pessoas, lotes, duelos, cada carta (em quantos duelos apareceu, em quantos foi escolhida, de quantas pessoas é a primeira escolha), a primeira escolha por estado, cidade, idade e gênero, e as duplas mais demoradas; nos recortes, quem não está com o cadastro em dia só entra num valor quando pelo menos 5 dessas pessoas têm o mesmo valor (com menos, vira só uma contagem em `cutsWithheld`, sem carta), e a cidade só entra de quem está em dia; 404 `PANEL_SURVEY_NOT_FOUND` |
+| `GET` | `/api/panel/surveys/:surveyId/groups` | os grupos pela primeira escolha, com o perfil somado e a carta que vem logo depois, e "contra a corrente"; nome só de quem aceitou o texto atual do cadastro, os outros só contam; o perfil somado segue a mesma regra do recorte pequeno (`profileWithheld`) |
+| `GET` | `/api/panel/crossings?a=&b=` | de quem respondeu as duas pesquisas: a primeira escolha numa contra a primeira escolha na outra; 400 `PANEL_CROSSING_INVALID` com a mesma pesquisa nos dois lados |
+| `GET` | `/api/panel/people?q=&cursor=` | pessoas com o cadastro em dia, de 50 em 50, da resposta mais recente para a mais antiga; `q` procura no nome, no nome do perfil e na cidade; 400 `PANEL_CURSOR_INVALID` |
+| `GET` | `/api/panel/people/:id` | uma pessoa com o cadastro em dia: o cadastro (sem CPF e sem e-mail), a ordem dela em cada pesquisa, os duelos de cada lote com o tempo e os toques em sugestão; quem não está em dia responde como quem não existe, 404 `PANEL_PERSON_NOT_FOUND` |
+| `GET` | `/api/panel/access` | as últimas 100 leituras do painel: quando, qual rota, qual pesquisa ou pessoa (ou `invalido`, quando o que veio no endereço não tinha formato de código) e o primeiro nome de quem leu |
 
 Exemplo do corpo atual:
 
@@ -143,6 +150,7 @@ API:
 - segredo obrigatório de produção: `VOTER_NETWORK_SECRET=<valor aleatório com ao menos 32 caracteres>`;
 - topologia obrigatória de produção: `TRUST_PROXY_HOPS=<quantidade exata de proxies confiáveis até a API>`;
 - para o login: `GOOGLE_CLIENT_ID=<OAuth Web Client ID>`. Desde o cadastro obrigatório ([ICM 71] #336) ele é necessário para a pesquisa por foto: sem ele ninguém entra e, portanto, ninguém responde. O boot não falha sem a variável;
+- para o painel interno ([ICM 89] #381): `POLIMATCH_PANEL_EMAILS=<e-mails das contas Google que abrem o painel, separados por vírgula>`. Sem a variável, ou com ela vazia, o painel está desligado para todos e as rotas `/api/panel/*` respondem como rota que não existe. A lista é lida a cada pedido: esvaziar desliga na hora; tirar um e-mail deixa de marcar as entradas novas, e uma sessão já marcada segue abrindo até completar as 12 horas dela. O valor só existe no servidor: não vai para o banco, para log nem para o repositório;
 - `VOTER_NETWORK_SECRET` também gera o código de cada CPF cadastrado: trocar ou perder o valor desfaz a regra de uma conta por CPF para os cadastros antigos (`docs/ops/DR.md`);
 - enquanto o ledger editorial estiver vazio, a autoridade editorial externa permanece ausente e o catálogo fica fechado;
 - antes de publicar qualquer decisão editorial, injetar `EDITORIAL_AUTHORITY_PUBLIC_JWK`, `EDITORIAL_AUTHORITY_ISSUER`, `EDITORIAL_AUTHORITY_KEY_ID` e `EDITORIAL_AUTHORITY_RECEIPTS`; recibos inválidos ou ausentes mantêm default-deny;

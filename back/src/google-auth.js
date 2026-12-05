@@ -26,10 +26,16 @@ export function createGoogleIdentityVerifier({ clientId = process.env.GOOGLE_CLI
         const ticket = await oauthClient.verifyIdToken({ idToken: token, audience: normalizedClientId });
         const payload = ticket.getPayload() || {};
         if (!payload.sub) throw new Error("identidade ausente");
+        // O e-mail e se o Google o conferiu (ICM 89, #381, decisão 0018) saem
+        // daqui só para a entrada comparar com a lista de quem abre o painel,
+        // na memória. A rota tira os dois antes de chamar o banco: o e-mail
+        // não é gravado, não vai para log e não volta em resposta.
         return {
           subject: String(payload.sub),
           displayName: String(payload.given_name || payload.name || "Jogador"),
           avatarUrl: String(payload.picture || ""),
+          email: typeof payload.email === "string" ? payload.email : "",
+          emailVerified: payload.email_verified === true,
         };
       } catch (cause) {
         const error = new Error("não foi possível confirmar esta conta Google", { cause });
