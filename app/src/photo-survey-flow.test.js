@@ -1047,3 +1047,440 @@ test("duelo esperto: os textos dizem quantos duelos faltam, e não quantos confr
   assert.equal(registeredCopy(old, "open").line, "Você já viu 40 de 190 confrontos.");
   assert.equal(resultSummary(result, old).seenLine, "Você viu 40 de 190 confrontos.");
 });
+
+// Tempo de decisão e aviso do duelo (ICM 86, #373, decisão 0015) ------------
+
+// Um relógio com o tempo na mão do teste: `tick` anda os milissegundos.
+async function testClock({ visible = true, times = [0, 0, 0] } = {}) {
+  const { duelClock } = await import("./photo-survey-flow.js");
+  let at = 5000;
+  const clock = duelClock({ now: () => at, visible });
+  clock.load(times);
+  return { clock, tick: (ms) => { at += ms; } };
+}
+
+test("relógio do duelo: conta só o duelo que está na tela, e para na decisão", async () => {
+  const { clock, tick } = await testClock();
+  assert.deepEqual(clock.times(), [0, 0, 0]);
+  tick(900);
+  assert.deepEqual(clock.times(), [0, 0, 0], "sem duelo na tela nada conta");
+  clock.show(0);
+  tick(1200);
+  assert.deepEqual(clock.times(), [1200, 0, 0], "a leitura já traz o trecho que está correndo");
+  clock.stop();
+  tick(240);
+  assert.deepEqual(clock.times(), [1200, 0, 0], "decidido, o intervalo até o próximo duelo não conta");
+  clock.show(1);
+  tick(2500.4);
+  clock.stop();
+  clock.show(2);
+  tick(700.6);
+  clock.stop();
+  assert.deepEqual(clock.times(), [1200, 2500, 701], "um inteiro por duelo");
+  // Parar de novo, ou mostrar um duelo que não existe, não muda nada.
+  clock.stop();
+  for (const index of [-1, 3, 1.5, "0", null, undefined]) {
+    clock.show(index);
+    tick(400);
+    clock.stop();
+  }
+  assert.deepEqual(clock.times(), [1200, 2500, 701]);
+});
+
+test("relógio do duelo: soma as vezes em que a pessoa voltou ao duelo com Voltar", async () => {
+  const { clock, tick } = await testClock();
+  clock.show(0);
+  tick(1000);
+  clock.stop();
+  // O segundo duelo fica na tela um tempo, sem decisão, e a pessoa volta.
+  clock.show(1);
+  tick(300);
+  clock.stop();
+  clock.show(0);
+  tick(2000);
+  clock.stop();
+  assert.deepEqual(clock.times(), [3000, 300, 0], "o primeiro soma as duas vezes; o segundo guarda o que ficou na tela");
+  clock.show(1);
+  tick(450);
+  clock.stop();
+  assert.deepEqual(clock.times(), [3000, 750, 0]);
+  // A mesma tela redesenhada (um aviso, as fotos de novo) segue a mesma conta.
+  clock.show(2);
+  tick(100);
+  clock.show(2);
+  tick(100);
+  clock.stop();
+  assert.deepEqual(clock.times(), [3000, 750, 200]);
+});
+
+test("relógio do duelo: só corre com a página visível", async () => {
+  const { clock, tick } = await testClock();
+  clock.show(0);
+  tick(800);
+  clock.setVisible(false);
+  tick(60000);
+  assert.deepEqual(clock.times(), [800, 0, 0], "em segundo plano o tempo não conta");
+  clock.setVisible(false);
+  tick(60000);
+  clock.setVisible(true);
+  tick(500);
+  assert.deepEqual(clock.times(), [1300, 0, 0], "de volta à tela, segue de onde parou");
+  clock.setVisible(true);
+  tick(200);
+  clock.stop();
+  assert.deepEqual(clock.times(), [1500, 0, 0], "avisar duas vezes que está visível não perde nem dobra tempo");
+  // O duelo entra com a página escondida: só conta quando ela aparece.
+  clock.setVisible(false);
+  clock.show(1);
+  tick(9000);
+  clock.setVisible(true);
+  tick(400);
+  clock.stop();
+  assert.deepEqual(clock.times(), [1500, 400, 0]);
+  // Página que já abre escondida.
+  const hidden = await testClock({ visible: false });
+  hidden.clock.show(0);
+  hidden.tick(5000);
+  assert.deepEqual(hidden.clock.times(), [0, 0, 0]);
+  hidden.clock.setVisible(true);
+  hidden.tick(250);
+  assert.deepEqual(hidden.clock.times(), [250, 0, 0]);
+  // Só `true` é visível.
+  for (const value of ["visible", 1, null, undefined]) {
+    hidden.clock.setVisible(value);
+    hidden.tick(1000);
+  }
+  assert.deepEqual(hidden.clock.times(), [250, 0, 0]);
+});
+
+test("relógio do duelo: corta em 10 minutos, não desconta tempo e não conta lote de tempo desconhecido", async () => {
+  const { duelClock } = await import("./photo-survey-flow.js");
+  const { clock, tick } = await testClock();
+  clock.show(0);
+  tick(86400000);
+  assert.deepEqual(clock.times(), [600000, 0, 0]);
+  clock.stop();
+  clock.show(0);
+  tick(5000);
+  clock.stop();
+  assert.deepEqual(clock.times(), [600000, 0, 0], "no teto, não passa");
+  // Um relógio que anda para trás não desconta.
+  clock.show(1);
+  tick(1000);
+  tick(-5000);
+  clock.stop();
+  assert.deepEqual(clock.times(), [600000, 0, 0]);
+  // Retoma um lote com tempos guardados e soma neles.
+  clock.load([1500, 700, 0]);
+  tick(3000);
+  clock.show(1);
+  tick(300);
+  clock.stop();
+  assert.deepEqual(clock.times(), [1500, 1000, 0]);
+  // `load` no meio de um duelo descarta o trecho que corria: vale o que chegou.
+  clock.show(2);
+  tick(999);
+  clock.load([10, 20, 30]);
+  tick(999);
+  assert.deepEqual(clock.times(), [10, 20, 30]);
+  // A leitura é uma cópia.
+  clock.times()[0] = 77;
+  assert.deepEqual(clock.times(), [10, 20, 30]);
+  // Tempo desconhecido (lote começado no aplicativo de antes) ou lista torta: nada é contado.
+  for (const list of [null, undefined, "123", [1, -1], [1, Number.NaN], [1, "2"], [1, null]]) {
+    clock.load(list);
+    clock.show(0);
+    tick(1000);
+    clock.stop();
+    assert.equal(clock.times(), null, String(list));
+  }
+  // Sem `load`, o relógio não tem lote.
+  const bare = duelClock();
+  bare.show(0);
+  bare.stop();
+  assert.equal(bare.times(), null);
+  // Valores quebrados ou acima do teto entram arredondados e cortados.
+  clock.load([0.4, 1499.5, 700000]);
+  assert.deepEqual(clock.times(), [0, 1500, 600000]);
+});
+
+test("relógio do duelo: a espera pelas fotos não conta, a não ser que a decisão chegue antes delas", async () => {
+  const { clock, tick } = await testClock();
+  // O caminho de sempre: o duelo é desenhado, as fotos chegam, a pessoa decide.
+  clock.enter(0);
+  tick(700);
+  assert.deepEqual(clock.times(), [0, 0, 0], "esperando as fotos, a leitura não traz tempo");
+  clock.show(0);
+  tick(1200);
+  assert.deepEqual(clock.times(), [1200, 0, 0]);
+  clock.decide();
+  assert.deepEqual(clock.times(), [1200, 0, 0], "com as fotos prontas, a espera fica de fora");
+  // "Pular" antes de as fotos chegarem: vale o tempo desde que o duelo foi desenhado.
+  tick(240);
+  clock.enter(1);
+  tick(650);
+  clock.decide();
+  assert.deepEqual(clock.times(), [1200, 650, 0], "a decisão não fica com zero por falta de medida");
+  // Só o tempo com a página visível entra nessa espera.
+  clock.enter(2);
+  tick(300);
+  clock.setVisible(false);
+  tick(60000);
+  clock.setVisible(true);
+  tick(150);
+  clock.decide();
+  assert.deepEqual(clock.times(), [1200, 650, 450]);
+  // Decidir de novo, sem duelo na tela, não soma nada.
+  clock.decide();
+  tick(500);
+  clock.decide();
+  assert.deepEqual(clock.times(), [1200, 650, 450]);
+
+  // A tela redesenhada, ou o "Voltar", antes de as fotos chegarem: a espera é descartada.
+  const other = await testClock();
+  other.clock.enter(0);
+  other.tick(900);
+  other.clock.stop();
+  other.clock.enter(0);
+  other.tick(100);
+  other.clock.enter(1);
+  other.tick(100);
+  other.clock.stop();
+  assert.deepEqual(other.clock.times(), [0, 0, 0]);
+  // Desenhado de novo, o duelo soma ao que já tinha contado com as fotos prontas.
+  other.clock.enter(0);
+  other.clock.show(0);
+  other.tick(800);
+  other.clock.stop();
+  other.clock.enter(0);
+  other.tick(5000);
+  other.clock.show(0);
+  other.tick(400);
+  other.clock.decide();
+  assert.deepEqual(other.clock.times(), [1200, 0, 0], "os dois trechos com as fotos na tela somam; a espera entre eles, não");
+  // A espera somada à conta que o duelo já tinha (voltou a ele e pulou antes das fotos).
+  other.clock.enter(0);
+  other.tick(300);
+  other.clock.decide();
+  assert.deepEqual(other.clock.times(), [1500, 0, 0]);
+  // As fotos prontas de um duelo que não é o desenhado: vale o duelo das fotos.
+  other.clock.enter(1);
+  other.tick(200);
+  other.clock.show(2);
+  other.tick(350);
+  other.clock.decide();
+  assert.deepEqual(other.clock.times(), [1500, 0, 350]);
+  // A espera também para no teto, e lote de tempo desconhecido segue sem conta.
+  other.clock.enter(1);
+  other.tick(86400000);
+  other.clock.decide();
+  assert.deepEqual(other.clock.times(), [1500, 600000, 350]);
+  other.clock.load(null);
+  other.clock.enter(0);
+  other.tick(1000);
+  other.clock.decide();
+  assert.equal(other.clock.times(), null);
+  // Duelo que não existe: nada conta.
+  const none = await testClock();
+  for (const index of [-1, 3, 1.5, "0", null, undefined]) {
+    none.clock.enter(index);
+    none.tick(400);
+    none.clock.decide();
+  }
+  assert.deepEqual(none.clock.times(), [0, 0, 0]);
+  // Página escondida desde o desenho: a decisão que chega assim não tem espera para contar.
+  const hidden = await testClock({ visible: false });
+  hidden.clock.enter(0);
+  hidden.tick(4000);
+  hidden.clock.decide();
+  assert.deepEqual(hidden.clock.times(), [0, 0, 0]);
+});
+
+test("relógio do duelo: os tempos que outra aba guardou entram sem tirar o duelo da tela", async () => {
+  const { clock, tick } = await testClock();
+  clock.enter(1);
+  clock.show(1);
+  tick(2000);
+  // A outra aba guardou mais tempo neste duelo e no anterior: vale o guardado, e a conta segue dele.
+  clock.adopt([900, 7000, 0]);
+  assert.deepEqual(clock.times(), [900, 7000, 0], "o trecho que corria aqui não soma ao que a outra aba já contou");
+  tick(1000);
+  assert.deepEqual(clock.times(), [900, 8000, 0]);
+  clock.decide();
+  assert.deepEqual(clock.times(), [900, 8000, 0]);
+  // Com a página escondida, o guardado entra e nada corre até ela aparecer.
+  clock.enter(2);
+  clock.show(2);
+  tick(300);
+  clock.setVisible(false);
+  clock.adopt([900, 8000, 5000]);
+  tick(60000);
+  clock.setVisible(true);
+  tick(200);
+  clock.decide();
+  assert.deepEqual(clock.times(), [900, 8000, 5200]);
+  // Ainda esperando as fotos: os tempos trocam e a espera segue valendo para a decisão.
+  clock.load([0, 0, 0]);
+  clock.enter(0);
+  tick(400);
+  clock.adopt([100, 0, 0]);
+  tick(250);
+  clock.decide();
+  assert.deepEqual(clock.times(), [750, 0, 0]);
+  // Sem duelo na tela, só troca os tempos; tempo desconhecido para a conta.
+  clock.adopt([1, 2, 3]);
+  tick(999);
+  assert.deepEqual(clock.times(), [1, 2, 3]);
+  clock.enter(0);
+  clock.show(0);
+  clock.adopt(null);
+  tick(999);
+  clock.decide();
+  assert.equal(clock.times(), null);
+});
+
+test("tempo do duelo: o lote retoma com os tempos guardados, zera no lote não tocado e fica sem tempo no lote de antes", async () => {
+  const { duelPick, duelSkip, duelTimes, withDuelTimes } = await import("./photo-survey-flow.js");
+  assert.deepEqual(duelTimes(freshDuel()), [0, 0, 0], "lote novo: zero em cada duelo");
+  const picked = duelPick(freshDuel(), "a1");
+  assert.equal(duelTimes(picked), null, "já começado e sem tempo guardado: desconhecido");
+  assert.equal(duelTimes(duelSkip(freshDuel())), null, "o pulo também é decisão");
+  assert.equal(duelTimes({ ...freshDuel(), step: 1 }), null);
+  assert.deepEqual(duelTimes({ ...picked, ms: [1200.4, 0, 0] }), [1200, 0, 0]);
+  assert.deepEqual(duelTimes({ ...freshDuel(), ms: [5, 6, 700000] }), [5, 6, 600000]);
+  for (const ms of [[1, 2], [1, 2, 3, 4], [1, -2, 3], [1, "2", 3], [1, null, 3], "123", null, { length: 3 }]) {
+    assert.equal(duelTimes({ ...picked, ms }), null, String(ms));
+    assert.deepEqual(duelTimes({ ...freshDuel(), ms }), [0, 0, 0], String(ms));
+  }
+  assert.equal(duelTimes(fresh()), null, "o sorteio de quatro fotos não tem tempo");
+  assert.equal(duelTimes(null), null);
+
+  // As escolhas com os tempos do relógio: `ms` vai no fim, e some sem tempo conhecido.
+  const timed = withDuelTimes(picked, [1200, 0, 0]);
+  assert.deepEqual(timed, { ...picked, ms: [1200, 0, 0] });
+  assert.equal(Object.keys(timed).at(-1), "ms");
+  assert.equal("ms" in picked, false, "o progresso de quem chamou não muda");
+  assert.deepEqual(withDuelTimes(timed, [1200.6, 300, 0]).ms, [1201, 300, 0]);
+  for (const times of [null, undefined, [1, 2], [1, -2, 3], "123"]) {
+    assert.deepEqual(withDuelTimes(timed, times), picked, String(times));
+  }
+  assert.deepEqual(withDuelTimes(fresh(), [1, 2, 3, 4]), fresh(), "o sorteio de quatro fotos fica como era");
+  assert.deepEqual(freshDuel(), { groups: DUELS, picks: [null, null, null], championId: null, supers: [], answerId: UUID, step: 0 }, "o lote novo nasce sem `ms`");
+});
+
+test("tempo do duelo: guardado com as escolhas, volta ao retomar e vai no corpo como duelMs", async () => {
+  const { duelBody, duelPick, duelSkip, duelUndo, withDuelTimes } = await import("./photo-survey-flow.js");
+  let progress = withDuelTimes(duelPick(freshDuel(), "a2", { superlike: true }), [1200, 0, 0]);
+  progress = withDuelTimes(duelSkip(progress), [1200, 800, 0]);
+  // Escolher, pular e voltar carregam o tempo guardado sem mexer nele.
+  assert.deepEqual(duelUndo(progress).ms, [1200, 800, 0]);
+  assert.equal(responseBody(progress), null, "falta um duelo");
+  const done = withDuelTimes(duelPick(progress, "c1"), [1200, 800, 4100]);
+  assert.deepEqual(responseBody(done), { answerId: UUID, pickIds: ["a2", "", "c1"], superIds: ["a2"], duelMs: [1200, 800, 4100] });
+  assert.deepEqual(responseBody(done, 2), { answerId: UUID, pickIds: ["a2", "", "c1"], superIds: ["a2"], duelMs: [1200, 800, 4100], round: 2 });
+  assert.deepEqual(duelBody(done).duelMs, [1200, 800, 4100]);
+  assert.notEqual(duelBody(done).duelMs, done.ms, "o corpo leva uma cópia");
+  // Um tempo por duelo, inteiro e não negativo, até 10 minutos.
+  assert.deepEqual(duelBody({ ...done, ms: [0.4, 1499.5, 86400000] }).duelMs, [0, 1500, 600000]);
+  // Sem tempo, ou com tempo torto, o corpo é o de antes: a resposta vale do mesmo jeito.
+  const plain = { answerId: UUID, pickIds: ["a2", "", "c1"], superIds: ["a2"] };
+  assert.deepEqual(responseBody(withDuelTimes(done, null)), plain);
+  for (const ms of [[1, 2], [1, 2, 3, 4], [1, -2, 3], [1, Number.NaN, 3], [1, "2", 3], "123", null]) {
+    assert.deepEqual(responseBody({ ...done, ms }), plain, String(ms));
+  }
+
+  // Retomar: o que foi salvo volta igual, tempo incluído, na mesma ordem de campos.
+  const saved = JSON.parse(JSON.stringify(progress));
+  const restored = restoreProgress(saved, DUELS, uuid);
+  assert.deepEqual(restored, progress);
+  assert.equal(JSON.stringify(restored), JSON.stringify(progress), "a aba que compara o salvo com o que tem na tela não vê diferença");
+  const later = withDuelTimes(duelPick(freshProgress(DUELS, uuid, 3), "a1"), [900, 0, 0]);
+  assert.equal(JSON.stringify(restoreProgress(JSON.parse(JSON.stringify(later)), DUELS, uuid, 3)), JSON.stringify(later));
+  // `step` menor que o decidido: os duelos voltam a ficar por decidir e seguem somando ao tempo que tinham.
+  assert.deepEqual(restoreProgress({ ...saved, step: 1 }, DUELS, uuid).ms, [1200, 800, 0]);
+  // Texto mexido: tempo torto some, e as escolhas ficam.
+  for (const ms of [[1, 2], [1, -2, 3], [1, "2", 3], "123", { 0: 1 }]) {
+    const forged = restoreProgress({ ...saved, ms }, DUELS, uuid);
+    assert.equal("ms" in forged, false, String(ms));
+    assert.deepEqual(forged.picks, ["a2", "", null]);
+  }
+  assert.deepEqual(restoreProgress({ ...saved, ms: [1.6, 2, 700000] }, DUELS, uuid).ms, [2, 2, 600000]);
+  // Outro sorteio ou outra rodada: começa do zero, sem o tempo de antes.
+  assert.equal("ms" in restoreProgress(saved, [["a1", "a2"], ["b1", "b2"], ["c1", "x9"]], uuid), false);
+  assert.equal("ms" in restoreProgress(saved, DUELS, uuid, 2), false);
+  // O sorteio de quatro fotos nunca guarda tempo.
+  assert.equal("ms" in restoreProgress({ ...fresh(), ms: [1, 2, 3, 4] }, GROUPS, uuid), false);
+});
+
+test("tempo do duelo: o relógio e as escolhas de um lote inteiro, com Voltar e página escondida", async () => {
+  const { duelPick, duelSkip, duelTimes, duelUndo, withDuelTimes } = await import("./photo-survey-flow.js");
+  let progress = freshDuel();
+  const { clock, tick } = await testClock({ times: duelTimes(progress) });
+  // Como a página faz: o duelo é desenhado, as fotos chegam 80 ms depois, a
+  // pessoa pensa e decide; "Voltar" tira o duelo da tela sem decisão.
+  const decide = (change, ms, { leave = false } = {}) => {
+    clock.enter(progress.step);
+    tick(80);
+    clock.show(progress.step);
+    tick(ms);
+    if (leave) clock.stop();
+    else clock.decide();
+    progress = withDuelTimes(change(progress), clock.times());
+    tick(240);
+  };
+  decide((value) => duelPick(value, "a1"), 1500);
+  decide((value) => duelPick(value, "b2"), 700);
+  // Na terceira, a pessoa olha um pouco e volta à segunda.
+  decide(duelUndo, 400, { leave: true });
+  assert.deepEqual([progress.step, progress.ms], [1, [1500, 700, 400]]);
+  decide((value) => duelPick(value, "b1", { superlike: true }), 2000);
+  // Sai da página no meio da terceira e volta. Escondida, a página guarda o
+  // que o relógio já contou: recarregada ali, o duelo retoma dos 700 ms.
+  clock.enter(progress.step);
+  clock.show(progress.step);
+  tick(300);
+  clock.setVisible(false);
+  const kept = withDuelTimes(progress, clock.times());
+  assert.deepEqual([kept.step, kept.picks, kept.ms], [2, ["a1", "b1", null], [1500, 2700, 700]]);
+  assert.deepEqual(duelTimes(restoreProgress(JSON.parse(JSON.stringify(kept)), DUELS, uuid)), [1500, 2700, 700]);
+  tick(120000);
+  clock.setVisible(true);
+  tick(200);
+  clock.decide();
+  progress = withDuelTimes(duelSkip(progress), clock.times());
+  assert.deepEqual(responseBody(progress, 1), {
+    answerId: UUID, pickIds: ["a1", "b1", ""], superIds: ["b1"], duelMs: [1500, 2700, 900], round: 1,
+  });
+});
+
+test("aviso do duelo: tira-teima e confirmando; sem motivo, ou com motivo desconhecido, fica a linha de ajuda", async () => {
+  const { duelNotice, duelNoticeText } = await import("./photo-survey-flow.js");
+  assert.deepEqual(duelNotice("tiebreak"), { label: "Tira-teima", text: "suas respostas se cruzaram" });
+  assert.deepEqual(duelNotice("proof"), { label: "Confirmando", text: "só para ter certeza" });
+  assert.equal(duelNoticeText(duelNotice("tiebreak")), "Tira-teima · suas respostas se cruzaram");
+  assert.equal(duelNoticeText(duelNotice("proof")), "Confirmando · só para ter certeza");
+  for (const reason of ["", "outro", "Tiebreak", "PROOF", " proof", "toString", "constructor", "__proto__", null, undefined, 0, 1, true, {}, ["proof"]]) {
+    assert.equal(duelNotice(reason), null, String(reason));
+  }
+  assert.ok(Object.isFrozen(duelNotice("proof")));
+});
+
+test("aviso do duelo: os motivos do lote vêm do sorteio, um por duelo; a API de antes não manda nenhum", async () => {
+  const { lotReasons } = await import("./photo-survey-flow.js");
+  assert.deepEqual(lotReasons({ groups: DUELS, reasons: ["tiebreak", "", "proof"] }, DUELS), ["tiebreak", "", "proof"]);
+  assert.deepEqual(lotReasons({ groups: DUELS, reasons: ["", "", ""] }, DUELS), ["", "", ""]);
+  // Motivo que este aplicativo não conhece vale como sem motivo; os outros ficam.
+  assert.deepEqual(lotReasons({ reasons: ["proof", "novo", 7] }, DUELS), ["proof", "", ""]);
+  assert.deepEqual(lotReasons({ reasons: ["proof", null, { reason: "proof" }] }, DUELS), ["proof", "", ""]);
+  // A API de antes (sem `reasons`), ou lista que não se alinha aos duelos: nenhum aviso.
+  for (const draw of [{ groups: DUELS }, {}, null, undefined, { reasons: null }, { reasons: "proof" }, { reasons: ["proof"] }, { reasons: ["proof", "", "", ""] }, { reasons: { length: 3 } }]) {
+    assert.deepEqual(lotReasons(draw, DUELS), ["", "", ""], JSON.stringify(draw));
+  }
+  assert.deepEqual(lotReasons({ reasons: [] }, []), []);
+  assert.deepEqual(lotReasons({ reasons: ["proof"] }, null), []);
+  // A lista devolvida é nova: a do sorteio não é alterada nem compartilhada.
+  const draw = { reasons: ["tiebreak", "", "proof"] };
+  const reasons = lotReasons(draw, DUELS);
+  reasons[0] = "";
+  assert.deepEqual(draw.reasons, ["tiebreak", "", "proof"]);
+});

@@ -4,8 +4,10 @@
  *
  * O servidor aqui é simulado, com as mesmas regras de shared/photo-survey.js
  * que a API usa: lotes de duelos entre cartas, resposta única por lote, duelo
- * pulado ("" em `pickIds`) e superlike (`superIds`). Ele guarda cada pedido,
- * para provar o que a página manda e quando. Os roteiros photo-survey.mjs e
+ * pulado ("" em `pickIds`), superlike (`superIds`), o tempo de cada duelo
+ * (`duelMs`, só guardado) e o motivo de cada duelo do lote por responder
+ * (`draw.reasons`). Ele guarda cada pedido, para provar o que a página manda
+ * e quando. Os roteiros photo-survey.mjs e
  * site-shell.mjs seguem com o formato de antes (telas de quatro cartas e
  * final), que a página ainda sabe mostrar.
  *
@@ -28,6 +30,15 @@
  *  10. Segunda aba acompanha as escolhas do mesmo lote.
  *  11. Barra de andamento (ICM 85): uma linha no topo, sem número, que anda a
  *      cada duelo, volta com "Voltar" e segue de um lote para o outro.
+ *  12. Tempo de decisão (ICM 86, #373): cada lote manda `duelMs`, um inteiro
+ *      por duelo; o tempo soma o "Voltar", não conta a página escondida e
+ *      sobrevive à recarga, também o do duelo que estava na tela, ainda por
+ *      decidir. Lote começado no aplicativo de antes vai sem tempo. "Pular"
+ *      antes de as fotos chegarem conta desde que o duelo foi desenhado. A
+ *      segunda tentativa de um envio leva o mesmo tempo da primeira.
+ *  13. Aviso do duelo (ICM 86): "Tira-teima" e "Confirmando" no lugar da
+ *      linha de ajuda, na mesma altura, e lidos junto do título pelo leitor
+ *      de tela; sem motivo, ou com a API de antes, fica a linha de ajuda.
  *
  * `POLIMATCH_E2E_SHOTS=<pasta>` grava capturas das telas principais.
  */
@@ -36,10 +47,12 @@ import { randomInt } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { chromium, webkit } from "playwright";
 import {
+  DUEL_MS_MAX,
   PHOTO_SURVEYS,
   drawCards,
   drawDuels,
   duelGroups,
+  duelReasons,
   personalRanking,
   photoSurveyById,
   publicPhotoSurvey,
@@ -63,6 +76,7 @@ const SECOND = PHOTO_SURVEYS[1];
 const urlOf = (survey) => new URL(`?p=${survey.id}`, appUrl).href;
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const MIX_KEY = "polimatch:votacao-misturada";
+const STORAGE_KEY = "polimatch:photo-survey:v1";
 const KEY = `pms_${"duelo".padEnd(43, "x")}`;
 const nameOf = new Map(ARTS.map((art) => [art.id, art.name]));
 const DUELS = SURVEY.drawSize / 2;
@@ -81,6 +95,15 @@ function createServer() {
     // Um sorteio pedido sem `next` que o servidor atende antes do lote
     // seguinte e só chega à aba depois: { promise }. Vale para um pedido.
     staleDraw: null,
+    // A API de antes da ICM 86: o lote vem sem `reasons` e `duelMs` é ignorado.
+    legacy: false,
+    // Os motivos que todo lote por responder leva, no lugar dos que as
+    // respostas dariam: um por duelo, na ordem (o que faltar fica sem motivo).
+    forcedReasons: null,
+    /** O tempo guardado de cada lote respondido, como a API guardaria. */
+    timesOf(key = KEY, survey = SURVEY) {
+      return server.roundsOf(key, survey).filter((entry) => entry.response).map((entry) => entry.duelMs);
+    },
     calls(method, pattern) {
       return server.requests.filter((request) => request.method === method && pattern.test(request.pathname));
     },
@@ -113,12 +136,22 @@ function createServer() {
   };
   const answered = (rounds) => rounds.filter((entry) => entry.response)
     .map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: entry.response.championId, superIds: entry.response.superIds }));
+  // Como no servidor (ICM 86): só o lote por responder leva os motivos, que
+  // saem das rodadas respondidas antes dele e não são guardados.
+  const drawView = (survey, rounds, entry) => {
+    const groups = duelGroups(entry.shownIds);
+    if (entry.response || server.legacy) return { groups };
+    const reasons = server.forcedReasons
+      ? groups.map((_group, index) => server.forcedReasons[index] ?? "")
+      : duelReasons(survey, answered(rounds.filter((item) => item.round < entry.round)), entry.shownIds);
+    return { groups, reasons };
+  };
   const roundView = (survey, rounds, entry) => {
     const progress = surveyProgress(survey, answered(rounds), "open");
     const last = rounds.findLast((item) => item.response);
     return {
       survey: publicPhotoSurvey(survey, new Date()),
-      draw: { groups: duelGroups(entry.shownIds) },
+      draw: drawView(survey, rounds, entry),
       response: entry.response,
       round: entry.round,
       progress: { ...progress, canContinue: progress.canContinue && rounds.every((item) => item.response) },
@@ -195,9 +228,11 @@ function createServer() {
         if (same) return send(200, { status: "alreadyProcessed", ...roundView(survey, rounds, target) });
         return send(409, { error: "esta rodada já foi respondida", code: "PHOTO_SURVEY_ALREADY_ANSWERED", current: target.response });
       }
-      const checked = validateBracket(survey, target.shownIds, { pickIds: body?.pickIds, championId: body?.championId, superIds: body?.superIds });
+      const checked = validateBracket(survey, target.shownIds, { pickIds: body?.pickIds, championId: body?.championId, superIds: body?.superIds, duelMs: server.legacy ? undefined : body?.duelMs });
       if (!checked.ok) return invalid(checked.reason);
       target.response = { answerId: body.answerId, pickIds: checked.pickIds, championId: checked.championId, superIds: checked.superIds, respondedAt: new Date().toISOString() };
+      // O tempo é só guardado: não volta em resposta nenhuma.
+      target.duelMs = checked.duelMs;
       if (server.dropAfterApply > 0) {
         server.dropAfterApply -= 1;
         return route.abort("connectionreset");
@@ -246,6 +281,12 @@ const shot = async (page, name) => {
   await page.waitForTimeout(350);
   await page.screenshot({ path: `${shotsDir}/${name}.png` });
 };
+
+/** O que o aparelho guarda do lote em andamento de uma pesquisa (as escolhas e o tempo), ou null. */
+const savedLot = (page, survey = SURVEY) => page.evaluate(([storageKey, id]) => {
+  const all = JSON.parse(localStorage.getItem(storageKey) || "{}");
+  return all?.[id]?.progress || null;
+}, [STORAGE_KEY, survey.id]);
 
 /** Toca numa das duas fotos do duelo na tela e devolve o código dela. */
 async function tap(page, position = 0) {
@@ -331,7 +372,8 @@ try {
     assert.equal(await page.locator("#ps-title").innerText(), SURVEY.question, "o lote seguinte entra sem aviso de rodada registrada");
     const bodies = server.bodies();
     assert.equal(bodies.length, 1, "uma gravação por lote");
-    assert.deepEqual(Object.keys(bodies[0]).sort(), ["answerId", "pickIds", "round", "superIds"]);
+    assert.deepEqual(Object.keys(bodies[0]).sort(), ["answerId", "duelMs", "pickIds", "round", "superIds"]);
+    assert.equal(bodies[0].duelMs.length, DUELS, "um tempo por duelo");
     assert.deepEqual(bodies[0].pickIds, picks);
     assert.deepEqual(bodies[0].superIds, []);
     assert.equal(bodies[0].round, 1);
@@ -590,6 +632,10 @@ try {
     const answers = server.bodies().filter((body) => body.round === 2);
     assert.equal(answers.length, 2);
     assert.equal(answers[0].answerId, answers[1].answerId, "o mesmo recibo nas duas tentativas");
+    // O tempo de cada duelo também é o mesmo (ICM 86): a espera pelo servidor não entra na conta.
+    assert.equal(answers[0].duelMs.length, second.length);
+    assert.deepEqual(answers[1].duelMs, answers[0].duelMs, "o mesmo tempo nas duas tentativas");
+    assert.deepEqual(answers[1], answers[0], "a segunda tentativa é o mesmo pedido");
   });
 
   await scenario("trocar de pesquisa: a folha, as do mesmo assunto primeiro, a troca sem recarregar e a volta ao mesmo duelo", async () => {
@@ -745,9 +791,25 @@ try {
     await step(one, duelStep(2));
     await step(two, duelStep(2));
     await ready(two);
+    // A outra aba guarda só tempo (o que contou do duelo que está nela, ao sair
+    // da frente): as escolhas são as mesmas, então esta não redesenha a tela, e
+    // o relógio dela segue do tempo guardado (ICM 86).
+    await two.locator(".ps-grid--duel").evaluate((grid) => { grid.dataset.mark = "antes"; });
+    const kept = await one.evaluate(([storageKey, id]) => {
+      const all = JSON.parse(localStorage.getItem(storageKey));
+      all[id].progress.ms[1] = 50000;
+      localStorage.setItem(storageKey, JSON.stringify(all));
+      return all[id].progress.ms;
+    }, [STORAGE_KEY, SURVEY.id]);
+    assert.equal(kept.length, DUELS);
+    await two.waitForTimeout(400);
+    assert.equal(await two.locator(".ps-grid--duel").getAttribute("data-mark"), "antes", "só o tempo mudou: a tela não é redesenhada");
+    assert.equal(await two.locator("#ps-step").textContent(), duelStep(2));
     const rest = await finishBatch(two, { from: 2 });
     await step(two, duelStep(1, { round: 2 }));
     assert.deepEqual(server.bodies()[0].pickIds, [first, ...rest]);
+    assert.ok(server.bodies()[0].duelMs[1] >= 50000 && server.bodies()[0].duelMs[1] < 60000, `o duelo segue do tempo que a outra aba guardou (${server.bodies()[0].duelMs[1]} ms)`);
+    assert.equal(server.bodies()[0].duelMs[0], kept[0], "o tempo do duelo decidido na outra aba vai junto");
     // A primeira aba vê que o lote foi respondido e mostra o resultado.
     await step(one, "Resultado");
     assert.equal(server.bodies().length, 1);
@@ -780,6 +842,318 @@ try {
     const rest = await finishBatch(two, { from: 2, round: 2 });
     await step(two, duelStep(1, { round: 3 }));
     assert.deepEqual(server.bodies()[1].pickIds, [kept, ...rest]);
+  });
+  await scenario("tempo de decisão: cada lote manda duelMs, um inteiro por duelo; soma o Voltar, não conta a página escondida e sobrevive à recarga", async () => {
+    const server = createServer();
+    const page = await start(server);
+    const wholeTimes = (list, duels, label) => {
+      assert.ok(Array.isArray(list), `${label}: duelMs é uma lista`);
+      assert.equal(list.length, duels, `${label}: um tempo por duelo`);
+      for (const value of list) assert.ok(Number.isInteger(value) && value >= 0 && value <= DUEL_MS_MAX, `${label}: ${value} é inteiro de 0 a ${DUEL_MS_MAX}`);
+    };
+    // Tira a página da tela (ou devolve), como o navegador faz ao trocar de aba.
+    const setVisibility = (state) => page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+
+    // Duelo 1: a pessoa pensa, decide, e volta a ele do duelo 2. As duas vezes somam.
+    await page.waitForTimeout(600);
+    await tap(page, 0);
+    await step(page, duelStep(2));
+    await ready(page);
+    await page.waitForTimeout(300);
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(1));
+    await ready(page);
+    await page.waitForTimeout(500);
+    const first = await tap(page, 1);
+    // Duelo 2: decide na hora. Duelo 3: a página fica escondida por 3 segundos.
+    await step(page, duelStep(2));
+    const second = await tap(page, 0);
+    await step(page, duelStep(3));
+    await ready(page);
+    await page.waitForTimeout(500);
+    await setVisibility("hidden");
+    // Escondida, a página pode ser descartada sem aviso: o que o relógio já
+    // contou do duelo na tela, ainda por decidir, fica guardado com as escolhas.
+    const hiddenLot = await savedLot(page);
+    assert.deepEqual([hiddenLot.step, hiddenLot.picks[2]], [2, null], "o duelo 3 segue por decidir");
+    assert.ok(hiddenLot.ms[2] >= 450 && hiddenLot.ms[2] < 2500, `escondida, a página guarda o tempo do duelo na tela (${hiddenLot.ms[2]} ms)`);
+    assert.deepEqual(hiddenLot.ms.slice(3), [0, 0, 0, 0, 0]);
+    await page.waitForTimeout(3000);
+    assert.deepEqual((await savedLot(page)).ms, hiddenLot.ms, "escondida, nada mais é contado");
+    await setVisibility("visible");
+    assert.equal(await page.locator("#ps-step").textContent(), duelStep(3), "voltar à página não troca o duelo");
+    const third = await tap(page, 0);
+    // Duelo 4: pulado depois de pensar. O pulo também é decisão, com tempo.
+    await step(page, duelStep(4));
+    await ready(page);
+    await page.waitForTimeout(400);
+    await act(page, "duel-skip").click();
+    const rest = await finishBatch(page, { from: 5 });
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+
+    const [body] = server.bodies();
+    assert.deepEqual(Object.keys(body).sort(), ["answerId", "duelMs", "pickIds", "round", "superIds"]);
+    assert.deepEqual(body.pickIds, [first, second, third, "", ...rest]);
+    wholeTimes(body.duelMs, DUELS, "lote 1");
+    const [one, two, three, four] = body.duelMs;
+    assert.ok(one >= 1000, `duelo 1: as duas vezes na tela somam (${one} ms)`);
+    assert.ok(two >= 250, `duelo 2: o tempo de antes do Voltar fica (${two} ms)`);
+    assert.ok(three >= hiddenLot.ms[2] && three < 2500, `duelo 3: os 3 segundos com a página escondida não contam (${three} ms)`);
+    assert.ok(four >= 350, `duelo 4: o pulo tem tempo (${four} ms)`);
+    assert.ok(body.duelMs.every((value) => value < 60000), `tempos de uma pessoa que só toca: ${body.duelMs}`);
+    assert.deepEqual(server.timesOf(), [body.duelMs], "o servidor guarda o que chegou");
+    // O tempo não aparece em tela nenhuma, nem volta do servidor.
+    assert.equal(await hint(page), "Toque na foto que você prefere.");
+    assert.doesNotMatch(await page.locator("#photo-survey").innerText(), /\d\s?ms\b|segundos?\b/i);
+
+    // Lote 2: recarregar no meio guarda o tempo dos duelos já decididos e o
+    // do duelo que estava na tela, ainda por decidir: a pessoa olha o duelo 2
+    // por 1,5 segundo, recarrega e decide na hora.
+    const total = duelGroups(server.roundsOf()[1].shownIds).length;
+    await page.waitForTimeout(500);
+    await tap(page, 0);
+    await step(page, duelStep(2, { total, round: 2 }));
+    await ready(page);
+    await page.waitForTimeout(1500);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, duelStep(2, { total, round: 2 }));
+    const reloaded = await savedLot(page);
+    assert.deepEqual([reloaded.step, reloaded.picks[1]], [1, null], "o duelo 2 volta por decidir");
+    assert.ok(reloaded.ms[1] >= 1400, `a recarga não perde o tempo do duelo que estava na tela (${reloaded.ms[1]} ms guardados)`);
+    await finishBatch(page, { from: 2, total, round: 2 });
+    await step(page, duelStep(1, { round: 3 }));
+    await ready(page);
+    const again = server.bodies()[1];
+    wholeTimes(again.duelMs, total, "lote 2");
+    assert.ok(again.duelMs[0] >= 450, `o tempo do duelo decidido antes da recarga foi junto (${again.duelMs[0]} ms)`);
+    assert.ok(again.duelMs[1] >= 1400 && again.duelMs[1] < 30000, `o duelo olhado por 1,5 s antes da recarga leva esse tempo (${again.duelMs[1]} ms)`);
+    assert.equal(again.round, 2);
+
+    // Lote 3: começado no aplicativo de antes, que não guardava tempo. O que
+    // ele guardou segue valendo, e o lote vai sem duelMs: nada é inventado.
+    // O que estava guardado perde o tempo na abertura seguinte da página,
+    // antes de ela ler: ao sair, a página de agora ainda guarda o que contou.
+    const third3 = duelGroups(server.roundsOf()[2].shownIds).length;
+    await tap(page, 0);
+    await step(page, duelStep(2, { total: third3, round: 3 }));
+    const OLD_APP = "e2e:lote-do-aplicativo-de-antes";
+    await page.addInitScript(([storageKey, flag]) => {
+      if (!localStorage.getItem(flag)) return;
+      localStorage.removeItem(flag);
+      const all = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      for (const record of Object.values(all)) if (record?.progress) delete record.progress.ms;
+      localStorage.setItem(storageKey, JSON.stringify(all));
+    }, [STORAGE_KEY, OLD_APP]);
+    await page.evaluate((flag) => localStorage.setItem(flag, "1"), OLD_APP);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, duelStep(2, { total: third3, round: 3 }));
+    const oldLot = await savedLot(page);
+    assert.deepEqual(["ms" in oldLot, oldLot.step], [false, 1], "o lote reabre com a escolha feita e sem tempo guardado");
+    await finishBatch(page, { from: 2, total: third3, round: 3 });
+    await page.waitForFunction(() => /Rodada 4 · Duelo 1 de|Resultado/.test(document.querySelector("#ps-step")?.textContent || ""), null, { timeout: 15000 });
+    const old = server.bodies()[2];
+    assert.deepEqual(Object.keys(old).sort(), ["answerId", "pickIds", "round", "superIds"], "sem tempo conhecido, o corpo é o de antes");
+    assert.deepEqual(server.timesOf()[2], [], "a resposta sem duelMs é aceita, com o tempo vazio");
+    for (const context of contexts.splice(0)) await context.close();
+
+    // "Pular" não espera as fotos. Com uma foto do primeiro duelo presa na
+    // rede, a pessoa pula depois de 0,7 segundo: o tempo conta desde que o
+    // duelo foi desenhado, e a decisão não fica com zero.
+    const slow = createServer();
+    const shownIds = drawCards(SURVEY, (limit) => randomInt(limit));
+    slow.rounds.set(`${SURVEY.id}:${KEY}`, [{ round: 1, shownIds, response: null }]);
+    const slowContext = await newContext(slow);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await slowContext.route(new RegExp(`/chromas/politicos/${shownIds[0]}-`), async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    const waiting = await open(slowContext);
+    await begin(waiting);
+    await step(waiting, duelStep(1));
+    assert.deepEqual(await cardIds(waiting), shownIds.slice(0, 2));
+    await waiting.waitForTimeout(700);
+    assert.equal(await waiting.locator(".ps-grid--duel").getAttribute("data-ready"), "false", "as fotos do duelo ainda não chegaram");
+    assert.equal(await waiting.locator(".ps-grid--duel button[data-card]:not([disabled])").count(), 0, "sem as fotos, não dá para escolher");
+    await act(waiting, "duel-skip").click();
+    await step(waiting, duelStep(2));
+    release();
+    const afterSkip = await finishBatch(waiting, { from: 2 });
+    await step(waiting, duelStep(1, { round: 2 }));
+    const [skipped] = slow.bodies();
+    assert.deepEqual(skipped.pickIds, ["", ...afterSkip]);
+    wholeTimes(skipped.duelMs, DUELS, "lote com pulo antes das fotos");
+    assert.ok(skipped.duelMs[0] >= 600 && skipped.duelMs[0] < 30000, `o pulo antes das fotos conta desde que o duelo apareceu (${skipped.duelMs[0]} ms)`);
+  });
+
+  await scenario("aviso do duelo: Tira-teima e Confirmando no lugar da linha de ajuda, na mesma altura; sem motivo, ou com a API de antes, fica a linha de ajuda", async () => {
+    const HELP = "Toque na foto que você prefere.";
+    const TIEBREAK = "Tira-teima · suas respostas se cruzaram";
+    const PROOF = "Confirmando · só para ter certeza";
+    const server = createServer();
+    // O lote traz os motivos na ordem dos duelos; o quarto é um motivo que
+    // este aplicativo não conhece.
+    server.forcedReasons = ["tiebreak", "proof", "", "motivo-novo", "tiebreak", "proof", "", ""];
+    const page = await start(server, { width: 360, height: 640 });
+    // Onde ficam a linha de cima do duelo e as fotos, e como o aviso é escrito.
+    const measure = () => page.evaluate(() => {
+      const line = document.querySelector(".ps-main--duel .ps-hint");
+      const strong = line.querySelector("b");
+      const rect = line.getBoundingClientRect();
+      const cards = [...document.querySelectorAll(".ps-grid--duel button[data-card]")].map((card) => card.getBoundingClientRect());
+      const actions = document.querySelector(".ps-actions").getBoundingClientRect();
+      return {
+        text: line.innerText,
+        why: line.classList.contains("ps-why"),
+        // O que o leitor de tela diz junto do título, que é onde o foco cai.
+        describedBy: document.querySelector("#ps-title").getAttribute("aria-describedby"),
+        described: (document.querySelector("#ps-title").getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? null),
+        focus: document.activeElement?.id || "",
+        whyIds: document.querySelectorAll("#ps-why").length,
+        top: rect.top,
+        height: rect.height,
+        whole: line.scrollWidth <= line.clientWidth,
+        strong: strong ? { text: strong.textContent, weight: Number(getComputedStyle(strong).fontWeight), color: getComputedStyle(strong).color } : null,
+        color: getComputedStyle(line).color,
+        cardTop: cards[0].top,
+        cardHeight: cards[0].height,
+        actionsTop: actions.top,
+        fits: document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth,
+      };
+    });
+    const sameAs = (now, base, label) => {
+      assert.ok(Math.abs(now.top - base.top) < 0.5 && Math.abs(now.height - base.height) < 0.5, `${label}: a linha fica na mesma altura (${now.top}+${now.height} e ${base.top}+${base.height})`);
+      assert.ok(Math.abs(now.cardTop - base.cardTop) < 0.5 && Math.abs(now.cardHeight - base.cardHeight) < 0.5, `${label}: as fotos não pulam`);
+      assert.ok(Math.abs(now.actionsTop - base.actionsTop) < 0.5, `${label}: a barra de botões não pula`);
+      assert.equal(now.fits, true, `${label}: cabe em 360×640`);
+    };
+
+    // Duelo 1: tira-teima.
+    const tie = await measure();
+    assert.equal(tie.text, TIEBREAK);
+    assert.equal(tie.why, true);
+    assert.equal(tie.whole, true, "a frase inteira aparece, sem corte, em 360 px");
+    assert.equal(tie.strong.text, "Tira-teima");
+    assert.ok(tie.strong.weight >= 600 && tie.strong.color !== tie.color, "a primeira palavra vai mais forte");
+    assert.equal(tie.fits, true);
+    // O título, que recebe o foco a cada duelo, leva o aviso como descrição, depois da etapa.
+    assert.equal(tie.describedBy, "ps-step ps-why");
+    assert.deepEqual(tie.described, [duelStep(1), TIEBREAK]);
+    assert.equal(tie.whyIds, 1);
+    assert.equal(await page.locator("#ps-notice").isHidden(), true, "o aviso do duelo não é um alerta de erro");
+    await shot(page, "15-aviso-tira-teima");
+    // Com o superlike armado vale o texto dele; desarmado, o aviso volta. A tela não pula.
+    await act(page, "duel-super").click();
+    const armed = await measure();
+    assert.equal(armed.text, "Superlike ligado: toque na sua favorita.");
+    assert.equal(armed.why, false);
+    assert.deepEqual([armed.describedBy, armed.whyIds], ["ps-step", 0], "sem o aviso na tela, o título volta a ter só a etapa");
+    await act(page, "duel-super").click();
+    const disarmed = await measure();
+    assert.equal(disarmed.text, TIEBREAK);
+    assert.equal(disarmed.strong.text, "Tira-teima");
+    assert.deepEqual([disarmed.describedBy, disarmed.described], ["ps-step ps-why", [duelStep(1), TIEBREAK]]);
+    sameAs(disarmed, tie, "superlike desarmado");
+    await tap(page, 0);
+
+    // Duelo 2: confirmando.
+    await step(page, duelStep(2));
+    await ready(page);
+    const proof = await measure();
+    assert.equal(proof.text, PROOF);
+    assert.equal(proof.strong.text, "Confirmando");
+    assert.equal(proof.whole, true);
+    assert.deepEqual([proof.describedBy, proof.described, proof.focus], ["ps-step ps-why", [duelStep(2), PROOF], "ps-title"], "o foco cai no título, que leva o aviso");
+    sameAs(proof, tie, "confirmando");
+    await shot(page, "16-aviso-confirmando");
+    await tap(page, 0);
+
+    // Duelo 3: sem motivo, a linha de ajuda de sempre, na mesma altura.
+    await step(page, duelStep(3));
+    await ready(page);
+    const plain = await measure();
+    assert.equal(plain.text, HELP);
+    assert.equal(plain.why, false);
+    assert.equal(plain.strong, null);
+    assert.deepEqual([plain.describedBy, plain.described, plain.whyIds, plain.focus], ["ps-step", [duelStep(3)], 0, "ps-title"], "a linha de ajuda segue fora da descrição do título, como era");
+    sameAs(plain, tie, "sem motivo");
+    await shot(page, "17-sem-aviso");
+    await tap(page, 0);
+
+    // Duelo 4: motivo que este aplicativo não conhece vale como sem motivo.
+    await step(page, duelStep(4));
+    await ready(page);
+    assert.equal(await hint(page), HELP);
+    // "Voltar" devolve o duelo anterior com o aviso dele.
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(3));
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(2));
+    await ready(page);
+    assert.equal(await hint(page), PROOF);
+    // Recarregar: o lote reaberto traz os mesmos motivos.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, duelStep(2));
+    await ready(page);
+    sameAs(await measure(), tie, "depois de recarregar");
+    assert.equal(await hint(page), PROOF);
+    // O resto do lote: cada duelo com o aviso do motivo dele.
+    const expected = [PROOF, HELP, HELP, TIEBREAK, PROOF, HELP, HELP];
+    for (let duel = 2; duel <= DUELS; duel += 1) {
+      await step(page, duelStep(duel));
+      await ready(page);
+      assert.equal(await hint(page), expected[duel - 2], `duelo ${duel}`);
+      await tap(page, 0);
+    }
+    // Enquanto as escolhas viajam e no lote seguinte, a tela segue inteira.
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    assert.equal(await hint(page), TIEBREAK, "o lote seguinte traz os motivos dele");
+    assert.equal(server.bodies().length, 1);
+    for (const context of contexts.splice(0)) await context.close();
+
+    // Os motivos de verdade, pelas regras que a API usa: no último lote de
+    // uma pesquisa quase toda respondida, cada duelo leva o aviso do motivo
+    // que as respostas de antes dão a ele.
+    const real = createServer();
+    const last = real.playUntilLastRound();
+    const total = duelGroups(last.shownIds).length;
+    const before = real.roundsOf().filter((entry) => entry.response)
+      .map((entry) => ({ shownIds: entry.shownIds, pickIds: entry.response.pickIds, championId: "", superIds: [] }));
+    const reasons = duelReasons(SURVEY, before, last.shownIds);
+    assert.equal(reasons.length, total);
+    const textOf = { tiebreak: TIEBREAK, proof: PROOF, "": HELP };
+    const finishing = await open(await newContext(real, { width: 360, height: 640 }));
+    await begin(finishing);
+    for (let duel = 1; duel <= total; duel += 1) {
+      await step(finishing, duelStep(duel, { total, round: last.round }));
+      await ready(finishing);
+      assert.equal(await hint(finishing), textOf[reasons[duel - 1]], `último lote, duelo ${duel} (${reasons[duel - 1] || "sem motivo"})`);
+      await tap(finishing, 0);
+    }
+    await step(finishing, "Resultado");
+    for (const context of contexts.splice(0)) await context.close();
+
+    // A API de antes: o lote vem sem `reasons`, e a linha de ajuda fica em todo duelo.
+    const old = createServer();
+    old.legacy = true;
+    const legacy = await start(old, { width: 360, height: 640 });
+    for (let duel = 1; duel <= DUELS; duel += 1) {
+      await step(legacy, duelStep(duel));
+      await ready(legacy);
+      assert.equal(await hint(legacy), HELP, `API de antes, duelo ${duel}`);
+      assert.equal(await legacy.locator(".ps-why").count(), 0);
+      await tap(legacy, 0);
+    }
+    // O tempo que a página manda a mais não atrapalha a API de antes.
+    await step(legacy, duelStep(1, { round: 2 }));
+    assert.equal(old.bodies().length, 1);
+    assert.deepEqual(old.timesOf(), [[]]);
   });
 } finally {
   await browser.close();

@@ -52,7 +52,9 @@ function shuffled(list, randomInt) {
  * Devolve, por carta: `wins` e `losses` (duelos diretos), `down` (quantas
  * cartas ela deixou para trás, direto ou por dedução) e `up` (quantas estão à
  * frente dela); e, no todo, `faced` (duplas que a pessoa já viu), `settled`
- * (duplas resolvidas, vistas ou deduzidas) e `total`.
+ * (duplas resolvidas, vistas ou deduzidas) e `total`. `reach` é o fecho das
+ * vitórias diretas (`reach[a][b]`: há um caminho de vitórias de `a` até `b`),
+ * de onde sai o motivo de um duelo (ver duelReason).
  *
  * Regras:
  * - A resposta direta vale mais que a dedução: se a pessoa escolheu B contra
@@ -123,7 +125,7 @@ export function duelOrder(count, duels = [], seen = []) {
     if (gap) place(...(gap > 0 ? [a, b] : [b, a]));
     else if (direct[a][b] === OLD) settled += 1;
   }
-  return { count, direct, above, wins, losses, down, up, faced, settled, total: count > 1 ? (count * (count - 1)) / 2 : 0 };
+  return { count, direct, reach, above, wins, losses, down, up, faced, settled, total: count > 1 ? (count * (count - 1)) / 2 : 0 };
 }
 
 /** A dupla tem ordem (ou foi vista): não precisa de duelo. */
@@ -134,6 +136,30 @@ export function isSettled(state, a, b) {
 /** A carta `a` está acima da `b` para esta pessoa. */
 export function isAbove(state, a, b) {
   return state.above[a][b] === 1;
+}
+
+/**
+ * Por que o duelo entre `a` e `b` aparece para esta pessoa (ICM 86, #373,
+ * decisão 0015), pelo que as respostas dela já dizem das duas cartas:
+ * - "tiebreak": as respostas põem `a` acima de `b` e `b` acima de `a` ao mesmo
+ *   tempo (há caminho de vitórias nos dois sentidos). É o tira-teima.
+ * - "proof": só um dos lados está acima, por dedução. O duelo confirma a
+ *   posição (a prova da decisão 0014).
+ * - "": nenhuma resposta ordena a dupla. É o duelo comum.
+ * O motivo é de um duelo que ainda vai aparecer. Dupla que a pessoa já viu
+ * (respondida, pulada ou de uma tela de antes do duelo) não volta como duelo:
+ * fica sem motivo, digam o que disserem as outras respostas.
+ * Só lê o estado: não muda quais duelos saem, a ordem deles nem os pontos.
+ * Índice de fora, ou a carta contra ela mesma, vale como sem motivo.
+ */
+export function duelReason(state, a, b) {
+  const valid = (index) => Number.isInteger(index) && index >= 0 && index < state.count;
+  if (!valid(a) || !valid(b) || a === b) return "";
+  if (state.direct[a][b] !== 0) return "";
+  const forward = state.reach[a][b] === 1;
+  const backward = state.reach[b][a] === 1;
+  if (forward && backward) return "tiebreak";
+  return forward || backward ? "proof" : "";
 }
 
 /**

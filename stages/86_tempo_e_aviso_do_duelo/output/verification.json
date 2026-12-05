@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-12-05",
+  "issues": [373],
+  "stage": "86_tempo_e_aviso_do_duelo",
+  "base": "main em 3e8a304",
+  "decision": "docs/decisions/0015-tempo-de-decisao-e-aviso-do-duelo.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "newRoutes": [],
+  "changedRoutes": [
+    "POST /api/photo-surveys/:surveyId/response e /api/social/surveys/:surveyId/response (aceitam duelMs, um inteiro por duelo; o servidor arredonda, corta em 600000 e grava; tempo torto fica vazio e a resposta vale)",
+    "as rotas que entregam um lote de duelos por responder (draw.reasons: tiebreak, proof ou vazio, um por duelo)"
+  ],
+  "migration": "2026-12-05-photo-survey-duel-time-v1: duel_ms integer[] NOT NULL DEFAULT '{}' em photo_survey_responses e photo_survey_round_responses; só aditiva",
+  "tests": {
+    "ranBy": "o agente que escreve o handoff rodou a unidade e a simulação com o código final, em 05/12/2026, em macOS; os smokes de banco e o E2E foram rodados pelo agente que construiu, com o código final, e conferidos pela revisão independente antes dos ajustes",
+    "shared": "196 de 196",
+    "app": "328 de 328",
+    "back": "383 de 383",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4173, API simulada",
+      "chromium": { "photo-duel": 15, "social": 13, "photo-survey": 46, "site-shell": 67, "client-error-report": "passou" },
+      "webkit": { "photo-duel": 15, "social": 13, "photo-survey": 46, "site-shell": 67, "client-error-report": "passou" }
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, banco polimatch86_test",
+      "passedWithFinalCode": ["test:integration", "test:photo-survey", "test:social"],
+      "passedBeforeReviewFixes": ["test:registration", "test:profile"],
+      "notRun": "os demais smokes do back-shared.yml e o ensaio de backup ficam para o CI"
+    },
+    "simulation": "node stages/85_duelo_esperto/references/simulacao.mjs: os mesmos números do HANDOFF do estágio 85 (71, 75, 78, erro 0,00 na primeira linha)",
+    "screenshots": "360×640, com API simulada, fora do repositório"
+  },
+  "independentReview": "output/HANDOFF.md, seção 'Revisão independente'",
+  "notVerified": ["voto em produção", "botão real do Google", "celular de verdade", "leitor de tela de verdade", "a migração em banco de produção"]
+}

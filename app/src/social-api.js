@@ -33,10 +33,11 @@ export const loadFeed = (key, cursor = null) => requestJson(`/api/feed${cursor ?
 export const loadActivity = (key, before = null) => requestJson(`/api/social/activity${before ? `?before=${at(before)}` : ""}`, { headers: auth(key) });
 
 // A pesquisa criada joga com o mesmo fluxo das pesquisas do site, pelas rotas
-// sociais: o mesmo corpo de sorteio e de resposta.
+// sociais: o mesmo corpo de sorteio e de resposta, com o tempo de cada duelo
+// (`duelMs`, ICM 86) quando ele foi medido.
 export const drawCreatedSurvey = (key, id, { next = false } = {}) => requestJson(`/api/social/surveys/${at(id)}/draw`, json(key, "POST", next === true ? { next: true } : {}));
-export function respondCreatedSurvey(key, id, { answerId, pickIds, championId, superIds, round } = {}) {
-  const body = { answerId, pickIds, ...(Array.isArray(superIds) ? { superIds } : { championId }) };
+export function respondCreatedSurvey(key, id, { answerId, pickIds, championId, superIds, duelMs, round } = {}) {
+  const body = { answerId, pickIds, ...(Array.isArray(superIds) ? { superIds } : { championId }), ...(Array.isArray(duelMs) ? { duelMs } : {}) };
   return requestJson(`/api/social/surveys/${at(id)}/response`, json(key, "POST", Number.isInteger(round) && round >= 1 ? { ...body, round } : body));
 }
 export const loadCreatedSurveyResult = (key, id) => requestJson(`/api/social/surveys/${at(id)}/result`, { headers: auth(key) });

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   PHOTO_SURVEYS,
   drawGroups,
+  duelReasons,
   pairKey,
   photoSurveyById,
   publicPhotoSurvey,
@@ -409,7 +410,7 @@ test("uma resposta por rodada: grava, repete sem gravar e recusa outra escolha",
   assert.equal(created.progress.answeredRounds, 2);
   assert.deepEqual(db.rows("roundResponses"), [{
     survey_id: POLITICS.id, player_id: ana.id, round: 2, answer_id: request.answerId,
-    shown_ids: second.draw.groups.flat(), pick_ids: pickIds, champion_id: pickIds[2], super_ids: [], responded_at: NOW,
+    shown_ids: second.draw.groups.flat(), pick_ids: pickIds, champion_id: pickIds[2], super_ids: [], duel_ms: [], responded_at: NOW,
   }]);
 
   // Repetição idempotente da rodada 2: com o mesmo recibo ou com outro, o recibo original.
@@ -899,11 +900,22 @@ test("as tabelas das rodadas nascem na subida da API, junto das da rodada 1, sem
   // Duelo (ICM 83): a única alteração é a coluna nova dos superlikes, com
   // padrão vazio, nas duas tabelas de respostas.
   assert.ok(sql.includes("('2026-12-04-photo-survey-duels-v1')"));
+  // Tempo de decisão (ICM 86): mais uma coluna nova, com padrão vazio, nas
+  // mesmas duas tabelas, e a migração dela registrada.
+  assert.ok(sql.includes("('2026-12-05-photo-survey-duel-time-v1')"));
   const alters = sql.match(/ALTER TABLE[^;]*;/g) || [];
   assert.deepEqual(alters, [
     "ALTER TABLE photo_survey_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';",
     "ALTER TABLE photo_survey_round_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';",
+    "ALTER TABLE photo_survey_responses ADD COLUMN IF NOT EXISTS duel_ms integer[] NOT NULL DEFAULT '{}';",
+    "ALTER TABLE photo_survey_round_responses ADD COLUMN IF NOT EXISTS duel_ms integer[] NOT NULL DEFAULT '{}';",
   ]);
+  assert.deepEqual(sql.match(/\('20\d\d-\d\d-\d\d-[a-z0-9-]+'\)/g), [
+    "('2026-11-13-photo-survey-v1')",
+    "('2026-11-26-photo-survey-rounds-v1')",
+    "('2026-12-04-photo-survey-duels-v1')",
+    "('2026-12-05-photo-survey-duel-time-v1')",
+  ], "as migrações de antes seguem registradas, na ordem");
   // Migração só aditiva: nada apaga tabela, coluna ou linha, nem muda linha gravada.
   assert.doesNotMatch(sql, /DROP TABLE|DROP COLUMN|ALTER COLUMN|RENAME|TRUNCATE|DELETE FROM|UPDATE\s+photo_survey/);
 });
@@ -937,7 +949,7 @@ test("duelo: o sorteio traz oito duplas de cartas diferentes, e a resposta grava
   });
   assert.deepEqual(db.rows("responses"), [{
     survey_id: DUEL.id, player_id: ana.id, answer_id: answerId, shown_ids: duelsOf(first).flat(),
-    pick_ids: pickIds, champion_id: "", super_ids: [pickIds[1], pickIds[5]], responded_at: NOW,
+    pick_ids: pickIds, champion_id: "", super_ids: [pickIds[1], pickIds[5]], duel_ms: [], responded_at: NOW,
   }]);
   // Cada duelo visto é uma dupla vista, inclusive o pulado.
   assert.deepEqual(created.progress, { answeredRounds: 1, seenPairs: 8, totalPairs: 190, canContinue: true, answeredDuels: 8, remainingDuels: created.progress.remainingDuels });
@@ -1084,6 +1096,231 @@ test("duelo: a rodada de quatro fotos já gravada segue valendo depois que a pes
   const second = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
   assert.equal(second.round, 2);
   assert.ok(second.draw.groups.every((group) => group.length === 2));
+  // A rodada de quatro fotos não ordena ninguém: o lote de duelos sai sem motivo (ICM 86).
+  assert.deepEqual(Object.keys(now.draw), ["groups"]);
+  assert.deepEqual(second.draw.reasons, second.draw.groups.map(() => ""));
   const seen = seenPairKeys(POLITICS, [{ shownIds: first.draw.groups.flat(), pickIds: oldPicks, championId: oldPicks[2] }]);
   assert.ok(second.draw.groups.every(([a, b]) => !seen.has(pairKey(a, b))));
+});
+
+// --- Tempo de decisão e aviso do duelo (ICM 86, #373, decisão 0015) ---
+
+// Nenhuma resposta da API leva o tempo: nem o campo, nem a coluna.
+const assertNoTime = (payload, label) => assert.doesNotMatch(JSON.stringify(payload), /duelMs|duel_ms/i, label);
+
+test("tempo do duelo: grava um inteiro por duelo, arredondado e cortado em 10 minutos, nas duas tabelas, e não devolve em leitura nenhuma", async () => {
+  const { db, store } = duelSetup({ seed: 86 });
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  const pickIds = duelsOf(first).map((duel, index) => (index === 2 ? "" : duel[0]));
+  const created = await store.photoSurveyRespond(body(ana, DUEL.id, {
+    pickIds, superIds: [pickIds[5]], round: 1, duelMs: [0, 1, 1499.4, 1499.5, 599999.6, 600000, 600001, 86400000],
+  }));
+  assert.equal(created.status, "created");
+  assert.deepEqual(db.rows("responses").map((row) => row.duel_ms), [[0, 1, 1499, 1500, 600000, 600000, 600000, 600000]]);
+  assert.deepEqual(created.response.superIds, [pickIds[5]]);
+  assertNoTime(created, "resposta gravada");
+  assert.deepEqual(Object.keys(created.response), ["answerId", "pickIds", "championId", "superIds", "respondedAt"]);
+
+  // Da rodada 2 em diante, na tabela das rodadas.
+  const second = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
+  assert.equal(second.round, 2);
+  const times = duelsOf(second).map((_duel, index) => 800 + index * 111.5);
+  const next = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds: duelsOf(second).map((duel) => duel[1]), round: 2, duelMs: times }));
+  assert.equal(next.status, "created");
+  assert.deepEqual(db.rows("roundResponses").map((row) => row.duel_ms), [times.map((value) => Math.round(value))]);
+  assert.ok(db.rows("roundResponses")[0].duel_ms.every((value) => Number.isInteger(value)));
+
+  // O tempo não aparece no lote reaberto, na rodada seguinte, no resultado
+  // da pessoa nem na repetição da resposta.
+  assertNoTime(second, "rodada seguinte");
+  assertNoTime(next, "resposta da rodada 2");
+  assertNoTime(await store.photoSurveyDraw(ana.key, DUEL.id), "releitura");
+  assertNoTime(await store.photoSurveyDraw(ana.key, DUEL.id, { next: true }), "rodada 3");
+  assertNoTime(await store.photoSurveyResult(ana.key, DUEL.id), "resultado da pessoa");
+  // No banco, só as duas gravações de resposta falam da coluna.
+  const mentions = db.statements.filter((sql) => /duel_ms/.test(sql));
+  assert.equal(mentions.length, 2);
+  assert.ok(mentions.every((sql) => /^\s*INSERT INTO photo_survey_(round_)?responses\b/.test(sql) && !/RETURNING[^;]*duel_ms/.test(sql)));
+});
+
+test("tempo do duelo: o tempo não muda os pontos, o progresso nem a rodada seguinte", async () => {
+  const play = async (duelMs) => {
+    const { db, store } = duelSetup({ seed: 861 });
+    const ana = db.addPlayer();
+    const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+    const pickIds = duelsOf(first).map((duel) => duel[0]);
+    const created = await store.photoSurveyRespond({
+      recoveryKey: ana.key, surveyId: DUEL.id, answerId: "5f0c2c0e-8a55-4a52-9d6c-0d2b8a1f3c86", pickIds, superIds: [pickIds[3]], round: 1, ...(duelMs ? { duelMs } : {}),
+    });
+    const second = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
+    const result = await store.photoSurveyResult(ana.key, DUEL.id);
+    return { first: first.draw, created: { ...created, survey: null }, second: second.draw, progress: second.progress, result };
+  };
+  const without = await play(null);
+  assert.deepEqual(await play([900, 900, 900, 900, 900, 900, 900, 900]), without);
+  assert.deepEqual(await play([0, 600000, 1, 599999, 2, 3, 4, 5]), without);
+});
+
+test("tempo do duelo: lista ausente, de outro tamanho ou com valor torto: a resposta é aceita e o tempo fica vazio", async () => {
+  const { db, store } = duelSetup();
+  const good = [700, 701, 702, 703, 704, 705, 706, 707];
+  const crooked = [
+    undefined,
+    null,
+    [],
+    good.slice(0, 7),
+    [...good, 5],
+    "12345678",
+    { length: 8 },
+    7,
+    [...good.slice(0, 7), -1],
+    [...good.slice(0, 7), Number.NaN],
+    [...good.slice(0, 7), Number.POSITIVE_INFINITY],
+    [...good.slice(0, 7), "700"],
+    [...good.slice(0, 7), null],
+  ];
+  for (const duelMs of crooked) {
+    const player = db.addPlayer();
+    const first = await store.photoSurveyDraw(player.key, DUEL.id);
+    const pickIds = duelsOf(first).map((duel) => duel[1]);
+    const created = await store.photoSurveyRespond(body(player, DUEL.id, { pickIds, round: 1, ...(duelMs === undefined ? {} : { duelMs }) }));
+    assert.equal(created.status, "created", String(duelMs));
+    assert.deepEqual(created.response.pickIds, pickIds);
+    assert.deepEqual(db.rows("responses").at(-1).duel_ms, [], String(duelMs));
+  }
+  assert.equal(db.counts().responses, crooked.length);
+  // Tempo bom não salva resposta forjada: a recusa é a de sempre, e nada é gravado.
+  const eve = db.addPlayer();
+  const drawn = await store.photoSurveyDraw(eve.key, DUEL.id);
+  await rejectsWith(
+    store.photoSurveyRespond(body(eve, DUEL.id, { pickIds: duelsOf(drawn).map((duel) => duel[0]).slice(0, 7), round: 1, duelMs: good.slice(0, 7) })),
+    400, "PHOTO_SURVEY_RESPONSE_INVALID", "picks",
+  );
+  assert.equal(db.counts().responses, crooked.length);
+});
+
+test("tempo do duelo: o reenvio da mesma resposta com outro tempo é a mesma resposta, e o tempo gravado não muda", async () => {
+  const { db, store } = duelSetup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  const pickIds = duelsOf(first).map((duel, index) => (index === 6 ? "" : duel[0]));
+  const stored = [1200, 950, 4100, 780, 2300, 660, 15000, 890];
+  const request = { recoveryKey: ana.key, surveyId: DUEL.id, answerId: randomUUID(), pickIds, superIds: [pickIds[0]], round: 1, duelMs: stored };
+  const created = await store.photoSurveyRespond(request);
+  const { duelMs: _sent, ...withoutTime } = request;
+  const repeats = [
+    request,
+    { ...request, answerId: randomUUID(), duelMs: stored.map((value) => value + 5000) },
+    { ...request, duelMs: [] },
+    { ...request, duelMs: "rápido" },
+    { ...request, duelMs: stored.slice(0, 3) },
+    { ...withoutTime, answerId: randomUUID() },
+  ];
+  for (const repeat of repeats) {
+    assert.deepEqual(await store.photoSurveyRespond(repeat), { ...created, status: "alreadyProcessed" }, JSON.stringify(repeat.duelMs));
+  }
+  assert.deepEqual(db.rows("responses").map((row) => row.duel_ms), [stored]);
+  // Outra escolha com o mesmo tempo continua recusada: o tempo não entra na comparação.
+  const other = duelsOf(first).map((duel) => duel[1]);
+  await rejectsWith(store.photoSurveyRespond({ ...request, answerId: randomUUID(), pickIds: other, superIds: [] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
+  assert.deepEqual(db.rows("responses").map((row) => row.duel_ms), [stored]);
+
+  // O aplicativo de antes, que só conhece a rodada 1 e não manda tempo:
+  // responde, e depois o aplicativo novo repete com tempo sem gravar nada.
+  const bia = db.addPlayer();
+  const drawn = await store.photoSurveyDraw(bia.key, DUEL.id);
+  const old = { recoveryKey: bia.key, surveyId: DUEL.id, answerId: randomUUID(), pickIds: duelsOf(drawn).map((duel) => duel[0]) };
+  assert.equal((await store.photoSurveyRespond(old)).status, "created");
+  assert.equal((await store.photoSurveyRespond({ ...old, round: 1, duelMs: stored })).status, "alreadyProcessed");
+  assert.deepEqual(db.rows("responses").at(-1).duel_ms, []);
+});
+
+test("tempo do duelo: fora do duelo a resposta é aceita e nenhum tempo é gravado", async () => {
+  const { db, store } = setup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, POLITICS.id);
+  const pickIds = picksOf(first.draw);
+  const created = await store.photoSurveyRespond(body(ana, POLITICS.id, { pickIds, championId: pickIds[1], duelMs: [900, 900, 900, 900] }));
+  assert.equal(created.status, "created");
+  assert.deepEqual(db.rows("responses").map((row) => row.duel_ms), [[]]);
+  assert.deepEqual(Object.keys(created.draw), ["groups"]);
+  assertNoTime(created, "resposta de antes do duelo");
+});
+
+test("motivos: todo lote de duelos por responder leva reasons, um por duelo; a rodada respondida não leva", async () => {
+  const { db, store } = duelSetup({ seed: 862 });
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, DUEL.id);
+  assert.deepEqual(Object.keys(first.draw), ["groups", "reasons"]);
+  assert.deepEqual(first.draw.reasons, ["", "", "", "", "", "", "", ""], "primeiro lote: nada respondido, nenhum motivo");
+  // O lote reaberto, com e sem `next`, é o mesmo, com os mesmos motivos.
+  assert.deepEqual((await store.photoSurveyDraw(ana.key, DUEL.id)).draw, first.draw);
+  assert.deepEqual((await store.photoSurveyDraw(ana.key, DUEL.id, { next: true })).draw, first.draw);
+
+  // Respondida, a rodada volta só com as telas.
+  const place = new Map(DUEL.cardIds.map((id, index) => [id, index]));
+  const taste = ([a, b]) => (place.get(a) < place.get(b) ? a : b);
+  const created = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds: duelsOf(first).map(taste), round: 1 }));
+  assert.deepEqual(created.draw, { groups: first.draw.groups });
+  assert.deepEqual((await store.photoSurveyDraw(ana.key, DUEL.id)).draw, { groups: first.draw.groups });
+
+  // As rodadas seguintes, até o fim: os motivos são os de duelReasons sobre
+  // as rodadas respondidas antes, e o lote reaberto leva os mesmos.
+  const answered = [{ shownIds: first.draw.groups.flat(), pickIds: duelsOf(first).map(taste), championId: "", superIds: [] }];
+  const counts = { "": 8, proof: 0, tiebreak: 0 };
+  for (let round = 2; round <= 200; round += 1) {
+    const drawn = await store.photoSurveyDraw(ana.key, DUEL.id, { next: true });
+    if (drawn.response) break;
+    assert.equal(drawn.round, round);
+    const shownIds = drawn.draw.groups.flat();
+    assert.deepEqual(Object.keys(drawn.draw), ["groups", "reasons"]);
+    assert.equal(drawn.draw.reasons.length, drawn.draw.groups.length);
+    assert.deepEqual(drawn.draw.reasons, duelReasons(DUEL, answered, shownIds), `rodada ${round}`);
+    for (const reason of drawn.draw.reasons) counts[reason] += 1;
+    const reopened = await store.photoSurveyDraw(ana.key, DUEL.id);
+    assert.deepEqual(reopened.draw, drawn.draw, "o lote reaberto leva os mesmos motivos");
+    const pickIds = duelsOf(drawn).map(taste);
+    const saved = await store.photoSurveyRespond(body(ana, DUEL.id, { pickIds, round }));
+    assert.deepEqual(saved.draw, { groups: drawn.draw.groups });
+    answered.push({ shownIds, pickIds, championId: "", superIds: [] });
+  }
+  // Quem responde sempre pelo mesmo gosto vê a prova e nunca o tira-teima.
+  assert.equal(counts.tiebreak, 0);
+  assert.ok(counts.proof > 0, JSON.stringify(counts));
+  assert.deepEqual(Object.keys(counts).sort(), ["", "proof", "tiebreak"]);
+});
+
+test("motivos: quem se contradiz recebe o tira-teima, e os motivos seguem alinhados aos duelos", async () => {
+  const { db, store } = duelSetup({ seed: 863 });
+  const counts = { "": 0, proof: 0, tiebreak: 0 };
+  // Quatro pessoas respondem ao acaso, até o fim: as respostas se cruzam.
+  for (const seed of [8631, 8632, 8633, 8634]) {
+    const player = db.addPlayer();
+    const choose = seededRandomInt(seed);
+    const answered = [];
+    let drawn = await store.photoSurveyDraw(player.key, DUEL.id);
+    for (let round = 1; round <= 200 && !drawn.response; round += 1) {
+      const shownIds = drawn.draw.groups.flat();
+      assert.deepEqual(drawn.draw.reasons, duelReasons(DUEL, answered, shownIds), `rodada ${round}`);
+      for (const reason of drawn.draw.reasons) counts[reason] += 1;
+      const pickIds = duelsOf(drawn).map((duel) => duel[choose(2)]);
+      await store.photoSurveyRespond(body(player, DUEL.id, { pickIds, round }));
+      answered.push({ shownIds, pickIds, championId: "", superIds: [] });
+      drawn = await store.photoSurveyDraw(player.key, DUEL.id, { next: true });
+    }
+    assert.equal(drawn.progress.canContinue, false, "a pesquisa terminou");
+  }
+  assert.ok(counts.tiebreak > 0 && counts.proof > 0 && counts[""] > 0, JSON.stringify(counts));
+});
+
+test("motivos: a pesquisa de antes do duelo não leva reasons em nenhuma rodada", async () => {
+  const { db, store } = setup();
+  const ana = db.addPlayer();
+  const first = await store.photoSurveyDraw(ana.key, POLITICS.id);
+  assert.deepEqual(Object.keys(first.draw), ["groups"]);
+  await answer(store, ana, POLITICS.id, first);
+  const second = await store.photoSurveyDraw(ana.key, POLITICS.id, { next: true });
+  assert.equal(second.round, 2);
+  assert.deepEqual(Object.keys(second.draw), ["groups"]);
 });

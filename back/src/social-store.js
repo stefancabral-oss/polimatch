@@ -850,12 +850,16 @@ export function socialStore({
       return engine.photoSurveyDraw(recoveryKey, row.id, { now: instant(now), ...(next === undefined ? {} : { next }) });
     },
 
-    /** Resposta da pesquisa criada: a mesma validação do site. A primeira avisa quem criou. */
-    async createdSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, superIds, round, now } = {}) {
+    /**
+     * Resposta da pesquisa criada: a mesma validação do site. A primeira avisa quem criou.
+     * `duelMs` (ICM 86, #373), o tempo de cada duelo, segue como veio: é só guardado.
+     */
+    async createdSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, superIds, duelMs, round, now } = {}) {
       const at = instant(now);
       const { row, engine } = await createdSurveyEngine(surveyId);
       const result = await engine.photoSurveyRespond({
-        recoveryKey, surveyId: row.id, answerId, pickIds, championId, now: at, ...(superIds === undefined ? {} : { superIds }), ...(round === undefined ? {} : { round }),
+        recoveryKey, surveyId: row.id, answerId, pickIds, championId, now: at,
+        ...(superIds === undefined ? {} : { superIds }), ...(duelMs === undefined ? {} : { duelMs }), ...(round === undefined ? {} : { round }),
       });
       if (result.status === "created" && result.round === 1) await recordAnswer(recoveryKey, row, at);
       return result;

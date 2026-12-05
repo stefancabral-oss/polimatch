@@ -7,6 +7,7 @@ import {
   drawGroups,
   drawRound,
   duelGroups,
+  duelReasons,
   isDuelSurvey,
   overallResult,
   personalRanking,
@@ -152,6 +153,15 @@ export async function installPhotoSurveySchema(client) {
     ALTER TABLE photo_survey_round_responses ADD COLUMN IF NOT EXISTS super_ids text[] NOT NULL DEFAULT '{}';
 
     INSERT INTO schema_migrations(id) VALUES ('2026-12-04-photo-survey-duels-v1') ON CONFLICT DO NOTHING;
+
+    -- Tempo de decisão (ICM 86, #373): quanto a pessoa levou em cada duelo,
+    -- em milissegundos, na ordem de pick_ids. Coluna nova, com padrão vazio:
+    -- as respostas de antes ficam como estão, sem tempo. Só é gravada:
+    -- nenhuma leitura da pesquisa devolve esta coluna.
+    ALTER TABLE photo_survey_responses ADD COLUMN IF NOT EXISTS duel_ms integer[] NOT NULL DEFAULT '{}';
+    ALTER TABLE photo_survey_round_responses ADD COLUMN IF NOT EXISTS duel_ms integer[] NOT NULL DEFAULT '{}';
+
+    INSERT INTO schema_migrations(id) VALUES ('2026-12-05-photo-survey-duel-time-v1') ON CONFLICT DO NOTHING;
   `);
 }
 
@@ -310,9 +320,16 @@ export function photoSurveyStore({
   // quatro fotos gravadas antes do duelo (ICM 83) seguem com quatro.
   // Um sorteio de duelos de número ímpar (pesquisa criada antes do duelo)
   // sai em pares: a carta sem par no fim não aparece.
-  function drawView(survey, shownIds, response = null) {
+  // O lote de duelos por responder leva `reasons` (ICM 86, #373): por que
+  // cada duelo apareceu, alinhado a `groups` (ver duelReasons). `before` são
+  // as rodadas respondidas antes dele. Os motivos saem delas a cada leitura,
+  // não são gravados: o lote reaberto leva os mesmos. Rodada respondida e
+  // pesquisa que não é de duelo seguem só com `groups`.
+  function drawView(survey, shownIds, response = null, before = []) {
     const size = response ? roundGroupSize(survey, shownIds, response.pick_ids, response.champion_id) : survey.groupSize;
-    return { groups: size === DUEL_GROUP_SIZE ? duelGroups(shownIds) : drawGroups(shownIds, size) };
+    if (size !== DUEL_GROUP_SIZE) return { groups: drawGroups(shownIds, size) };
+    const groups = duelGroups(shownIds);
+    return response ? { groups } : { groups, reasons: duelReasons(survey, before, shownIds) };
   }
   const closedError = (status) => surveyError("pesquisa fechada", 409, "PHOTO_SURVEY_CLOSED", { status });
 
@@ -356,7 +373,7 @@ export function photoSurveyStore({
   // `lastAnswered`.
   const roundView = (view, survey, rounds, entry) => ({
     survey: view,
-    draw: drawView(survey, entry.shownIds, entry.response),
+    draw: drawView(survey, entry.shownIds, entry.response, answeredRounds(rounds.filter((other) => other.round < entry.round))),
     response: entry.response ? publicResponse(entry.response) : null,
     round: entry.round,
     progress: progressOf(survey, rounds, view.status),
@@ -450,7 +467,11 @@ export function photoSurveyStore({
     // existir: a aberta ou uma já respondida.
     // Numa pesquisa de duelo (ICM 83, #367) `pickIds` leva "" no duelo pulado,
     // `superIds` são as escolhidas com superlike e não há campeã.
-    async photoSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, superIds, round, now } = {}) {
+    // `duelMs` (ICM 86, #373) é o tempo de cada duelo, declarado pelo
+    // aplicativo: é gravado arredondado e cortado em DUEL_MS_MAX, ou vazio
+    // quando não vem ou vem torto (validateDuels). Nunca recusa a resposta,
+    // não entra na comparação do reenvio e não volta em leitura nenhuma.
+    async photoSurveyRespond({ recoveryKey, surveyId, answerId, pickIds, championId, superIds, duelMs, round, now } = {}) {
       const survey = requiredSurvey(surveyId);
       if (typeof answerId !== "string" || !UUID_PATTERN.test(answerId)) throw invalidResponse("answer-id");
       if (!isPhotoSurveyRound(round)) throw invalidResponse("round");
@@ -468,7 +489,9 @@ export function photoSurveyStore({
           // A mesma escolha é uma repetição idempotente; outra escolha não
           // regrava, nem com o mesmo recibo. A resposta repetida é comparada
           // como seria gravada: nos duelos, sem campeã e com os superlikes
-          // na ordem dos duelos.
+          // na ordem dos duelos. O tempo de decisão fica fora: o reenvio da
+          // mesma escolha com outro tempo é a mesma resposta, e o tempo
+          // gravado não muda.
           const again = validateBracket(survey, target.shownIds, { pickIds, championId, superIds });
           const sent = again.ok ? again : { pickIds, championId, superIds: Array.isArray(superIds) ? superIds : [] };
           if (sameIds(target.response.pick_ids, sent.pickIds) && target.response.champion_id === sent.championId
@@ -483,22 +506,23 @@ export function photoSurveyStore({
           );
         }
         if (view.status !== "open") throw closedError(view.status);
-        const bracket = validateBracket(survey, target.shownIds, { pickIds, championId, superIds });
+        const bracket = validateBracket(survey, target.shownIds, { pickIds, championId, superIds, duelMs });
         if (!bracket.ok) throw invalidResponse(bracket.reason);
         // Se o recibo já foi usado, por qualquer pessoa e em qualquer rodada,
         // nada é gravado aqui.
         if (!(await receiptIsFree(client, receipt))) throw invalidResponse("answer-id");
         // A resposta de uma rodada nova vai no nome de quem recebeu o sorteio dela.
-        const values = [survey.id, target.round === 1 ? player.id : target.ownerId, receipt, target.shownIds, bracket.pickIds, bracket.championId, at, bracket.superIds];
+        // `duel_ms` só entra: o RETURNING e as leituras não trazem a coluna.
+        const values = [survey.id, target.round === 1 ? player.id : target.ownerId, receipt, target.shownIds, bracket.pickIds, bracket.championId, at, bracket.superIds, bracket.duelMs];
         const inserted = target.round === 1
           ? await client.query(`INSERT INTO photo_survey_responses
-              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, duel_ms)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (answer_id) DO NOTHING
             RETURNING answer_id, shown_ids, pick_ids, champion_id, super_ids, responded_at`, values)
           : await client.query(`INSERT INTO photo_survey_round_responses
-              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, round)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+              (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, duel_ms, round)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
             ON CONFLICT (answer_id) DO NOTHING
             RETURNING answer_id, shown_ids, pick_ids, champion_id, super_ids, responded_at`, [...values, target.round]);
         if (!inserted.rowCount) throw invalidResponse("answer-id");

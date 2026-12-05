@@ -250,7 +250,9 @@ try {
   assert.equal((await register(elisAccount.token, newCpf())).status, "created");
   const elisSeen = await store.photoSurveyDraw(elisAccount.token, SURVEY.id);
   assert.deepEqual(elisSeen.response, elisAnswer, "a resposta dada sem conta continua sendo a da pessoa");
-  assert.deepEqual(elisSeen.draw, elisDraw.draw);
+  // As mesmas telas. Respondido, o lote volta sem os motivos, que só vão no lote por responder (ICM 86, #373).
+  assert.deepEqual(elisSeen.draw, { groups: elisDraw.draw.groups });
+  assert.deepEqual(elisDraw.draw.reasons, elisDraw.draw.groups.map(() => ""));
   // Outras escolhas (no duelo, o deslocamento par troca a foto de cada dupla): a resposta dada vale.
   await rejectsWith(respond(elisAccount.token, { pickIds: picksOf(elisSeen.draw, 2), superIds: [picksOf(elisSeen.draw, 2)[0]] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
 

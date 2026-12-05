@@ -1,4 +1,4 @@
-import { duelOrder, hasPendingDuels, nextDuels, remainingDuels } from "./duel-order.js";
+import { duelOrder, duelReason, hasPendingDuels, nextDuels, remainingDuels } from "./duel-order.js";
 
 // Regras da pesquisa por foto (ICM 68, #324). Funções puras, usadas pelo
 // servidor e pela tela: definição das pesquisas, sorteio, telas, validação
@@ -222,17 +222,34 @@ const isCardIdList = (value, length) => Array.isArray(value)
   && value.every((id) => typeof id === "string" && id !== "")
   && new Set(value).size === length;
 
+// Tempo de decisão de cada duelo (ICM 86, #373, decisão 0015). É dado
+// declarado pelo aplicativo: só é guardado. Não muda ponto, ordem, prova nem
+// os próximos duelos, e não aparece em nenhuma leitura pública.
+/** O teto do tempo de um duelo, em milissegundos: 10 minutos. */
+export const DUEL_MS_MAX = 600000;
+
+// `duelMs` conferido contra o lote: um tempo por duelo, em milissegundos
+// inteiros, de 0 a DUEL_MS_MAX. Lista ausente, de outro tamanho ou com valor
+// que não é número finito e não negativo: tempo vazio. A resposta vale do
+// mesmo jeito (o aplicativo de antes não manda tempo).
+function duelTimes(duelMs, duels) {
+  if (!Array.isArray(duelMs) || duelMs.length !== duels) return [];
+  if (duelMs.some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0)) return [];
+  return duelMs.map((value) => Math.max(0, Math.min(DUEL_MS_MAX, Math.round(value))));
+}
+
 // A chave é conferida contra o sorteio gravado (`shownIds`), não contra o
 // conjunto atual: uma carta retirada depois não invalida quem já a recebeu.
-// Numa pesquisa de duelo vale validateDuels.
-export function validateBracket(survey, shownIds, { pickIds, championId, superIds } = {}) {
-  if (isDuelSurvey(survey)) return validateDuels(shownIds, { pickIds, championId, superIds });
+// Numa pesquisa de duelo vale validateDuels. Fora do duelo não há tempo:
+// `duelMs` volta sempre vazio.
+export function validateBracket(survey, shownIds, { pickIds, championId, superIds, duelMs } = {}) {
+  if (isDuelSurvey(survey)) return validateDuels(shownIds, { pickIds, championId, superIds, duelMs });
   if (!isCardIdList(shownIds, survey.drawSize)) return { ok: false, reason: "shown" };
   const groups = drawGroups(shownIds, survey.groupSize);
   if (!isCardIdList(pickIds, groups.length)) return { ok: false, reason: "picks" };
   if (pickIds.some((id, index) => !groups[index].includes(id))) return { ok: false, reason: "pick-outside-group" };
   if (typeof championId !== "string" || !pickIds.includes(championId)) return { ok: false, reason: "champion" };
-  return { ok: true, pickIds: [...pickIds], championId, superIds: [] };
+  return { ok: true, pickIds: [...pickIds], championId, superIds: [], duelMs: [] };
 }
 
 // A resposta de uma rodada de duelos (ICM 83, #367). `pickIds` tem uma
@@ -243,7 +260,10 @@ export function validateBracket(survey, shownIds, { pickIds, championId, superId
 // criada antes do duelo, ter outro tamanho: vale o que foi gravado, em pares
 // (num sorteio de número ímpar, a última carta fica sem par e não entra).
 // Um aplicativo de antes do duelo manda uma campeã: ela conta como superlike.
-export function validateDuels(shownIds, { pickIds, championId, superIds } = {}) {
+// `duelMs` é o tempo de cada duelo, alinhado a `pickIds` (ICM 86): volta
+// arredondado e cortado em DUEL_MS_MAX, ou vazio quando não veio ou veio
+// torto. Tempo torto nunca recusa a resposta.
+export function validateDuels(shownIds, { pickIds, championId, superIds, duelMs } = {}) {
   const shownOk = Array.isArray(shownIds) && shownIds.length >= DUEL_GROUP_SIZE && isCardIdList(shownIds, shownIds.length);
   if (!shownOk) return { ok: false, reason: "shown" };
   const groups = duelGroups(shownIds);
@@ -259,7 +279,13 @@ export function validateDuels(shownIds, { pickIds, championId, superIds } = {}) 
   }
   const marked = new Set(championId ? [...supers, championId] : supers);
   // Na ordem dos duelos: duas respostas iguais ficam gravadas iguais.
-  return { ok: true, pickIds: [...pickIds], championId: "", superIds: pickIds.filter((id) => marked.has(id)) };
+  return {
+    ok: true,
+    pickIds: [...pickIds],
+    championId: "",
+    superIds: pickIds.filter((id) => marked.has(id)),
+    duelMs: duelTimes(duelMs, groups.length),
+  };
 }
 
 // Rodadas (ICM 75, #350). Uma pessoa pode jogar rodadas novas da mesma
@@ -373,6 +399,22 @@ export function duelState(survey, rounds) {
     }
   }
   return duelOrder(survey.cardIds.length, duels, seen);
+}
+
+/**
+ * Por que cada duelo de um lote apareceu (ICM 86, #373, decisão 0015): um
+ * motivo por duelo de `shownIds`, na ordem (ver duelReason). `rounds` são as
+ * rodadas respondidas antes do lote. Os motivos saem delas a cada leitura,
+ * não são gravados: o lote reaberto leva os mesmos. Dupla com carta que saiu
+ * da pesquisa fica sem motivo. Em pesquisa que não é de duelo, lista vazia.
+ */
+export function duelReasons(survey, rounds, shownIds) {
+  if (!isDuelSurvey(survey)) return [];
+  const index = new Map(survey.cardIds.map((id, position) => [id, position]));
+  const state = duelState(survey, rounds);
+  return duelGroups(shownIds).map(([first, second]) => (
+    index.has(first) && index.has(second) ? duelReason(state, index.get(first), index.get(second)) : ""
+  ));
 }
 
 /**

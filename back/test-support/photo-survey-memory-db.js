@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 // de verdade: chaves primárias, recibo único em cada tabela, resposta só com
 // sorteio da mesma rodada e rodada a partir de 2 nas tabelas de rodadas.
 // Consulta desconhecida é erro, para o teste não passar sem olhar o banco.
+// O tempo de cada duelo (`duel_ms`, ICM 86) é guardado como coluna
+// `integer[]`: valor que não é inteiro é erro, e nenhuma leitura o devolve.
 // O SQL de verdade, as travas e a imutabilidade são provados num PostgreSQL
 // em back/scripts/photo-survey-smoke.mjs.
 //
@@ -22,6 +24,13 @@ function constraint(message) {
 }
 
 const HANDLE_PATTERN = /^[a-z0-9_]{3,20}$/;
+
+// `duel_ms integer[] NOT NULL`: o banco de verdade recusa o que não é inteiro.
+function integerArray(value, column) {
+  const ok = Array.isArray(value) && value.every((item) => Number.isInteger(item) && Math.abs(item) <= 2147483647);
+  if (!ok) throw Object.assign(new Error(`valor inválido para ${column} integer[]`), { code: "22P02" });
+  return [...value];
+}
 
 export function createPhotoSurveyMemoryDb() {
   let tables = {
@@ -70,12 +79,13 @@ export function createPhotoSurveyMemoryDb() {
       return result([]);
     }
 
-    if (sql.startsWith("INSERT INTO photo_survey_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids)")) {
-      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, superIds] = values;
+    if (sql.startsWith("INSERT INTO photo_survey_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, duel_ms)")) {
+      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, superIds, duelMs] = values;
+      const duel_ms = integerArray(duelMs, "duel_ms");
       if (tables.responses.some((row) => row.answer_id === answerId)) return result([]);
       if (tables.responses.some((row) => row.survey_id === surveyId && row.player_id === playerId)) throw constraint("photo_survey_responses_pkey");
       if (!tables.draws.some((row) => row.survey_id === surveyId && row.player_id === playerId)) throw constraint("resposta sem sorteio");
-      const row = { survey_id: surveyId, player_id: playerId, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, super_ids: [...superIds], responded_at: respondedAt };
+      const row = { survey_id: surveyId, player_id: playerId, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, super_ids: [...superIds], duel_ms, responded_at: respondedAt };
       tables.responses.push(row);
       return result([receiptRow(row)]);
     }
@@ -108,13 +118,14 @@ export function createPhotoSurveyMemoryDb() {
       return result([]);
     }
 
-    if (sql.startsWith("INSERT INTO photo_survey_round_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, round)")) {
-      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, superIds, round] = values;
+    if (sql.startsWith("INSERT INTO photo_survey_round_responses (survey_id, player_id, answer_id, shown_ids, pick_ids, champion_id, responded_at, super_ids, duel_ms, round)")) {
+      const [surveyId, playerId, answerId, shownIds, pickIds, championId, respondedAt, superIds, duelMs, round] = values;
+      const duel_ms = integerArray(duelMs, "duel_ms");
       if (tables.roundResponses.some((row) => row.answer_id === answerId)) return result([]);
       if (!Number.isInteger(round) || round < 2) throw constraint("photo_survey_round_responses_round_check");
       if (tables.roundResponses.some((row) => sameRound(row, surveyId, playerId, round))) throw constraint("photo_survey_round_responses_pkey");
       if (!tables.roundDraws.some((row) => sameRound(row, surveyId, playerId, round))) throw constraint("resposta sem sorteio da rodada");
-      const row = { survey_id: surveyId, player_id: playerId, round, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, super_ids: [...superIds], responded_at: respondedAt };
+      const row = { survey_id: surveyId, player_id: playerId, round, answer_id: answerId, shown_ids: [...shownIds], pick_ids: [...pickIds], champion_id: championId, super_ids: [...superIds], duel_ms, responded_at: respondedAt };
       tables.roundResponses.push(row);
       return result([receiptRow(row)]);
     }

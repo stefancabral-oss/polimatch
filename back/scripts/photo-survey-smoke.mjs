@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import CATALOG from "../../shared/elections-2026.json" with { type: "json" };
-import { PHOTO_SURVEYS, overallResult, pairKey, seenPairKeys, totalPairCount } from "../../shared/photo-survey.js";
+import { DUEL_MS_MAX, PHOTO_SURVEYS, duelReasons, overallResult, pairKey, seenPairKeys, totalPairCount } from "../../shared/photo-survey.js";
 import { createApprovedTestRegistry } from "../test-support/editorial-fixtures.js";
 import { createTopicStore } from "../src/topic-store.js";
 import { requireDisposableDatabase } from "../test-support/disposable-db.js";
@@ -78,7 +78,7 @@ const respond = (player, body, surveyId = SURVEY.id) => store.photoSurveyRespond
 // --- Apoio das rodadas (ICM 75) ---
 const ROUND_ONE_COLUMNS = {
   photo_survey_draws: ["survey_id", "player_id", "shown_ids", "issued_at"],
-  photo_survey_responses: ["survey_id", "player_id", "answer_id", "shown_ids", "pick_ids", "champion_id", "responded_at", "super_ids"],
+  photo_survey_responses: ["survey_id", "player_id", "answer_id", "shown_ids", "pick_ids", "champion_id", "responded_at", "super_ids", "duel_ms"],
 };
 // Tudo o que as duas tabelas da rodada 1 guardam: as colunas e cada linha.
 async function roundOneFingerprint() {
@@ -923,11 +923,61 @@ try {
     await dueled.close();
   }
 
+  // --- Tempo de decisão (ICM 86, #373) ---
+  // A subida num banco de antes do tempo: as duas tabelas de respostas sem a
+  // coluna, com as linhas que já existiam (superlikes incluídos). A coluna
+  // nasce vazia, do tipo certo, e nenhuma outra coluna de nenhuma linha muda.
+  const timeColumns = async () => (await audit.query(`SELECT table_name, udt_name, is_nullable, column_default
+    FROM information_schema.columns
+    WHERE table_schema = current_schema() AND column_name = 'duel_ms' AND table_name IN ('photo_survey_responses', 'photo_survey_round_responses')
+    ORDER BY table_name`)).rows;
+  const TIME_COLUMNS = ["photo_survey_responses", "photo_survey_round_responses"].map((table_name) => ({ table_name, udt_name: "_int4", is_nullable: "NO", column_default: "'{}'::integer[]" }));
+  const supersHash = async () => (await audit.query(`SELECT
+    (SELECT md5(coalesce(string_agg(concat_ws('|', answer_id, super_ids::text), '#' ORDER BY answer_id), '')) FROM photo_survey_responses) AS first_hash,
+    (SELECT md5(coalesce(string_agg(concat_ws('|', answer_id, super_ids::text), '#' ORDER BY answer_id), '')) FROM photo_survey_round_responses) AS later_hash`)).rows[0];
+  const timedRows = async () => await count("photo_survey_responses", "WHERE duel_ms <> '{}'") + await count("photo_survey_round_responses", "WHERE duel_ms <> '{}'");
+  assert.deepEqual(await timeColumns(), TIME_COLUMNS, "a subida de sempre já criou a coluna do tempo");
+  assert.equal(await count("schema_migrations", "WHERE id = '2026-12-05-photo-survey-duel-time-v1'"), 1);
+  const beforeTime = [await answersHash(), await supersHash()];
+  await audit.query(`ALTER TABLE photo_survey_responses DROP COLUMN duel_ms;
+    ALTER TABLE photo_survey_round_responses DROP COLUMN duel_ms;
+    DELETE FROM schema_migrations WHERE id = '2026-12-05-photo-survey-duel-time-v1'`);
+  assert.deepEqual(await timeColumns(), []);
+  const timed = createTopicStore(connection, options);
+  try {
+    await timed.init();
+    assert.deepEqual(await timeColumns(), TIME_COLUMNS);
+    assert.equal(await count("schema_migrations", "WHERE id = '2026-12-05-photo-survey-duel-time-v1'"), 1);
+    assert.deepEqual([await answersHash(), await supersHash()], beforeTime, "a coluna nova não muda as respostas gravadas");
+    assert.equal(await timedRows(), 0, "as respostas de antes ficam sem tempo");
+    // E de novo, com a coluna já criada.
+    await timed.init();
+    assert.deepEqual(await timeColumns(), TIME_COLUMNS);
+    assert.equal(await count("schema_migrations", "WHERE id = '2026-12-05-photo-survey-duel-time-v1'"), 1);
+    assert.equal(await count("schema_migrations", "WHERE id = '2026-12-04-photo-survey-duels-v1'"), 1);
+    assert.deepEqual([await answersHash(), await supersHash()], beforeTime);
+    // A resposta que já existia, repetida agora com tempo: a mesma resposta, e o tempo não entra.
+    const timedAlice = await timed.photoSurveyRespond({ recoveryKey: alice.recoveryKey, surveyId: SURVEY.id, answerId: randomUUID(), pickIds, championId: pickIds[3], round: 1, duelMs: [900, 900, 900, 900] });
+    assert.equal(timedAlice.status, "alreadyProcessed");
+    assert.deepEqual(timedAlice.response, created.response);
+    assert.equal(await timedRows(), 0);
+  } finally {
+    await timed.close();
+  }
+  // Nenhuma resposta da API fala do tempo: nem o campo, nem a coluna.
+  const noTime = (payload, label) => assert.doesNotMatch(JSON.stringify(payload), /duel_?ms/i, label);
+  const wholeTimes = (list) => list.map((value) => Math.min(DUEL_MS_MAX, Math.round(value)));
+
   // O duelo em si: oito duplas, com escolha, pulo e superlike, em duas abas ao mesmo tempo.
   const dana = await newPlayer();
   const duelOne = await store.photoSurveyDraw(dana.recoveryKey, DUEL.id);
   assert.equal(duelOne.survey.groupSize, 2);
   assert.deepEqual(duelOne.draw.groups.map((group) => group.length), [2, 2, 2, 2, 2, 2, 2, 2]);
+  // O lote por responder leva os motivos (ICM 86): no primeiro, nenhum. Reaberto, o mesmo.
+  assert.deepEqual(Object.keys(duelOne.draw), ["groups", "reasons"]);
+  assert.deepEqual(duelOne.draw.reasons, ["", "", "", "", "", "", "", ""]);
+  assert.deepEqual((await store.photoSurveyDraw(dana.recoveryKey, DUEL.id)).draw, duelOne.draw);
+  noTime(duelOne, "sorteio");
   assert.equal(new Set(duelOne.draw.groups.flat()).size, 16);
   const duelPicks = duelOne.draw.groups.map((group, index) => (index === 2 ? "" : group[index % 2]));
   const duelSupers = [duelPicks[1], duelPicks[5]];
@@ -941,12 +991,33 @@ try {
   await refusedDuel({ superIds: [duelOne.draw.groups[0][1]] }, "supers");
   await refusedDuel({ superIds: [duelPicks[0], duelPicks[0]] }, "supers");
   assert.equal(await count("photo_survey_responses", `WHERE survey_id = '${DUEL.id}'`), 0);
+  // Cada aba manda o tempo que mediu (ICM 86): vale o da que gravou,
+  // arredondado e cortado em 10 minutos.
+  const tabTimes = [
+    [1200, 950.4, 4100.5, 780, 2300, 660, 15000, 86400000],
+    [3000, 3000, 3000, 3000, 3000, 3000, 3000, 3000],
+  ];
   const duelTabs = await Promise.all([
-    store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: [duelPicks[5], duelPicks[1]] }),
-    store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: duelSupers }),
+    store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: [duelPicks[5], duelPicks[1]], duelMs: tabTimes[0] }),
+    store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: duelSupers, duelMs: tabTimes[1] }),
   ]);
   assert.deepEqual(duelTabs.map((entry) => entry.status).sort(), ["alreadyProcessed", "created"]);
   assert.deepEqual(duelTabs[0].response, duelTabs[1].response);
+  const storedTimes = wholeTimes(tabTimes[duelTabs[0].status === "created" ? 0 : 1]);
+  const duelTimeRows = async () => (await audit.query("SELECT duel_ms FROM photo_survey_responses WHERE survey_id = $1", [DUEL.id])).rows;
+  assert.deepEqual(await duelTimeRows(), [{ duel_ms: storedTimes }], "um inteiro por duelo, do pedido que gravou");
+  assert.ok(storedTimes.every((value) => Number.isInteger(value) && value >= 0 && value <= DUEL_MS_MAX));
+  // A mesma resposta de novo, com outro tempo, sem tempo ou com tempo torto: o recibo de antes, e o tempo gravado fica.
+  for (const duelMs of [[1, 1, 1, 1, 1, 1, 1, 1], undefined, "rápido", [5, 5]]) {
+    const repeat = await store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: duelSupers, ...(duelMs === undefined ? {} : { duelMs }) });
+    assert.equal(repeat.status, "alreadyProcessed");
+    assert.deepEqual(repeat.response, duelTabs[0].response);
+  }
+  assert.deepEqual(await duelTimeRows(), [{ duel_ms: storedTimes }]);
+  await assert.rejects(audit.query("UPDATE photo_survey_responses SET duel_ms = '{}'"), /imutáveis/);
+  for (const tab of duelTabs) noTime(tab, "resposta");
+  // Respondido, o lote volta só com as telas.
+  assert.deepEqual(duelTabs[0].draw, { groups: duelOne.draw.groups });
   const duelAnswer = duelTabs[0].response;
   assert.deepEqual([duelAnswer.pickIds, duelAnswer.championId, duelAnswer.superIds], [duelPicks, "", duelSupers]);
   assert.deepEqual((await audit.query("SELECT pick_ids, champion_id, super_ids FROM photo_survey_responses WHERE survey_id = $1", [DUEL.id])).rows,
@@ -958,6 +1029,7 @@ try {
   await rejectsWith(store.photoSurveyRespond({ ...duelBody, answerId: randomUUID(), superIds: [] }), 409, "PHOTO_SURVEY_ALREADY_ANSWERED");
   await assert.rejects(audit.query("UPDATE photo_survey_responses SET super_ids = '{}'"), /imutáveis/);
   const danaResult = await store.photoSurveyResult(dana.recoveryKey, DUEL.id);
+  noTime(danaResult, "resultado da pessoa");
   assert.deepEqual(danaResult.ranking.slice(0, 2).map((entry) => [entry.points, entry.superLikes]), [[3, 1], [3, 1]]);
   assert.equal(danaResult.ranking.reduce((sum, entry) => sum + entry.points, 0), 7 + 4);
 
@@ -965,8 +1037,22 @@ try {
   // (duelo esperto, ICM 85, #371), sem repetir duelo. Na segunda, o
   // aplicativo de antes manda uma campeã: vale como superlike.
   const seenDuels = new Set(duelOne.draw.groups.map(([a, b]) => pairKey(a, b)));
+  // As rodadas respondidas da Dana, para conferir os motivos de cada lote (ICM 86).
+  const danaRounds = [{ shownIds: duelOne.draw.groups.flat(), pickIds: duelPicks, championId: "", superIds: duelSupers }];
+  const reasonCounts = { "": 8, proof: 0, tiebreak: 0 };
+  const checkReasons = async (drawn) => {
+    const shownIds = drawn.draw.groups.flat();
+    assert.deepEqual(Object.keys(drawn.draw), ["groups", "reasons"]);
+    assert.equal(drawn.draw.reasons.length, drawn.draw.groups.length, "um motivo por duelo");
+    assert.deepEqual(drawn.draw.reasons, duelReasons(DUEL, danaRounds, shownIds), `motivos da rodada ${drawn.round}`);
+    for (const reason of drawn.draw.reasons) reasonCounts[reason] += 1;
+    // O lote reaberto leva os mesmos motivos: saem das respostas, não são gravados.
+    assert.deepEqual((await store.photoSurveyDraw(dana.recoveryKey, DUEL.id)).draw, drawn.draw);
+    noTime(drawn, `sorteio da rodada ${drawn.round}`);
+  };
   const duelTwo = await nextRound(dana, DUEL.id);
   assert.equal(duelTwo.round, 2);
+  await checkReasons(duelTwo);
   for (const [a, b] of duelTwo.draw.groups) {
     assert.ok(!seenDuels.has(pairKey(a, b)), "duelo repetido na rodada 2");
     seenDuels.add(pairKey(a, b));
@@ -979,6 +1065,12 @@ try {
   assert.deepEqual((await audit.query("SELECT champion_id, super_ids FROM photo_survey_round_responses WHERE survey_id = $1", [DUEL.id])).rows,
     [{ champion_id: "", super_ids: [duelTwoPicks[3]] }]);
   await assert.rejects(audit.query("UPDATE photo_survey_round_responses SET super_ids = '{}'"), /imutáveis/);
+  // O aplicativo de antes não manda duelMs: a resposta é aceita e o tempo fica vazio (ICM 86).
+  assert.deepEqual((await audit.query("SELECT duel_ms FROM photo_survey_round_responses WHERE survey_id = $1", [DUEL.id])).rows, [{ duel_ms: [] }]);
+  danaRounds.push({ shownIds: duelTwo.draw.groups.flat(), pickIds: duelTwoPicks, championId: "", superIds: [duelTwoPicks[3]] });
+  // Da rodada 3 em diante: nas ímpares vai o tempo de cada duelo; nas pares, um tempo torto.
+  const CROOKED_TIMES = ["rápido", [700], [-1, -1, -1, -1, -1, -1, -1, -1], null];
+  const sentTimes = new Map();
   let duelRounds = 2;
   let duelProgress = duelTwoAnswer.progress;
   while (duelProgress.canContinue) {
@@ -990,22 +1082,44 @@ try {
       assert.ok(!seenDuels.has(pairKey(a, b)), `duelo repetido na rodada ${duelRounds}`);
       seenDuels.add(pairKey(a, b));
     }
-    duelProgress = (await store.photoSurveyRespond({
-      recoveryKey: dana.recoveryKey, surveyId: DUEL.id, answerId: randomUUID(), pickIds: drawn.draw.groups.map((group) => group[duelRounds % 2]), round: duelRounds,
-    })).progress;
+    await checkReasons(drawn);
+    const roundPicks = drawn.draw.groups.map((group) => group[duelRounds % 2]);
+    const duelMs = duelRounds % 2 ? drawn.draw.groups.map((_group, index) => 500 + index * 250.5 + duelRounds) : CROOKED_TIMES[(duelRounds / 2) % CROOKED_TIMES.length];
+    sentTimes.set(duelRounds, duelRounds % 2 ? wholeTimes(duelMs) : []);
+    const saved = await store.photoSurveyRespond({
+      recoveryKey: dana.recoveryKey, surveyId: DUEL.id, answerId: randomUUID(), pickIds: roundPicks, round: duelRounds, duelMs,
+    });
+    assert.equal(saved.status, "created", `rodada ${duelRounds}: o tempo nunca recusa a resposta`);
+    noTime(saved, `resposta da rodada ${duelRounds}`);
+    duelProgress = saved.progress;
+    danaRounds.push({ shownIds: drawn.draw.groups.flat(), pickIds: roundPicks, championId: "", superIds: [] });
     assert.ok(duelRounds < 200, "o duelo não termina");
   }
+  // O tempo gravado de cada rodada: o que foi mandado, em inteiros, ou vazio quando veio torto.
+  const laterTimes = (await audit.query("SELECT round, duel_ms, cardinality(pick_ids) AS duels FROM photo_survey_round_responses WHERE survey_id = $1 ORDER BY round", [DUEL.id])).rows;
+  assert.deepEqual(laterTimes.map((row) => row.round), Array.from({ length: duelRounds - 1 }, (_value, index) => index + 2));
+  assert.ok(duelRounds >= 5, `${duelRounds} rodadas: há rodada com tempo e rodada com tempo torto`);
+  for (const row of laterTimes.slice(1)) {
+    assert.deepEqual(row.duel_ms, sentTimes.get(row.round), `tempo da rodada ${row.round}`);
+    if (row.round % 2) assert.equal(row.duel_ms.length, row.duels, `rodada ${row.round}: um tempo por duelo`);
+  }
+  await assert.rejects(audit.query("UPDATE photo_survey_round_responses SET duel_ms = '{}'"), /imutáveis/);
+  // Quem responde por posição se contradiz: o lote traz motivo conhecido em todo duelo.
+  assert.deepEqual(Object.keys(reasonCounts).sort(), ["", "proof", "tiebreak"]);
+  assert.ok(reasonCounts.proof + reasonCounts.tiebreak > 0, `motivos vistos: ${JSON.stringify(reasonCounts)}`);
+  assert.equal(reasonCounts[""] + reasonCounts.proof + reasonCounts.tiebreak, seenDuels.size);
   // A ordem inteira fecha sem a pessoa ver as 190 duplas.
   assert.ok(seenDuels.size < 150, `${seenDuels.size} duelos`);
   assert.deepEqual(duelProgress, { answeredRounds: duelRounds, seenPairs: 190, totalPairs: 190, canContinue: false, answeredDuels: seenDuels.size, remainingDuels: 0 });
   const danaEnd = await store.photoSurveyResult(dana.recoveryKey, DUEL.id);
+  noTime(danaEnd, "resultado no fim");
   assert.equal(danaEnd.seenAll, true);
   // Cada dupla com ordem dá 1 ponto a uma carta: 190 menos a dupla pulada, mais 2 por superlike (3).
   assert.equal(danaEnd.ranking.reduce((sum, entry) => sum + entry.points, 0), 189 + 3 * 2);
   assert.equal(danaEnd.ranking.reduce((sum, entry) => sum + entry.screenWins, 0), seenDuels.size - 1, "os votos são os duelos vencidos");
   assert.equal((await nextRound(dana, DUEL.id)).round, duelRounds, "sem duelo por fazer, não há rodada nova");
 
-  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até a ordem inteira fechar, com menos duelos que as 190 duplas.");
+  console.log("Smoke da pesquisa por foto aprovado: sorteio estável e simultâneo, resposta única e idempotente, corrida de duas abas, respostas forjadas recusadas, janela, imutabilidade, jogo atual intacto, identidade Google, duas pesquisas independentes, a de roupas com as 16 cartas, a de famosos com 16 de 20 e segundo boot. Rodadas: subida num banco que só tinha a rodada 1, rodada nova só com next e uma por vez, resposta única e idempotente por rodada, última rodada respondida devolvida também com rodada aberta, corrida de duas abas na mesma rodada, recibo único entre rodadas e entre pessoas também em disputa simultânea, tabelas novas imutáveis, sem rodada nova fora da janela, todos os confrontos vistos até a pesquisa fechar para a pessoa, resultado final só com a pesquisa fechada (uma pessoa um peso, blocos de 5) e boot com rodadas gravadas. Duelo: coluna dos superlikes criada num banco de antes dela sem mudar as respostas, oito duplas por rodada com escolha, pulo e superlike, duas abas na mesma resposta, superlike imutável, campeã do aplicativo de antes como superlike e duelos sem repetição até a ordem inteira fechar, com menos duelos que as 190 duplas. Tempo de decisão: coluna criada num banco de antes dela sem mudar as respostas, tempo gravado em inteiros e cortado em 10 minutos, resposta sem duelMs ou com tempo torto aceita com o tempo vazio, reenvio sem regravar o tempo, tempo imutável e fora de toda resposta da API; motivos de cada lote por responder alinhados aos duelos e iguais no lote reaberto.");
 } finally {
   await audit.end();
   await store.close();
