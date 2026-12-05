@@ -7,7 +7,7 @@
 // a rota da foto pede a sessão no cabeçalho, e a página põe o endereço do
 // Blob (`URL.createObjectURL`) depois de buscar.
 
-import { PIN_LIMIT, INSIGHTS_PEOPLE_BLOCK } from "../../shared/social.js";
+import { PIN_LIMIT, INSIGHTS_PEOPLE_BLOCK, MILESTONES } from "../../shared/social.js";
 import { socialHref } from "./social-routes.js";
 
 export const escapeText = (value = "") => String(value).replace(
@@ -20,6 +20,9 @@ export const formatCount = (value) => (Number.isInteger(value) && value >= 0 ? N
 
 /** Os pontos de uma foto no ranking: "1 ponto", "0 pontos", "2 pontos". */
 export const pointsText = (value) => `${formatCount(value)} ${value === 1 ? "ponto" : "pontos"}`;
+
+/** Os superlikes de uma foto no ranking (ICM 90, #382): "1 superlike", "3 superlikes". */
+export const superLikesText = (value) => `${formatCount(value)} ${value === 1 ? "superlike" : "superlikes"}`;
 
 /** Há quanto tempo, curto, como no Instagram: "agora", "5 min", "3 h", "2 d", "4 sem". */
 export function relativeTime(iso, now = new Date()) {
@@ -137,11 +140,32 @@ export function tileMarkup(tile, { art = () => null, pinMode = false } = {}) {
   return `<a class="sp-tile" href="${escapeText(tile.href)}" aria-label="${escapeText(`${label}${tile.pinned ? ", fixada" : ""}`)}">${inner}</a>`;
 }
 
-/** O cabeçalho do perfil: foto, nome, os três números. */
+/**
+ * O número "respostas" do perfil (ICM 90, #382, decisão 0019): as pessoas
+ * que responderam as pesquisas criadas por quem é dono do perfil. Só aparece
+ * para quem tem ao menos uma pesquisa criada no ar, e só quando o servidor
+ * manda o número (o servidor de antes não manda; o perfil fechado manda
+ * nulo). Devolve o número, ou null quando o perfil fica com os três de sempre.
+ */
+export function profileResponses(profile) {
+  const value = profile?.counts?.responses;
+  if (!Number.isInteger(value) || value < 0) return null;
+  const onAir = (Array.isArray(profile?.created) ? profile.created : []).some((entry) => entry && entry.status === "active");
+  return onAir ? value : null;
+}
+
+/**
+ * O cabeçalho do perfil: foto, nome e os números. Três para quem não criou
+ * pesquisa (pesquisas, seguidores, seguindo); quatro, com "respostas", para
+ * quem tem pesquisa criada no ar. Com quatro, a foto fica menor e os números
+ * dividem a largura em partes iguais, para caber em 360 px.
+ */
 export function profileHeaderMarkup(profile) {
   const counts = profile?.counts || {};
-  const stat = (value, label, href = "") => `<span class="sp-stat"><b>${formatCount(value)}</b><small>${label}</small></span>`;
-  return `<div class="sp-profile-head">${avatarMarkup(profile, 76)}<div class="sp-stats">${stat(counts.surveys, "pesquisas")}${stat(counts.followers, "seguidores")}${stat(counts.following, "seguindo")}</div></div>`;
+  const responses = profileResponses(profile);
+  const four = responses !== null;
+  const stat = (value, label) => `<span class="sp-stat"><b>${formatCount(value)}</b><small>${label}</small></span>`;
+  return `<div class="sp-profile-head${four ? " sp-profile-head--four" : ""}">${avatarMarkup(profile, four ? 64 : 76)}<div class="sp-stats${four ? " sp-stats--four" : ""}">${stat(counts.surveys, "pesquisas")}${four ? stat(responses, "respostas") : ""}${stat(counts.followers, "seguidores")}${stat(counts.following, "seguindo")}</div></div>`;
 }
 
 export const lockedProfileMarkup = () => `<div class="sp-locked">${LOCK_ICON}<p><b>Esta conta é privada</b><br>Siga para ver as pesquisas.</p></div>`;
@@ -205,6 +229,20 @@ export const caughtUpMarkup = () => `<div class="sp-caughtup" role="note"><span 
 
 // --- Atividade (desenho 10) ---
 
+// O sinal do marco na atividade (ICM 90, #382): uma linha que sobe, no lugar
+// da foto de quem fez a ação.
+const MILESTONE_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg>';
+
+/**
+ * O que fica à esquerda de uma linha da atividade: a foto de quem fez a ação;
+ * no marco, o sinal dele; sem ninguém para mostrar, um círculo vazio.
+ */
+export function activityAvatar(item) {
+  if (item?.kind === "milestone") return `<span class="sp-avatar sp-avatar--mark" style="--sp-avatar:40px" aria-hidden="true">${MILESTONE_ICON}</span>`;
+  if (item?.actor) return avatarMarkup(item.actor, 40);
+  return '<span class="sp-avatar sp-avatar--empty" style="--sp-avatar:40px" aria-hidden="true"><span>·</span></span>';
+}
+
 /**
  * Uma linha da atividade: o texto (já escapado, com o nome em negrito) e
  * para onde o toque leva. Quem respondeu sem perfil ligado aparece sem nome.
@@ -225,6 +263,11 @@ export function activityLine(item) {
       return { html: `${who || "Uma pessoa"} respondeu ${item?.survey?.title ? `a ${title}` : title}.`, href: surveyHref };
     case "new_survey":
       return { html: `${who || "Alguém"} criou ${item?.survey?.title ? title : "uma pesquisa"}.`, href: surveyHref };
+    case "milestone":
+      // Marco (ICM 90, #382): a pesquisa da pessoa chegou a um dos números da
+      // lista. Um número fora da lista não vira linha.
+      if (!MILESTONES.includes(item?.count)) return null;
+      return { html: `Sua pesquisa${item?.survey?.title ? ` ${title}` : ""} chegou a ${formatCount(item.count)} respostas.`, href: surveyHref };
     default:
       return null;
   }
@@ -236,16 +279,36 @@ export function activityLine(item) {
  * O que os insights dizem. Com menos de 5 pessoas não há ranking, e o aviso
  * diz quantas faltam. Com mais, o ranking diz de quantas pessoas é (o
  * servidor conta em blocos de 5).
+ *
+ * Com o reconhecimento (ICM 90, #382), `facts` traz as linhas novas, cada uma
+ * só quando há o que dizer (`{ id, text }`, com o `id` do campo que a gerou):
+ * "+N nas últimas 24 horas", "N vieram pela faixa A seguir" e "Faltam N para
+ * M respostas."; e cada foto do ranking leva `superLikes`. Tudo isso só com o
+ * servidor novo, que manda `last24h`: com o de antes, `facts` vem vazio e
+ * `superLikes` vem 0, e a tela fica como era. "Faltam N para M" só aparece a
+ * partir da primeira pessoa: com zero, o aviso do ranking já diz que são 5.
  */
 export function insightsCopy(insights) {
-  const people = Number.isInteger(insights?.people) && insights.people >= 0 ? insights.people : 0;
-  const rounds = Number.isInteger(insights?.rounds) && insights.rounds >= 0 ? insights.rounds : 0;
-  const ranked = Number.isInteger(insights?.rankedPeople) && insights.rankedPeople >= 0 ? insights.rankedPeople : 0;
-  const ranking = Array.isArray(insights?.ranking) ? insights.ranking.filter((row) => typeof row?.cardId === "string") : [];
+  const whole = (value) => (Number.isInteger(value) && value >= 0 ? value : 0);
+  const people = whole(insights?.people);
+  const rounds = whole(insights?.rounds);
+  const ranked = whole(insights?.rankedPeople);
+  const recognition = Number.isInteger(insights?.last24h);
+  const ranking = (Array.isArray(insights?.ranking) ? insights.ranking.filter((row) => typeof row?.cardId === "string") : [])
+    .map((row) => ({ ...row, superLikes: recognition ? whole(row.superLikes) : 0 }));
   const missing = Math.max(0, INSIGHTS_PEOPLE_BLOCK - people);
+  const last24h = recognition ? whole(insights.last24h) : 0;
+  const fromSuggestions = recognition ? whole(insights.fromSuggestions) : 0;
+  const next = recognition && people > 0 && MILESTONES.includes(insights.nextMilestone) && insights.nextMilestone > people ? insights.nextMilestone : 0;
+  const toNext = next - people;
   return {
     people,
     rounds,
+    facts: [
+      { id: "last24h", text: last24h ? `+${formatCount(last24h)} nas últimas 24 horas` : "" },
+      { id: "fromSuggestions", text: fromSuggestions ? `${formatCount(fromSuggestions)} ${fromSuggestions === 1 ? "veio" : "vieram"} pela faixa A seguir` : "" },
+      { id: "nextMilestone", text: next ? `${toNext === 1 ? "Falta" : "Faltam"} ${formatCount(toNext)} para ${formatCount(next)} respostas.` : "" },
+    ].filter((fact) => fact.text),
     ranking: ranked ? ranking : [],
     notice: ranked
       ? ""
@@ -255,6 +318,22 @@ export function insightsCopy(insights) {
         : `O ranking aparece quando ${INSIGHTS_PEOPLE_BLOCK} pessoas responderem${missing && people ? ` (faltam ${missing})` : ""}. Até lá, só os números, para ninguém saber a escolha de uma pessoa.`,
     rankedNote: ranked && ranked < people ? `Ranking das primeiras ${ranked} pessoas. Ele muda a cada ${INSIGHTS_PEOPLE_BLOCK} pessoas novas.` : ranked ? `Ranking de ${ranked} pessoas. Ele muda a cada ${INSIGHTS_PEOPLE_BLOCK} pessoas novas.` : "",
   };
+}
+
+/**
+ * O convite para compartilhar na página de quem criou (ICM 90, #382, decisão
+ * 0019): "Mande para quem você quer que responda.", com o "Compartilhar" como
+ * botão principal. Aparece logo depois de publicar e em toda visita enquanto
+ * ninguém respondeu. Só com a pesquisa no ar e o perfil ligado: fora disso
+ * ninguém abre o link.
+ *
+ * `answered` é quantas pessoas responderam (quem criou não conta), ou null
+ * enquanto o número não chegou ou não deu para ler: sem saber, o convite só
+ * aparece logo depois de publicar.
+ */
+export function showShareInvite({ justCreated = false, removed = false, profileOff = false, answered = null } = {}) {
+  if (removed || profileOff) return false;
+  return Boolean(justCreated) || answered === 0;
 }
 
 // --- Denúncia (escolha 5) ---

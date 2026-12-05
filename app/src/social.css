@@ -51,6 +51,12 @@
   color: var(--ps-muted);
 }
 
+/* O sinal do marco na atividade (ICM 90, #382): escuro, sem foto. */
+.sp-avatar--mark {
+  background: var(--ps-ink);
+  color: #fff;
+}
+
 /* Botões pequenos, como os do Instagram: cinza claro; o principal, escuro. */
 .sp-actions {
   display: flex;
@@ -243,6 +249,54 @@
   padding: 14px 8px;
   border: 1px solid var(--ps-line);
   border-radius: 14px;
+}
+
+/* Com "respostas" são quatro números (ICM 90, #382): a foto encolhe e os
+   números dividem a largura em quatro partes iguais. Se a fonte for mais
+   larga que o espaço (acontece no Linux), o rótulo corta com reticências em
+   vez de empurrar a tela para o lado. */
+.sp-profile-head--four {
+  gap: 10px;
+}
+
+.sp-stats--four {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  justify-content: stretch;
+  gap: 2px;
+}
+
+.sp-stats--four .sp-stat {
+  justify-items: stretch;
+  text-align: center;
+}
+
+.sp-stats--four .sp-stat b {
+  font-size: 16px;
+}
+
+.sp-stats--four .sp-stat b,
+.sp-stats--four .sp-stat small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sp-stats--four .sp-stat small {
+  font-size: 11px;
+  letter-spacing: -0.01em;
+}
+
+/* Em tela mais estreita que 360 px os quatro números não cabem ao lado da
+   foto: descem para a linha de baixo e usam a largura toda. */
+@media (max-width: 359px) {
+  .sp-profile-head--four {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  .sp-stats--four {
+    flex: 1 0 100%;
+  }
 }
 
 .sp-follows-you {
@@ -882,6 +936,46 @@
 .sp-rank-text small {
   font-size: 12px;
   color: var(--ps-muted);
+}
+
+/* Os superlikes da foto, ao lado dos pontos (ICM 90, #382). */
+.sp-rank-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.sp-rank-super {
+  font-size: 13px;
+  color: var(--ps-muted);
+}
+
+/* As linhas novas de quem criou: o movimento da pesquisa, em texto. */
+.sp-facts {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* O convite para compartilhar (logo depois de publicar e enquanto ninguém
+   respondeu): a frase e o "Compartilhar" principal, no alto da página. */
+.sp-invite {
+  margin: 10px 0 0;
+}
+
+.sp-invite-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.sp-invite .sp-actions {
+  margin-top: 8px;
 }
 
 .sp-confirm {

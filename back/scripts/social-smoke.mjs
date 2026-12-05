@@ -5,7 +5,7 @@ import CATALOG from "../../shared/elections-2026.json" with { type: "json" };
 import { PHOTO_SURVEYS, personalRanking, sumRankings } from "../../shared/photo-survey.js";
 import { PROFILE_CONSENT_VERSION } from "../../shared/profile.js";
 import { CONSENT_VERSION, CONSENT_VERSION_PREVIOUS, isValidCpf } from "../../shared/registration.js";
-import { SOCIAL_PHOTO_MAX_BYTES, createdPhotoSurvey } from "../../shared/social.js";
+import { MILESTONES, SOCIAL_PHOTO_MAX_BYTES, createdPhotoSurvey, reachedMilestones } from "../../shared/social.js";
 import { createApprovedTestRegistry } from "../test-support/editorial-fixtures.js";
 import { requireDisposableDatabase } from "../test-support/disposable-db.js";
 import { cpfPseudonym } from "../src/registration-store.js";
@@ -180,6 +180,8 @@ try {
   const doraSurvey = await createSurvey(dora, 4, "Qual praia?");
   const closed = await store.socialProfile(bruno.token, dora.handle);
   assert.deepEqual([closed.private, closed.relation, closed.visible, closed.created, closed.answered, closed.counts.surveys], [true, "requested", false, [], [], null]);
+  // As respostas recebidas (ICM 90, #382) seguem a mesma regra: perfil fechado, nulo.
+  assert.deepEqual(closed.counts, { surveys: null, responses: null, followers: 0, following: 0 });
   // O perfil público da ICM 76, sem sessão, também não mostra perfil privado.
   await rejectsWith(store.publicProfile(dora.handle), 404, "PROFILE_NOT_FOUND");
   await rejectsWith(store.createdSurvey(bruno.token, doraSurvey.id), 403, "SOCIAL_PROFILE_PRIVATE");
@@ -192,6 +194,7 @@ try {
   assert.equal(await count("social_events", "WHERE kind = 'follow_request' AND recipient_subject = $1", [dora.subject]), 0, "pedidos resolvidos saem da atividade");
   const open = await store.socialProfile(bruno.token, dora.handle);
   assert.deepEqual([open.relation, open.visible, open.created.map((entry) => entry.id)], ["following", true, [doraSurvey.id]]);
+  assert.equal(open.counts.responses, 0, "aberto para quem segue: o número aparece, e ninguém respondeu ainda");
   assert.equal((await store.socialPhoto(bruno.token, doraSurvey.photoIds[0])).type, "image/jpeg");
   // Ana pede de novo; Dora vira pública e o pedido é aceito na hora.
   assert.equal((await store.follow({ recoveryKey: ana.token, handle: dora.handle })).status, "requested");
@@ -269,7 +272,8 @@ try {
   await rejectsWith(store.surveyInsights(bruno.token, first.id), 404, "SOCIAL_SURVEY_NOT_FOUND");
   await rejectsWith(store.surveyInsights(visitor.recoveryKey, first.id), 403, "GOOGLE_ACCOUNT_REQUIRED");
   // As respostas de quem criou não entram: segue 1 pessoa (Bruno) e as 3 rodadas dele.
-  assert.deepEqual(await store.surveyInsights(ana.token, first.id), { surveyId: first.id, status: "active", people: 1, rounds: 3, rankedPeople: 0, ranking: [] });
+  // Com o reconhecimento (ICM 90, #382): a primeira resposta dele foi há minutos, ninguém veio pela faixa, e o próximo marco é 5.
+  assert.deepEqual(await store.surveyInsights(ana.token, first.id), { surveyId: first.id, status: "active", people: 1, rounds: 3, rankedPeople: 0, ranking: [], last24h: 1, fromSuggestions: 0, nextMilestone: 5 });
   const crowd = [];
   for (let index = 0; index < 5; index += 1) crowd.push(await newAccount({ handle: handleOf(`p${index}`) }));
   const crowdAnswers = [];
@@ -284,7 +288,8 @@ try {
   const insights = await store.surveyInsights(ana.token, first.id);
   assert.deepEqual([insights.people, insights.rounds, insights.rankedPeople], [6, 3 + 2 + 4, 5]);
   assert.deepEqual(insights.ranking, sumRankings(definition, counted.map((rounds) => personalRanking(definition, rounds))));
-  assert.deepEqual(Object.keys(insights), ["surveyId", "status", "people", "rounds", "rankedPeople", "ranking"]);
+  assert.deepEqual(Object.keys(insights), ["surveyId", "status", "people", "rounds", "rankedPeople", "ranking", "last24h", "fromSuggestions", "nextMilestone"]);
+  assert.deepEqual([insights.last24h, insights.fromSuggestions, insights.nextMilestone], [6, 0, 10]);
   assert.doesNotMatch(JSON.stringify(insights), /duel_?ms/i, "os insights não leem o tempo de decisão (ICM 86)");
   assert.ok(!JSON.stringify(insights).includes(bruno.handle), "nenhum nome nos insights");
   // O bloco congelou: uma rodada nova de quem está no ranking muda as rodadas, não o ranking.
@@ -292,6 +297,8 @@ try {
   await answer(crowd[1], first.id, 1, 5);
   const frozen = await store.surveyInsights(ana.token, first.id);
   assert.deepEqual([frozen.rounds, frozen.ranking], [insights.rounds + 1, insights.ranking]);
+  // A rodada nova tinha superlike (toda resposta do `answer` tem um): ele também fica de fora do ranking.
+  assert.deepEqual(frozen.ranking.map((row) => row.superLikes), insights.ranking.map((row) => row.superLikes));
 
   // --- Fixar: até 3, pesquisa do site só marcada ---
   await rejectsWith(store.pinSurvey({ recoveryKey: ana.token, surveyId: POLITICS.id }), 400, "SOCIAL_PIN_INVALID", { reason: "not-marked" });
@@ -326,7 +333,8 @@ try {
   const anaSeen = await store.socialProfile(bruno.token, ana.handle);
   assert.deepEqual(
     [anaSeen.relation, anaSeen.followsYou, anaSeen.counts, anaSeen.pinned, anaSeen.created.map((entry) => entry.id)],
-    ["following", false, { surveys: 3, followers: 1, following: 0 }, [first.id, third.id], [third.id, second.id, first.id]],
+    // "respostas" (ICM 90, #382): as 6 pessoas que responderam a primeira pesquisa. A resposta da própria Ana não conta.
+    ["following", false, { surveys: 3, responses: 6, followers: 1, following: 0 }, [first.id, third.id], [third.id, second.id, first.id]],
   );
   assert.deepEqual(Object.keys(anaSeen), ["handle", "avatarUrl", "enabled", "private", "relation", "followsYou", "counts", "visible", "pinned", "answered", "created"]);
   assert.equal((await store.socialProfile(ana.token, bruno.handle)).followsYou, true);
@@ -402,7 +410,10 @@ try {
   const answeredItem = activity.items.find((item) => item.kind === "answer" && item.actor?.handle === bruno.handle);
   assert.deepEqual(answeredItem.survey, { id: first.id, title: first.title });
   assert.ok(activity.items.some((item) => item.kind === "follow" && item.actor.handle === bruno.handle));
-  for (const item of activity.items) assert.deepEqual(Object.keys(item), ["kind", "actor", "survey", "at"]);
+  // Os avisos de sempre têm quatro campos; o marco (ICM 90, #382) tem a contagem a mais.
+  for (const item of activity.items) assert.deepEqual(Object.keys(item), item.kind === "milestone" ? ["kind", "actor", "survey", "at", "count"] : ["kind", "actor", "survey", "at"]);
+  // A primeira pesquisa da Ana chegou a 5 pessoas quando a quarta da turma respondeu (Bruno foi a primeira).
+  assert.deepEqual(activity.items.filter((item) => item.kind === "milestone").map((item) => [item.survey.id, item.count, item.actor]), [[first.id, 5, null]]);
   const readerActivity = await store.activity(leitor.token);
   assert.equal(readerActivity.items.filter((item) => item.kind === "new_survey").length, 9);
   const brunoActivity = await store.activity(bruno.token);
@@ -427,6 +438,9 @@ try {
   await rejectsWith(store.socialPhoto(bruno.token, first.photoIds[0]), 404, "SOCIAL_PHOTO_NOT_FOUND");
   assert.equal((await store.createdSurvey(ana.token, first.id)).status, "removed", "quem criou vê que saiu do ar");
   assert.equal((await store.surveyInsights(ana.token, first.id)).people, 6);
+  // Pesquisa tirada do ar não gera marco nem conta nas respostas do perfil (ICM 90, #382).
+  assert.equal((await store.activity(ana.token)).items.some((item) => item.kind === "milestone"), false);
+  assert.equal((await store.mySocialProfile(ana.token)).counts.responses, 0);
   assert.ok(!(await store.socialProfile(bruno.token, ana.handle)).created.some((entry) => entry.id === first.id));
   assert.deepEqual((await store.socialProfile(ana.token, ana.handle)).pinned, [third.id], "o alfinete da tirada do ar sai");
 
@@ -560,6 +574,197 @@ try {
   await Promise.all([0, 1, 2].map(() => store.suggestionTap({ ...tap, recoveryKey: edge.token })));
   assert.equal(await count("survey_suggestion_taps", "WHERE player_id = $1", [edgePlayer]), SUGGESTION_TAPS_DAILY_MAX, "em disputa, o teto não é furado");
 
+  // --- Reconhecimento de quem cria (ICM 90, #382, decisão 0019): só leitura ---
+  // Contas novas, para as contas do reconhecimento não dependerem do que veio antes.
+  const cria = await newAccount({ handle: handleOf("cria") });
+  const fas = [];
+  // Metade com perfil ligado, metade sem: quem responde conta do mesmo jeito.
+  for (let index = 0; index < 10; index += 1) fas.push(await newAccount(index % 2 ? {} : { handle: handleOf(`fa${index}`) }));
+  advance(1);
+  const alpha = await createSurvey(cria, 6, "Qual capa?");
+  const beta = await createSurvey(cria, 4, "Qual fundo?");
+  const alphaDefinition = createdPhotoSurvey({ id: alpha.id, title: alpha.title, photoIds: alpha.photoIds });
+  const responsesSeenBy = async (viewer) => (await store.socialProfile(viewer.token ?? viewer.recoveryKey, cria.handle)).counts.responses;
+  const ownResponses = async () => (await store.mySocialProfile(cria.token)).counts.responses;
+  const milestonesOf = async (account, page) => (await store.activity(account.token, page)).items.filter((item) => item.kind === "milestone");
+  const mark = (survey, total, at) => ({ kind: "milestone", actor: null, survey: { id: survey.id, title: survey.title }, at: at.toISOString(), count: total });
+
+  // Ninguém respondeu: zero respostas, nenhum marco, o primeiro marco por vir.
+  assert.deepEqual((await store.mySocialProfile(cria.token)).counts, { surveys: 2, responses: 0, followers: 0, following: 0 });
+  assert.equal(await responsesSeenBy(fas[0]), 0);
+  const nobody = { surveyId: alpha.id, status: "active", people: 0, rounds: 0, rankedPeople: 0, ranking: [], last24h: 0, fromSuggestions: 0, nextMilestone: 5 };
+  assert.deepEqual(await store.surveyInsights(cria.token, alpha.id), nobody);
+  // Quem criou responde a própria: nada muda (decisão 0013).
+  advance(1);
+  await answer(cria, alpha.id, 2);
+  assert.deepEqual(await store.surveyInsights(cria.token, alpha.id), nobody);
+  assert.deepEqual([await ownResponses(), await responsesSeenBy(fas[0])], [0, 0], "a resposta de quem criou não conta");
+
+  // Quatro pessoas respondem, uma por minuto: quatro respostas e ainda nenhum marco.
+  const alphaAnswers = [];
+  const alphaTimes = [];
+  const answerAlpha = async (person, offset) => {
+    advance(1);
+    alphaTimes.push(now);
+    alphaAnswers.push(await answer(person, alpha.id, 1, offset));
+  };
+  for (let index = 0; index < 4; index += 1) await answerAlpha(fas[index], index);
+  assert.deepEqual([await ownResponses(), await responsesSeenBy(fas[0])], [4, 4]);
+  assert.deepEqual(await milestonesOf(cria), [], "com 4 pessoas ainda não há marco");
+  const four = await store.surveyInsights(cria.token, alpha.id);
+  assert.deepEqual([four.people, four.rounds, four.rankedPeople, four.ranking, four.last24h, four.fromSuggestions, four.nextMilestone], [4, 4, 0, [], 4, 0, 5]);
+  assert.doesNotMatch(JSON.stringify(four), /superLikes/, "com menos de 5 pessoas não há ordem nem superlike");
+  assert.equal(Number((await audit.query("SELECT count(*) AS total FROM photo_survey_responses WHERE survey_id = $1 AND cardinality(super_ids) > 0", [alpha.id])).rows[0].total), 5, "os superlikes estão guardados (4 pessoas e quem criou); só não saem");
+
+  // A quinta pessoa: o marco aparece na Atividade de quem criou, com a hora dela, logo acima do aviso dela.
+  await answerAlpha(fas[4], 4);
+  const fifthAt = alphaTimes[4];
+  const withMark = await store.activity(cria.token);
+  assert.deepEqual(withMark.items.filter((item) => item.kind === "milestone"), [mark(alpha, 5, fifthAt)]);
+  const markIndex = withMark.items.findIndex((item) => item.kind === "milestone");
+  assert.deepEqual(withMark.items[markIndex + 1], { kind: "answer", actor: { handle: fas[4].handle, avatarUrl: "https://lh3.googleusercontent.com/a/teste" }, survey: { id: alpha.id, title: alpha.title }, at: fifthAt.toISOString() });
+  assert.equal(markIndex, 0, "o marco entra pela hora: é o mais novo da lista");
+  // O marco é de quem criou: quem respondeu não o vê.
+  assert.deepEqual(await milestonesOf(fas[4]), []);
+  // Ele é montado na leitura: nenhum aviso de marco foi gravado, e há um aviso de resposta por pessoa.
+  assert.equal(await count("social_events", "WHERE kind <> ALL($1::text[])", [["follow", "follow_request", "follow_accepted", "answer"]]), 0);
+  assert.equal(await count("social_events", "WHERE kind = 'answer' AND survey_id = $1", [alpha.id]), 5);
+  // Os insights: a ordem das 5, com o superlike de cada foto, das mesmas pessoas e rodadas.
+  const five = await store.surveyInsights(cria.token, alpha.id);
+  assert.deepEqual([five.people, five.rounds, five.rankedPeople, five.last24h, five.nextMilestone], [5, 5, 5, 5, 10]);
+  assert.deepEqual(five.ranking, sumRankings(alphaDefinition, alphaAnswers.map((rounds) => personalRanking(alphaDefinition, rounds))));
+  assert.equal(five.ranking.reduce((sum, row) => sum + row.superLikes, 0), 5, "um superlike de cada uma das 5 pessoas");
+
+  // Superlike só dentro do bloco de 5: a rodada nova de quem já está no bloco e a sexta pessoa não mudam nada.
+  advance(1);
+  await answer(fas[0], alpha.id, 1, 2);
+  advance(1);
+  alphaTimes.push(now);
+  await answer(fas[5], alpha.id, 2, 1);
+  const six = await store.surveyInsights(cria.token, alpha.id);
+  assert.deepEqual([six.people, six.rounds, six.rankedPeople, six.nextMilestone], [6, 5 + 1 + 2, 5, 10]);
+  assert.deepEqual(six.ranking, five.ranking, "superlike fora do bloco de 5, ou depois do corte, não aparece");
+  assert.deepEqual(await milestonesOf(cria), [mark(alpha, 5, fifthAt)], "a sexta pessoa não gera marco nem muda a hora do primeiro");
+
+  // "respostas" soma as pesquisas no ar; cada pessoa conta uma vez por pesquisa.
+  advance(1);
+  await answer(fas[0], beta.id);
+  await answer(fas[6], beta.id);
+  const betaInsights = await store.surveyInsights(cria.token, beta.id);
+  assert.deepEqual([betaInsights.people, betaInsights.nextMilestone], [2, 5]);
+  assert.deepEqual([await ownResponses(), await responsesSeenBy(fas[0]), await responsesSeenBy(visitor), six.people + betaInsights.people], [8, 8, 8, 8], "6 numa, 2 na outra; é a soma do que cada página de insights mostra");
+
+  // Outra pesquisa chega a 5: dois marcos, do mais novo para o mais antigo.
+  advance(1);
+  const gamma = await createSurvey(cria, 4, "Qual moldura?");
+  for (let index = 0; index < 5; index += 1) {
+    advance(1);
+    await answer(fas[index], gamma.id);
+  }
+  const gammaAt = now;
+  assert.deepEqual(await milestonesOf(cria), [mark(gamma, 5, gammaAt), mark(alpha, 5, fifthAt)]);
+  // A primeira chega a 10: o segundo marco dela, com a hora da décima pessoa.
+  for (let index = 6; index < 10; index += 1) await answerAlpha(fas[index], index);
+  const tenthAt = now;
+  assert.deepEqual(await milestonesOf(cria), [mark(alpha, 10, tenthAt), mark(gamma, 5, gammaAt), mark(alpha, 5, fifthAt)]);
+  const ten = await store.surveyInsights(cria.token, alpha.id);
+  assert.deepEqual([ten.people, ten.rankedPeople, ten.last24h, ten.nextMilestone], [10, 10, 10, 25]);
+  assert.equal(await ownResponses(), 10 + 2 + 5);
+  // O cursor da atividade vale para o marco, e não muda a contagem dele.
+  assert.deepEqual(await milestonesOf(cria, { before: gammaAt.toISOString() }), [mark(alpha, 5, fifthAt)]);
+  assert.deepEqual(await milestonesOf(cria, { before: fifthAt.toISOString() }), []);
+  // O que a consulta monta é a regra compartilhada sobre os avisos de resposta guardados.
+  for (const survey of [alpha, beta, gamma]) {
+    const times = (await audit.query("SELECT created_at FROM social_events WHERE kind = 'answer' AND survey_id = $1 ORDER BY created_at, id", [survey.id])).rows.map((row) => row.created_at.toISOString());
+    assert.deepEqual(
+      (await milestonesOf(cria)).filter((item) => item.survey.id === survey.id).map((item) => ({ count: item.count, at: item.at })).reverse(),
+      reachedMilestones(times),
+      survey.title,
+    );
+  }
+  assert.ok(MILESTONES.includes(5) && MILESTONES.includes(10));
+
+  // Quem veio pela faixa "A seguir": pessoas diferentes que tocaram numa sugestão que levava à pesquisa.
+  const tapTo = (account, toSurveyId) => store.suggestionTap({ recoveryKey: account.token, fromSurveyId: POLITICS.id, toSurveyId, shownIds: [toSurveyId], position: 0 });
+  await tapTo(fas[0], alpha.id);
+  await tapTo(fas[0], alpha.id); // a mesma pessoa duas vezes conta uma
+  await tapTo(fas[1], alpha.id);
+  const soTocou = await newAccount();
+  await tapTo(soTocou, alpha.id); // tocou e não respondeu: é quem tocou que conta
+  await tapTo(cria, alpha.id); // quem criou não conta
+  await tapTo(fas[2], beta.id); // outra pesquisa
+  assert.equal((await store.surveyInsights(cria.token, alpha.id)).fromSuggestions, 3);
+  assert.equal((await store.surveyInsights(cria.token, beta.id)).fromSuggestions, 1);
+  assert.equal((await store.surveyInsights(cria.token, gamma.id)).fromSuggestions, 0);
+  // A pessoa é a identidade: o toque de um jogador incorporado a outro é dessa mesma pessoa.
+  const newPlayerId = async () => {
+    const known = new Set((await audit.query("SELECT id FROM anonymous_players")).rows.map((row) => row.id));
+    await newAnonymous();
+    return (await audit.query("SELECT id FROM anonymous_players")).rows.map((row) => row.id).find((id) => !known.has(id));
+  };
+  for (const account of [fas[0], cria]) {
+    const source = await newPlayerId();
+    await audit.query("INSERT INTO player_history_links (source_player_id, player_id, source_kind) VALUES ($1, $2, 'anonymous-session')", [source, await playerOf(account.subject)]);
+    await audit.query("INSERT INTO survey_suggestion_taps (player_id, from_survey_id, to_survey_id, shown_ids, position, tapped_at) VALUES ($1, $2, $3, $4, 0, $5)", [source, POLITICS.id, alpha.id, [alpha.id], now]);
+  }
+  assert.equal(await count("survey_suggestion_taps", "WHERE to_survey_id = $1", [alpha.id]), 7, "sete toques guardados");
+  assert.equal((await store.surveyInsights(cria.token, alpha.id)).fromSuggestions, 3, "de três pessoas diferentes, fora quem criou");
+
+  // Últimas 24 horas: pela primeira resposta de cada pessoa. A que faz exatamente 24 horas já não entra.
+  const DAY = 24 * 60 * 60 * 1000;
+  now = new Date(alphaTimes[2].getTime() + DAY);
+  assert.equal((await store.surveyInsights(cria.token, alpha.id)).last24h, 7, "as três primeiras ficaram para trás");
+  // Quem responde de novo hoje não entra outra vez: vale a primeira resposta.
+  await answer(fas[1], alpha.id, 1, 3);
+  const later = await store.surveyInsights(cria.token, alpha.id);
+  assert.deepEqual([later.people, later.last24h], [10, 7]);
+  // A hora que a rota passa vale no lugar do relógio.
+  assert.equal((await store.surveyInsights(cria.token, alpha.id, { now: new Date(alphaTimes[0].getTime() + DAY - 1) })).last24h, 10);
+  assert.equal((await store.surveyInsights(cria.token, alpha.id, { now: new Date(alphaTimes[9].getTime() + DAY) })).last24h, 0);
+
+  // Nada novo é gravado: depois de todas as leituras, cada tabela do banco tem as mesmas linhas.
+  const databaseState = async () => {
+    const tables = (await audit.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).rows.map((row) => row.tablename);
+    const state = {};
+    for (const table of tables) {
+      const row = (await audit.query(`SELECT count(*)::integer AS total, md5(coalesce(string_agg(md5(t::text), '' ORDER BY md5(t::text)), '')) AS digest FROM "${table}" t`)).rows[0];
+      state[table] = `${row.total}:${row.digest}`;
+    }
+    return state;
+  };
+  const stateBefore = await databaseState();
+  assert.ok(Object.keys(stateBefore).includes("social_events") && Object.keys(stateBefore).includes("survey_suggestion_taps") && Object.keys(stateBefore).includes("photo_survey_responses"));
+  for (let round = 0; round < 2; round += 1) {
+    await store.mySocialProfile(cria.token);
+    await store.socialProfile(fas[0].token, cria.handle);
+    await store.socialProfile(visitor.recoveryKey, cria.handle);
+    await store.activity(cria.token);
+    await store.activity(cria.token, { before: gammaAt.toISOString() });
+    for (const survey of [alpha, beta, gamma]) await store.surveyInsights(cria.token, survey.id);
+  }
+  assert.deepEqual(await databaseState(), stateBefore, "as leituras do reconhecimento não gravam nada");
+  // As leituras não levam nome, sessão, id de jogador nem tempo de decisão de quem respondeu.
+  const readings = JSON.stringify([later, await store.surveyInsights(cria.token, beta.id), (await store.mySocialProfile(cria.token)).counts, await milestonesOf(cria)]);
+  assert.doesNotMatch(readings, /duel_?ms/i);
+  for (const person of fas) {
+    assert.equal(readings.includes(person.subject), false);
+    assert.equal(readings.includes(await playerOf(person.subject)), false);
+    if (person.handle) assert.equal(readings.includes(person.handle), false);
+  }
+
+  // Apagada ou tirada do ar: sem marco e fora da soma de respostas.
+  assert.deepEqual(await store.deleteSurvey({ recoveryKey: cria.token, surveyId: gamma.id }), { id: gamma.id, status: "deleted" });
+  assert.deepEqual(await milestonesOf(cria), [mark(alpha, 10, tenthAt), mark(alpha, 5, fifthAt)], "pesquisa apagada não gera marco");
+  assert.deepEqual([await ownResponses(), await responsesSeenBy(fas[0])], [12, 12], "apagada não conta");
+  await store.takeDownSurvey(alpha.id);
+  assert.deepEqual(await milestonesOf(cria), [], "pesquisa tirada do ar não gera marco");
+  assert.deepEqual([await ownResponses(), await responsesSeenBy(fas[0])], [2, 2], "tirada do ar não conta, nem para quem criou");
+  // Quem criou segue lendo os insights da que saiu do ar, com as mesmas contagens.
+  const removedInsights = await store.surveyInsights(cria.token, alpha.id);
+  assert.deepEqual([removedInsights.status, removedInsights.people, removedInsights.fromSuggestions, removedInsights.nextMilestone], ["removed", 10, 3, 25]);
+  await rejectsWith(store.surveyInsights(fas[0].token, alpha.id), 404, "SOCIAL_SURVEY_NOT_FOUND");
+  await rejectsWith(store.surveyInsights(cria.token, gamma.id), 404, "SOCIAL_SURVEY_NOT_FOUND");
+
   // --- Um segundo boot no mesmo banco não falha nem perde nada ---
   const surveysBefore = await count("created_surveys");
   const tapsStored = await count("survey_suggestion_taps");
@@ -575,7 +780,7 @@ try {
   assert.equal(await count("schema_migrations", "WHERE id = $1", [SOCIAL_MIGRATION_ID]), 1);
   assert.equal(await count("schema_migrations", "WHERE id = $1", [SUGGESTION_TAPS_MIGRATION_ID]), 1);
 
-  console.log("Smoke social aprovado: fotos com tipo pelos bytes e teto de 2 MB, criar com 4 a 20 fotos da própria conta, seguir público na hora e privado com pedido, aceitar, recusar e virar público, responder a criada com a regra do site, insights só para quem criou com ranking em blocos de 5, fixar até 3, perfil, busca, sugestões, feed na ordem da escolha 7 e paginado, atividade, denunciar, tirar do ar, apagar, limites, disputa, toque em sugestão (gravado, só com cadastro, inválido, teto por jogador) e segundo boot.");
+  console.log("Smoke social aprovado: fotos com tipo pelos bytes e teto de 2 MB, criar com 4 a 20 fotos da própria conta, seguir público na hora e privado com pedido, aceitar, recusar e virar público, responder a criada com a regra do site, insights só para quem criou com ranking em blocos de 5, fixar até 3, perfil, busca, sugestões, feed na ordem da escolha 7 e paginado, atividade, denunciar, tirar do ar, apagar, limites, disputa, toque em sugestão (gravado, só com cadastro, inválido, teto por jogador), reconhecimento de quem cria (respostas no perfil, marco na atividade com a hora da quinta pessoa, últimas 24 horas, vindos da faixa, próximo marco, superlike só nos blocos de 5, nada gravado) e segundo boot.");
 } finally {
   await audit.end();
   await store.close();

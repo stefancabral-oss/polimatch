@@ -37,6 +37,7 @@ import { createProblem, drawNote, reducePhoto, roomForPhotos } from "./social-ph
 import { socialHref } from "./social-routes.js";
 import {
   REPORT_REASON_LABELS,
+  activityAvatar,
   activityLine,
   avatarMarkup,
   canPinMore,
@@ -53,7 +54,9 @@ import {
   profileHeaderMarkup,
   profileTiles,
   relativeTime,
+  showShareInvite,
   socialRefusal,
+  superLikesText,
   tileMarkup,
 } from "./social-view.js";
 
@@ -100,6 +103,8 @@ export function createSocialPages(host) {
   // Pesquisa criada própria (insights)
   let mine = null;
   let insights = null;
+  // Se a contagem dos insights veio do servidor (numa falha, a tela mostra zeros).
+  let insightsRead = false;
   let pinnedIds = [];
   let confirmDelete = false;
   let justCreated = "";
@@ -605,8 +610,8 @@ export function createSocialPages(host) {
       const line = activityLine(item);
       if (!line) return "";
       const text = `<span class="sp-activity-text">${line.html} <small>${escapeText(relativeTime(item.at, now))}</small></span>`;
-      const who = item.actor ? avatarMarkup(item.actor, 40) : '<span class="sp-avatar sp-avatar--empty" style="--sp-avatar:40px" aria-hidden="true"><span>·</span></span>';
-      return `<li class="sp-activity">${line.href ? `<a href="${escapeText(line.href)}">${who}${text}</a>` : `<span class="sp-activity-row">${who}${text}</span>`}</li>`;
+      const who = activityAvatar(item);
+      return `<li class="sp-activity"${item.kind === "milestone" ? ' data-kind="milestone"' : ""}>${line.href ? `<a href="${escapeText(line.href)}">${who}${text}</a>` : `<span class="sp-activity-row">${who}${text}</span>`}</li>`;
     }).join("");
     paint({
       step: "Atividade",
@@ -673,6 +678,7 @@ export function createSocialPages(host) {
     screen = "insights";
     mine = view;
     insights = null;
+    insightsRead = false;
     pinnedIds = [];
     confirmDelete = false;
     renderInsights({ focus: true });
@@ -683,6 +689,7 @@ export function createSocialPages(host) {
     if (mineRun !== run) return { handled: true };
     if (data.error) notice = socialRefusal(data.error, "Não deu para carregar os insights.");
     insights = data.value || { people: 0, rounds: 0, rankedPeople: 0, ranking: [] };
+    insightsRead = Boolean(data.value);
     pinnedIds = Array.isArray(me?.pinned) ? me.pinned : [];
     myProfile = me;
     renderInsights();
@@ -698,12 +705,30 @@ export function createSocialPages(host) {
     const removed = view.status === "removed";
     const pinned = pinnedIds.includes(view.id);
     const created = justCreated === view.id;
-    const ranking = copy.ranking.map((row, index) => `<li><span class="sp-rank-photo"><img data-photo="${escapeText(row.cardId)}" alt=""></span><span class="sp-rank-text"><small>${index + 1}º lugar</small><b>${pointsText(row.points)}</b></span></li>`).join("");
+    // O convite (ICM 90, #382, decisão 0019): logo depois de publicar e em
+    // toda visita enquanto ninguém respondeu, o "Compartilhar" sobe para o
+    // alto da página, como a ação principal, com a frase do convite. Com
+    // alguma resposta ele fica onde sempre esteve, no fim. Com o perfil
+    // desligado ninguém abre o link, então o convite não aparece. Enquanto a
+    // contagem não chega (ou se ela falhou), só vale o "logo depois de publicar".
+    const invite = showShareInvite({
+      justCreated: created,
+      removed,
+      profileOff: Boolean(myProfile && !myProfile.enabled),
+      // Sem saber do perfil (a leitura falhou), também só vale o "logo depois".
+      answered: insightsRead && myProfile ? copy.people : null,
+    });
+    // As linhas novas dos insights. "Faltam N para M" não faz sentido numa
+    // pesquisa que saiu do ar: ninguém mais responde.
+    const facts = copy.facts.filter((fact) => !(removed && fact.id === "nextMilestone"));
+    const ranking = copy.ranking.map((row, index) => `<li><span class="sp-rank-photo"><img data-photo="${escapeText(row.cardId)}" alt=""></span><span class="sp-rank-text"><small>${index + 1}º lugar</small><span class="sp-rank-score"><b>${pointsText(row.points)}</b>${row.superLikes > 0 ? `<span class="sp-rank-super">${superLikesText(row.superLikes)}</span>` : ""}</span></span></li>`).join("");
+    const pinButton = myProfile?.enabled ? `<button class="sp-btn" type="button" data-social="pin-created" aria-pressed="${pinned}">${pinned ? "Desafixar do perfil" : "Fixar no perfil"}</button>` : "";
+    const endButtons = `${pinButton}${invite ? "" : '<button class="sp-btn" type="button" data-social="share-created">Compartilhar</button>'}`;
     const actions = removed
       ? ""
       : confirmDelete
         ? `<div class="sp-confirm" role="group" aria-label="Apagar pesquisa"><p>Apagar de vez? As fotos saem do servidor e a pesquisa some do feed e do perfil.</p><div class="sp-actions"><button class="sp-btn sp-btn--danger" type="button" data-social="delete-confirm">Apagar</button><button class="sp-btn" type="button" data-social="delete-cancel">Cancelar</button></div></div>`
-        : `<div class="sp-actions">${myProfile?.enabled ? `<button class="sp-btn" type="button" data-social="pin-created" aria-pressed="${pinned}">${pinned ? "Desafixar do perfil" : "Fixar no perfil"}</button>` : ""}<button class="sp-btn" type="button" data-social="share-created">Compartilhar</button></div>
+        : `${endButtons ? `<div class="sp-actions">${endButtons}</div>` : ""}
           <div class="sp-actions sp-actions--end"><button class="ps-link sp-danger-link" type="button" data-social="delete">Apagar pesquisa</button></div>`;
     paint({
       step: "Insights",
@@ -711,12 +736,14 @@ export function createSocialPages(host) {
       focus,
       body: `<p class="ps-kicker">Sua pesquisa · ${formatCount(view.photoCount)} fotos</p><h1 class="ps-title" id="ps-title" tabindex="-1">${escapeText(view.title)}</h1>
         ${created ? '<p class="ps-done-note" role="status">Pesquisa publicada. Ela aparece no seu perfil e no feed de quem segue você.</p>' : ""}
+        ${invite ? '<div class="sp-invite"><p class="sp-invite-text" id="sp-invite-text">Mande para quem você quer que responda.</p><div class="sp-actions"><button class="sp-btn sp-btn--primary" type="button" data-social="share-created" aria-describedby="sp-invite-text">Compartilhar</button></div></div>' : ""}
         ${removed ? '<p class="sp-callout"><b>A equipe tirou esta pesquisa do ar.</b> Só você ainda a vê.</p>' : ""}
         ${myProfile && !myProfile.enabled && !removed ? '<p class="sp-callout"><b>Seu perfil está desligado.</b> Ninguém vê esta pesquisa até você ligar o perfil. <a href="./meu-perfil.html">Ligar o perfil</a></p>' : ""}
         ${noticeMarkup()}
-        ${removed ? "" : `<div class="sp-actions"><a class="sp-btn sp-btn--primary" id="sp-answer" href="${socialHref.answerCreated(view.id)}" aria-describedby="sp-answer-note">Responder</a></div><p class="sp-note" id="sp-answer-note">Você também pode responder. Sua resposta não entra nos insights.</p>`}
+        ${removed ? "" : `<div class="sp-actions"><a class="sp-btn${invite ? "" : " sp-btn--primary"}" id="sp-answer" href="${socialHref.answerCreated(view.id)}" aria-describedby="sp-answer-note">Responder</a></div><p class="sp-note" id="sp-answer-note">Você também pode responder. Sua resposta não entra nos insights.</p>`}
         <h2 class="sp-section">Insights</h2>
         ${insights === null ? '<p class="sp-empty">Carregando…</p>' : `<div class="sp-insights"><span class="sp-stat"><b>${formatCount(copy.people)}</b><small>${copy.people === 1 ? "pessoa respondeu" : "pessoas responderam"}</small></span><span class="sp-stat"><b>${formatCount(copy.rounds)}</b><small>${copy.rounds === 1 ? "rodada" : "rodadas"}</small></span></div>
+          ${facts.length ? `<ul class="sp-facts">${facts.map((fact) => `<li data-fact="${escapeText(fact.id)}">${escapeText(fact.text)}</li>`).join("")}</ul>` : ""}
           ${copy.notice ? `<p class="sp-callout sp-callout--quiet" id="sp-insights-wait">${escapeText(copy.notice)}</p>` : `<p class="sp-note">${escapeText(copy.rankedNote)}</p><ol class="sp-rank">${ranking}</ol>`}`}
         <h2 class="sp-section">Fotos</h2>
         <div class="sp-grid sp-grid--photos">${view.photoIds.map((photoId) => `<span class="sp-tile"><img data-photo="${escapeText(photoId)}" alt=""></span>`).join("")}</div>
