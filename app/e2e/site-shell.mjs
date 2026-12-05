@@ -1528,9 +1528,9 @@ try {
       // por pessoa que a equipe pode fazer.
       assert.equal(
         await page.locator(".pm-note").innerText(),
-        "Em público só aparece o resultado somado. A sua escolha só aparece no perfil que você ligar, e só nas pesquisas que marcar. A equipe do PoliMatch pode analisar as respostas por pessoa. Do CPF guardamos só um código, nunca o número.",
+        "Em público aparecem só o resultado somado e o perfil que você ligar. A equipe pode analisar as respostas por pessoa. Do CPF fica só um código, nunca o número.",
       );
-      assert.match(await page.locator(".pm-note").innerText(), /Do CPF guardamos só um código, nunca o número/);
+      assert.match(await page.locator(".pm-note").innerText(), /Do CPF fica só um código, nunca o número/);
       assert.equal(await fits(page), true, `${width}×${height}: a página cabe sem rolar`);
       const action = page.locator(".ps-stack a.ps-btn");
       assert.equal(await action.innerText(), "Responder a pesquisa");

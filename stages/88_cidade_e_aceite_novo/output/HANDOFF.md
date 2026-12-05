@@ -284,12 +284,15 @@ feito:
    O banco em memória de `back/test-support/photo-survey-memory-db.js` não
    roda essa instalação; o teste de unidade confere o texto do comando.
 3. **Textos que contradiziam o aceite novo.**
-   a. `app/como-funciona.html`: a nota passou a ser "Em público só aparece
-      o resultado somado. A sua escolha só aparece no perfil que você
-      ligar, e só nas pesquisas que marcar. A equipe do PoliMatch pode
-      analisar as respostas por pessoa. Do CPF guardamos só um código,
-      nunca o número." O E2E (`site-shell.mjs`) confere o texto novo, e a
-      página segue cabendo sem rolar em 360×640 e 390×844.
+   a. `app/como-funciona.html`: a nota passou a ser "Em público aparecem
+      só o resultado somado e o perfil que você ligar. A equipe pode
+      analisar as respostas por pessoa. Do CPF fica só um código, nunca o
+      número." O E2E (`site-shell.mjs`) confere o texto novo, e a página
+      segue cabendo sem rolar em 360×640 e 390×844. Uma primeira versão,
+      mais comprida (231 caracteres contra 168 da nota de antes), passava
+      no macOS e deixou a página maior que a tela de 360×640 no Linux do
+      CI; a nota que ficou tem 158 caracteres e, medida no navegador, nunca
+      fica mais alta que a de antes.
    b. `app/src/my-profile-page.js`: "Ninguém vê as suas escolhas." passou a
       "Em público, ninguém vê as suas escolhas." O resto da frase ficou.
    c. A busca por outras frases do mesmo tipo em `app/` está na lista

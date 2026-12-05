@@ -219,7 +219,7 @@ test("Como funciona fala do duelo de duas fotos, do pular e do superlike (ICM 83
 // falar do que aparece em público.
 test("Como funciona e Meu perfil falam do que aparece em público, sem prometer que ninguém vê as escolhas (ICM 88)", () => {
   const page = readFileSync(new URL("../como-funciona.html", import.meta.url), "utf8");
-  assert.ok(page.includes('<p class="pm-note">Em público só aparece o resultado somado. A sua escolha só aparece no perfil que você ligar, e só nas pesquisas que marcar. A equipe do PoliMatch pode analisar as respostas por pessoa. Do CPF guardamos só um código, nunca o número.</p>'));
+  assert.ok(page.includes('<p class="pm-note">Em público aparecem só o resultado somado e o perfil que você ligar. A equipe pode analisar as respostas por pessoa. Do CPF fica só um código, nunca o número.</p>'));
   assert.doesNotMatch(page, /só sai o resultado somado/);
   const myPage = readFileSync(new URL("./my-profile-page.js", import.meta.url), "utf8");
   assert.ok(myPage.includes('"Em público, ninguém vê as suas escolhas. Se você ligar, quem tiver o link vê a sua primeira colocada nas pesquisas que você marcar."'));
