@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 16, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371, #373, #375, #377 e #381.
+Status: política normativa da API do PoliMatch, versão 17, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371, #373, #375, #377, #381 e #382.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -245,6 +245,45 @@ A versão 16 cria o painel interno: uma leitura dos dados já guardados, só par
 - **Aplicativo de antes e servidor de antes.** O aplicativo em cache ignora `panel` e não conhece a marca. O aplicativo novo com o servidor de antes não recebe o campo: a marca nunca é gravada, o menu não mostra o item e `painel.html` mostra o aviso de página que não existe.
 - **Limites conhecidos.** A permissão vale enquanto a sessão existir e não passar das 12 horas: quem tem o aparelho destravado com a sessão aberta lê o painel. A marca diz, a quem olha o armazenamento do aparelho, que aquela conta já abriu o painel ali; ela fica até a saída da conta ou a entrada seguinte. A regra do recorte pequeno protege quem não está em dia; quem está em dia entra em qualquer recorte, mesmo sozinho, porque já aparece com nome. Depois de uma fusão de históricos na entrada com Google, uma linha antiga do registro de acesso pode mostrar quem leu como "Sem nome". A busca de pessoas e o identificador viajam no endereço do pedido: o log de um proxy no caminho pode guardar o texto buscado. A página de uma pessoa varre a tabela de respostas sem índice por jogador; serve ao volume de hoje. O resumo e a lista de pessoas leem todas as respostas a cada pedido. O limite de pedidos é por processo e zera quando a API reinicia. O código público do aplicativo cita o painel e o nome das rotas.
 - O smoke `back/scripts/panel-smoke.mjs` prova num PostgreSQL de verdade: a sessão de quem está na lista abre e a de quem não está não abre; e-mail não conferido não abre; passadas 12 horas não abre; lista vazia desliga quem já tinha sessão marcada; sem permissão as rotas respondem como rota que não existe; quem está no aceite anterior conta nos totais, não aparece em lista nem em grupo e não abre por identificador; com menos de 5 pessoas do aceite anterior no mesmo valor elas ficam fora do recorte e do perfil dos grupos e viram só contagem, com 5 entram, e a cidade de quem não está em dia é ignorada; cada leitura deixa uma linha no registro de acesso, com o alvo `invalido` quando o endereço não traz um código bem formado; a leitura do perfil da conta nunca leva `panel`; a migração roda duas vezes sem mudar nada; nenhuma resposta, linha de log ou coluna de texto do banco traz o e-mail, o código do CPF ou o identificador do Google.
+
+## Reconhecimento de quem cria (versão 17)
+
+A versão 17 mostra a quem cria pesquisa o que acontece com ela ([ICM 90]
+#382, decisão 0019). É só leitura: nada novo é gravado, o banco não muda
+e nenhuma regra de voto, ponto, ordem ou feed muda.
+
+- **Perfil (muda a versão 8).** O perfil ganha `counts.responses`: nas
+  pesquisas criadas que estão no ar, as pessoas que responderam, somadas.
+  Cada pessoa conta uma vez por pesquisa, e quem criou não conta. Perfil
+  que não pode ser visto: `null`, como o número de pesquisas. O número é
+  público no perfil que pode ser visto.
+- **Atividade.** Quando uma pesquisa criada chega a 5, 10, 25, 50, 100,
+  250, 500 ou 1.000 avisos de resposta, quem criou vê um item `milestone`
+  com o número e a hora do aviso que o completou. O item é montado na
+  leitura; pesquisa apagada ou tirada do ar não gera marco.
+- **Insights (muda as versões 8 e 14).** Quem criou vê três contagens de
+  pessoas a mais, sem escolha de ninguém: `last24h` (a primeira resposta
+  nas últimas 24 horas), `fromSuggestions` (as pessoas diferentes que
+  tocaram numa sugestão da faixa "A seguir" que levava a esta pesquisa,
+  fora quem criou) e `nextMilestone`. A leitura dos insights passa a ler
+  a tabela `survey_suggestion_taps`, só para essa contagem; a versão 14
+  dizia que nenhuma rota lia a tabela e que o toque não mudava os
+  insights.
+- **Superlike.** O `superLikes` de cada foto do ranking é o das mesmas
+  pessoas e das mesmas rodadas da ordem (os blocos de 5 e o corte): com
+  menos de 5 pessoas não há ranking nem superlike, e comparar duas
+  leituras não isola ninguém. O servidor já o mandava; agora a tela
+  mostra.
+- **Limite conhecido.** Quem criou vê na Atividade quem respondeu, com
+  nome de perfil e hora. Lendo `fromSuggestions` antes e depois de um
+  aviso, pode supor que aquela pessoa chegou pela faixa. Não é escolha de
+  foto, mas é um dado de caminho de uma pessoa.
+- O smoke `back/scripts/social-smoke.mjs` prova num PostgreSQL de
+  verdade: o número "respostas" sem a resposta de quem criou e sem
+  pesquisa apagada ou tirada do ar; o marco quando a quinta pessoa
+  responde, com a hora dela, e não antes; `last24h`, `fromSuggestions` e
+  `nextMilestone`; superlike só dentro dos blocos de 5; e todas as
+  tabelas iguais antes e depois das leituras.
 
 ## Origem e proxy
 

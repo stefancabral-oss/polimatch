@@ -434,7 +434,7 @@ test("a página de quem criou (ICM 90): o convite para compartilhar aparece logo
   assert.match(page, /Mande para quem você quer que responda\./);
   // A página só conta zero respostas quando a contagem veio do servidor: numa falha ela mostra zeros.
   assert.match(page, /insightsRead = Boolean\(data\.value\);/);
-  assert.match(page, /answered: insightsRead \? copy\.people : null,/);
+  assert.match(page, /answered: insightsRead && myProfile \? copy\.people : null,/);
   // O aviso de publicada segue só logo depois de publicar.
   assert.match(page, /\$\{created \? '<p class="ps-done-note" role="status">Pesquisa publicada\./);
   // Um só "Compartilhar" por vez: o de cima no convite, o de baixo nas outras visitas.
