@@ -259,12 +259,15 @@ export function createPhotoSurveyMemoryDb() {
       if (!player) throw Object.assign(new Error("sessão não encontrada ou expirada"), { status: 401 });
       return { id: player.id };
     },
-    // Como o requireCpfRegistration do servidor: sem cadastro, 403.
+    // Como o requireCpfRegistration do servidor: sem cadastro, 403. Devolve o
+    // que o jogador foi criado dizendo do cadastro (`registration`, ICM 88);
+    // sem isso não devolve nada, e o sorteio sai sem o campo.
     async requireRegistration(_client, playerId) {
       const player = [...players.values()].find((entry) => entry.id === playerId);
       if (!player?.registered) {
         throw Object.assign(new Error("cadastro com CPF obrigatório para responder"), { status: 403, code: "CPF_REGISTRATION_REQUIRED" });
       }
+      return player.registration;
     },
     // Como o hasCpfRegistration do servidor: a conta do jogador tem cadastro.
     async hasRegistration(_client, playerId) {
@@ -272,8 +275,9 @@ export function createPhotoSurveyMemoryDb() {
       return Boolean(player?.registered) && tables.identities.some((row) => row.player_id === playerId);
     },
     // `account: false` é um visitante anônimo, sem conta Google.
-    addPlayer({ registered = true, account = true } = {}) {
-      const player = { id: randomUUID(), key: `pms_${randomUUID()}`, registered, subject: account ? `google-${randomUUID()}` : null };
+    // `registration` é o que requireRegistration devolve para esse jogador.
+    addPlayer({ registered = true, account = true, registration } = {}) {
+      const player = { id: randomUUID(), key: `pms_${randomUUID()}`, registered, registration, subject: account ? `google-${randomUUID()}` : null };
       players.set(player.key, player);
       if (account) tables.identities.push({ provider: "google", subject: player.subject, player_id: player.id });
       return player;

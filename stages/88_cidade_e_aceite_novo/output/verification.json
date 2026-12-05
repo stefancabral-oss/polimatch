@@ -1,0 +1,135 @@
+{
+  "checkedAt": "2026-12-05",
+  "issues": [377],
+  "stage": "88_cidade_e_aceite_novo",
+  "base": "main em 76dd547",
+  "decision": "docs/decisions/0017-cidade-no-cadastro-e-aceite-novo.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "workingTree": "nada do que o estágio construiu está em commit: branch icm-88-cidade-e-aceite-novo em 8403276 (só registro), mudanças na árvore de trabalho; a leitura independente já aconteceu e os ajustes dela também estão na árvore de trabalho, sem commit",
+  "consent": {
+    "version": "2026-12-05",
+    "previousVersion": "2026-11-16",
+    "text": "conferido letra por letra contra o CONTEXT.md e a decisão 0017; o texto de antes fica em CONSENT_TEXTS"
+  },
+  "municipios": {
+    "source": "https://servicodados.ibge.gov.br/api/v1/localidades/municipios",
+    "readAt": "2026-12-05",
+    "states": 27,
+    "total": 5571,
+    "dataFile": "shared/municipios-data.json (140.642 bytes), gerado por shared/scripts/build-municipios.mjs",
+    "rawDownload": "fora do repositório; o arquivo de dados foi refeito a partir dela, na memória, no fim da construção, e saiu igual ao do repositório"
+  },
+  "newRoutes": [
+    "POST /api/registration/update (sessão de quem já se cadastrou; corpo { state, city, consent, consentVersion }; grava estado, cidade, versão do aceite e hora; antes de trocar a versão e a hora da linha, põe no histórico o aceite que a linha tinha, se ainda não estava lá, e depois o aceite novo; responde { updated: true }; sem cadastro 403 CPF_REGISTRATION_REQUIRED; com o cadastro já em dia responde igual, sem mudar nada e sem registro novo no histórico; fora do contrato, 400 com REGISTRATION_INVALID, CONSENT_REQUIRED ou CONSENT_VERSION_MISMATCH e o campo em current.field; o CPF não entra; sem limite de tentativas próprio)"
+  ],
+  "changedRoutes": [
+    "POST /api/registration (aceita city, o código do município; com a versão atual do aceite a cidade do estado é obrigatória, recusa REGISTRATION_INVALID com o campo city; com a versão de antes, 2026-11-16, confere como antes, sem cidade; outra versão, CONSENT_VERSION_MISMATCH)",
+    "sorteio de lote da pesquisa do site e da pesquisa criada (a resposta ganha registration: { current: true } ou { current: false, state }; nada do CPF e nada da cidade; o aplicativo de antes ignora o campo)"
+  ],
+  "appAgainstOldServer": "rota de atualização que não existe: o servidor responde 404 com uma página, sem código, e só esse 404 sem código deixa a pessoa seguir para o duelo; um 404 com código é uma recusa e mostra o aviso de erro da tela de atualização",
+  "migration": "2026-12-05-registration-city-consent-v2: cpf_registrations ganha city_code integer (nula; CHECK de 7 dígitos); tabela nova cpf_consent_events (id bigserial, provider text NOT NULL, subject text NOT NULL, consent_version text NOT NULL, accepted_at timestamptz NOT NULL, UNIQUE (provider, subject, consent_version), chave para player_identities com ON DELETE CASCADE); cada cadastro existente ganha o registro do aceite que tinha; esse preenchimento roda a cada instalação e só seleciona o que falta (WHERE NOT EXISTS, com o ON CONFLICT mantido), sem gastar número da sequência quando não há o que preencher; o ALTER TABLE … ADD COLUMN IF NOT EXISTS roda a cada instalação; só aditiva, nenhuma coluna de antes muda e nenhuma linha é apagada",
+  "tests": {
+    "ranBy": "o agente que construiu rodou tudo de novo com o código final, depois dos ajustes da leitura independente, em 05/12/2026, em macOS",
+    "shared": "223 de 223 (eram 197 na base; 221 antes dos ajustes)",
+    "app": "359 de 359 (eram 331 na base; 358 antes dos ajustes)",
+    "back": "415 de 415 (eram 389 na base; 413 antes dos ajustes)",
+    "addedByReview": {
+      "shared": "dois em shared/municipios.test.js: as três grafias ('olho d agua', 'olho dagua', 'olho d'agua') acham Olho d'Água; o acerto do 'd' não muda o que as outras buscas acham, nem a ordem, nem o limite, e nenhum nome de município tem a palavra 'd' sozinha",
+      "app": "um em app/src/profile-view.test.js: 'Como funciona' e 'Meu perfil' falam do que aparece em público; em app/src/registration-view.test.js os casos do 404 mudaram dentro do teste que já existia (sem código segue; com código, no erro ou no corpo, mostra o aviso)",
+      "back": "um em back/src/registration-store.test.js: atualização de cadastro sem aceite no histórico grava o aceite antigo com a versão e a hora da linha, antes do novo; um em back/src/registration-http.test.js: rota que não existe responde 404 sem código no corpo"
+    },
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app",
+    "bundle": {
+      "mainJsBefore": "main-DrNAlhBy.js, 100.538 bytes (34,20 kB com gzip), na base 76dd547",
+      "mainJsAfter": "main-BVOmPW6K.js, 113.562 bytes (38,36 kB com gzip); antes dos ajustes da leitura independente, main-BDi7fkac.js, 113.448 bytes (38,29 kB com gzip)",
+      "mainJsGrowth": "13.024 bytes (4,16 kB com gzip)",
+      "municipiosAsset": "municipios-data-CB2_uCGs.json, 140.642 bytes (49,90 kB com gzip), arquivo à parte, baixado com fetch só quando um formulário com estado escolhido aparece",
+      "myProfileJs": "myProfile-CqDekojE.js, 10.658 bytes (10,65 kB antes, 10,66 kB depois)",
+      "comoFuncionaHtml": "3,64 kB antes, 3,70 kB depois",
+      "mainCss": "17.583 bytes, igual",
+      "siteMenuCss": "25,26 kB antes, 26.284 bytes (26,28 kB) depois",
+      "checked": "conferido no build final, nome por nome: nenhum HTML cita o arquivo de municípios; o pacote principal não leva nenhum nome de município, só o endereço do arquivo; fora do principal, 27 palavras iguais a nomes de município aparecem em profile-view-*.js e em creditos.html, vindas dos textos das cartas e dos créditos, que o estágio não mudou (profile-view tem o mesmo tamanho na base e no build final: 51,60 kB)"
+    },
+    "e2e": {
+      "against": "vite preview em 127.0.0.1:4173 servindo o build final (main-BVOmPW6K.js), API simulada; as simulações conferem o corpo do cadastro e da atualização com as regras e a lista de shared/; a rota de atualização que falta é respondida como o servidor responde, 404 com uma página, sem código",
+      "ranHow": "as cinco suítes em Chromium e as cinco em WebKit, as duas filas ao mesmo tempo, depois dos ajustes da leitura independente; todas saíram com código 0",
+      "chromium": { "photo-duel": 34, "social": 15, "photo-survey": 46, "site-shell": 68, "client-error-report": "passou" },
+      "webkit": { "photo-duel": 34, "social": 15, "photo-survey": 46, "site-shell": 68, "client-error-report": "passou" },
+      "before": { "photo-duel": 26, "social": 14, "photo-survey": 46, "site-shell": 67 },
+      "added": "oito em photo-duel.mjs: cadastro novo com a cidade (parada sem estado, digitar sem acento e escolher, texto fora da lista, trocar o estado limpa, corpo com o código e a versão nova); o campo em 360×640 e 390×844 com toque; a lista de municípios que não chega (sem rede, erro do servidor, outra página no lugar) e a nova tentativa; cadastro por atualizar, uma vez só, com o duelo do lote já sorteado e sem novo sorteio; retomada no meio do lote; resultado e navegação livres; servidor de antes (sorteio sem registration) e servidor sem a rota de atualização; as recusas da atualização. Um em site-shell.mjs: atualização com sessão vencida e saída da conta. Um em social.mjs: pesquisa criada com o cadastro por atualizar.",
+      "changed": "os cenários de cadastro de photo-survey.mjs e site-shell.mjs passaram a escolher a cidade e a conferir o corpo com city e a versão nova",
+      "changedByReview": "a contagem não mudou; dentro de cenários que já existiam: em photo-duel.mjs, as recusas da atualização ganharam o 404 com código (a pessoa fica na tela, com o aviso de erro); em site-shell.mjs, 'Como funciona' confere a nota nova e que a página cabe sem rolar em 390×844 e 360×640, e 'Meu perfil' desligado confere a frase 'Em público, ninguém vê as suas escolhas. …'"
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, banco polimatch88_test apagado e recriado vazio depois dos ajustes da leitura independente",
+      "order": "test:integration primeiro, depois test:photo-survey, test:registration, test:profile e test:social",
+      "passedWithFinalCode": ["test:integration", "test:photo-survey", "test:registration", "test:profile", "test:social"],
+      "registrationSmokeCovers": "cadastro novo com cidade; cidade de outro estado recusada; cadastro do aplicativo de antes (versão anterior, sem cidade) aceito; atualização que grava cidade e versão e deixa o histórico com os dois aceites, uma vez só por versão; atualização sem cadastro recusada; cadastro posto direto na tabela com a versão de antes e sem registro no histórico, atualizado sem nova instalação: o histórico fica com os dois aceites, o antigo com a hora da linha; cadastro de antes da migração com o aceite preenchido; a migração repetida sem duplicar o histórico; a sequência do histórico: a instalação que acha um aceite por preencher gasta um número, a que não acha nada não gasta nenhum, e duas instalações sobre dois cadastros param em 2",
+      "notRun": "os demais smokes do back-shared.yml (test:abuse, test:resilience e outros) e o ensaio de backup ficam para o CI"
+    },
+    "simulation": "node stages/85_duelo_esperto/references/simulacao.mjs, rodada de novo depois dos ajustes: primeira linha de resultado '71 duelos (95% até 75, máximo 78) · erro 0.00'",
+    "screenshots": "fora do repositório, com API simulada, em Chromium, da rodada final do E2E: o cadastro com a lista de cidades aberta, o cadastro preenchido e a tela de atualização, cada um em 360×640 e 390×844; só quem construiu as olhou"
+  },
+  "independentReview": {
+    "by": "não foi feita por quem construiu; os pedidos chegaram pela coordenação",
+    "mustFix": "nenhum",
+    "findings": [
+      {
+        "finding": "a atualização podia deixar o aceite antigo fora do histórico: linha escrita por um servidor de antes depois da migração e atualizada antes da instalação seguinte",
+        "done": "updateRegistration lê também consented_at e grava no histórico o aceite que a linha tinha, com a versão e a hora dela, antes do UPDATE (back/src/registration-store.js); teste de unidade e caso novo no smoke"
+      },
+      {
+        "finding": "o preenchimento do histórico gastava um número da sequência por cadastro a cada instalação",
+        "done": "WHERE NOT EXISTS na seleção, com o ON CONFLICT mantido; o smoke confere a sequência; o teste de unidade confere o texto do comando"
+      },
+      {
+        "finding": "textos que contradiziam o aceite novo",
+        "done": "app/como-funciona.html: a nota passou ao texto dado pela coordenação; app/src/my-profile-page.js: 'Ninguém vê as suas escolhas.' passou a 'Em público, ninguém vê as suas escolhas.'; teste de unidade e conferências no E2E; as outras frases de app/ sobre quem vê as escolhas foram lidas e ficaram como estão (lista no HANDOFF)"
+      },
+      {
+        "finding": "qualquer 404 da atualização fazia a pessoa seguir para o duelo",
+        "done": "só o 404 sem código segue (registrationUpdateRefusal, em app/src/registration-view.js); teste no servidor de que rota que não existe responde 404 sem código; as simulações do E2E passaram a responder como o servidor responde"
+      },
+      {
+        "finding": "'olho d agua' não achava nada",
+        "done": "shared/city-search.js (typedKey): no texto digitado, um 'd' sozinho antes de outra palavra junta-se a ela; cityKey não mudou; dois testes novos"
+      }
+    ],
+    "leftAsIs": [
+      "a rota de atualização sem limite de tentativas próprio (decisão da coordenação)",
+      "o ALTER TABLE … ADD COLUMN IF NOT EXISTS a cada instalação (decisão da coordenação)",
+      "as duas frases de app/src/social-view.js sobre o ranking público (pedido da coordenação)",
+      "as outras frases de app/ sobre quem vê as escolhas: nenhuma contradiz o aceite com clareza; ficam para o Stefan rever"
+    ]
+  },
+  "differencesFromContext": [
+    "AGENTS.md não foi editado por quem construiu: a linha do ICM 88 já entrou no primeiro commit do branch",
+    "cpf_consent_events e city_code têm restrições além das colunas do contrato 5 (chave para player_identities, CHECK de versão não vazia, CHECK de 7 dígitos)",
+    "a orientação da construção falava em import() para a lista; foi fetch de um arquivo de dados: no Chromium um import() que falhou não é buscado de novo, e 'Tentar de novo' nunca daria certo",
+    "o que era diferença e a coordenação pôs no CONTEXT.md e na decisão 0017 depois da leitura independente: a lista como arquivo de dados (contrato 2), o registration no sorteio do lote (escopo), um registro por versão no histórico (contrato 5), a tela de atualização na retomada sem toque e o servidor de antes sem a rota (contrato 9), os textos em volta (contrato 10)"
+  ],
+  "knownLimits": [
+    "sem a lista de municípios o cadastro novo não fecha: o envio é recusado até a lista chegar",
+    "quem está com o aplicativo em cache segue respondendo sem atualizar (regra 3 do estágio)",
+    "trocar de cidade depois de atualizado não existe",
+    "a lista é a de 05/12/2026; quando o arquivo mudar, uma página aberta antes da publicação pede o nome antigo e só resolve recarregando",
+    "a sessão que já passou pela atualização fica marcada só na página: com um servidor que pede a atualização e não tem a rota, a tela volta depois de recarregar",
+    "a busca é pelo começo da palavra, sem tolerar erro de digitação; o espaço no lugar do apóstrofo só vale para o 'd': 'sant ana' não acha 'Sant'Ana do Livramento' ('santana' e 'sant'ana' acham)",
+    "corpo inválido responde 400 antes de a sessão ser conferida, como no cadastro",
+    "a cidade é declarada, ninguém confere",
+    "o banco em memória de back/test-support/photo-survey-memory-db.js não roda a instalação do cadastro: o preenchimento do histórico só é exercitado de verdade no smoke"
+  ],
+  "notVerified": [
+    "celular de verdade (toque na sugestão, a lista com o teclado aberto)",
+    "botão real do Google",
+    "qualquer coisa em produção",
+    "servidor de antes e aplicativo de antes de verdade (os dois são simulados)",
+    "a migração em banco de produção ou em cópia dele",
+    "a imagem Docker e o nginx servindo o arquivo de municípios (só o vite preview; a configuração do nginx foi lida, não exercitada)",
+    "o E2E no Linux do CI, onde a letra é outra",
+    "leitor de tela de verdade",
+    "test:abuse, test:resilience, os demais smokes do CI e o ensaio de backup",
+    "a lista do IBGE contra outra fonte",
+    "os ajustes da leitura independente não passaram por uma segunda leitura independente"
+  ]
+}

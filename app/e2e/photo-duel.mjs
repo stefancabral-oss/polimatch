@@ -68,10 +68,42 @@
  *  23. A faixa que sai e volta (janela em que não cabe, janela baixa, aviso
  *      na tela) acha a fila onde a pessoa deixou.
  *  24. Um erro no código da faixa não para o duelo.
- *  25. Pesquisa de looks (ICM 91, #378): a entrada com a observação "Fotos
- *      feitas com IA." e sem link de créditos, o duelo com duas fotos
- *      inteiras (sem moldura), seis duelos por lote, e o resultado com o
- *      nome da roupa em texto, em 360×640 e 390×844.
+ *
+ * Cidade no cadastro e aceite novo (ICM 88, #377, decisão 0017). O servidor
+ * simulado tem o cadastro (`POST /api/registration`), a atualização
+ * (`POST /api/registration/update`) e `registration` na resposta do sorteio;
+ * os dois corpos são conferidos pelas regras de shared/registration.js, com
+ * a lista de municípios de shared/municipios.js. `before88` o faz responder
+ * como a API de antes.
+ *  25. Cadastro novo com a cidade: o campo fica parado sem estado e a lista
+ *      de municípios só é baixada quando o estado é escolhido; digitar sem
+ *      acento e escolher; texto fora da lista não vale; o nome inteiro
+ *      escrito sem tocar na lista vale; trocar o estado limpa a cidade; setas,
+ *      Enter e Esc; o corpo leva o código do município e a versão nova.
+ *  26. O campo da cidade em 360×640 e 390×844: a lista abre embaixo do campo,
+ *      à vista, sem a tela rolar para o lado; o toque numa sugestão escolhe.
+ *  27. A lista de municípios que não chega: aviso curto com "Tentar de novo",
+ *      o resto do formulário segue funcionando, e a nova tentativa traz a
+ *      lista.
+ *  28. Cadastro por atualizar: no lugar do duelo, a tela de atualização, uma
+ *      vez só; gravada, o duelo do lote que já estava sorteado, sem novo
+ *      sorteio. Cabe em 360×640 e 390×844.
+ *  29. Retomada: recarregar no meio do lote com o cadastro por atualizar
+ *      mostra a atualização e, gravada, volta ao mesmo duelo, com as escolhas.
+ *  30. Ver o resultado e navegar seguem livres: a atualização só aparece no
+ *      toque em "Continuar votando", e depois dela vem o lote novo.
+ *  31. Servidor de antes (sorteio sem `registration`): sem tela de
+ *      atualização. Servidor que pede a atualização e não tem a rota: a
+ *      pessoa segue para o duelo.
+ *  32. Recusas da atualização: sem rede, erro do servidor, limite, cidade
+ *      recusada e conta sem cadastro, cada uma com o seu texto; o que estava
+ *      preenchido fica.
+ *
+ * Pesquisa de looks (ICM 91, #378).
+ *  33. A entrada com a observação "Fotos feitas com IA." e sem link de
+ *      créditos, o duelo com duas fotos inteiras (sem moldura), seis duelos
+ *      por lote, e o resultado com o nome da roupa em texto, em 360×640 e
+ *      390×844.
  *
  * `POLIMATCH_E2E_SHOTS=<pasta>` grava capturas das telas principais.
  */
@@ -95,6 +127,9 @@ import {
   totalPairCount,
   validateBracket,
 } from "../../shared/photo-survey.js";
+import { searchCities } from "../../shared/city-search.js";
+import { citiesOfState, isCityOfState } from "../../shared/municipios.js";
+import { CONSENT_TEXT, CONSENT_VERSION, validateRegistration, validateRegistrationUpdate } from "../../shared/registration.js";
 import { validateSuggestionTap } from "../../shared/social.js";
 import CLOTHES_CARDS from "../src/clothes-cards.json" with { type: "json" };
 import ARTS from "../src/political-chromas.json" with { type: "json" };
@@ -163,6 +198,28 @@ function createServer() {
     tapFailure: null,
     // Os toques gravados, como a API guardaria: { key, fromSurveyId, … }.
     storedTaps: [],
+    // Cadastro (ICM 88, #377). Contas sem cadastro: o sorteio recusa.
+    unregistered: new Set(),
+    // Contas com o cadastro por atualizar: a chave e o estado que informaram.
+    outdated: new Map(),
+    // A API de antes da ICM 88: o sorteio vem sem `registration` e a rota de
+    // atualização não existe.
+    before88: false,
+    // A rota de atualização não existe, mas o sorteio pede a atualização.
+    updateMissing: false,
+    // O servidor segue dizendo que falta atualizar, mesmo depois de gravar.
+    stuckOutdated: false,
+    // Recusas programadas da atualização: "abort" derruba a rede; um objeto
+    // é { status, code, field }.
+    failUpdate: [],
+    // A atualização que o servidor segura antes de responder: { promise }.
+    updateHold: null,
+    registrations() {
+      return server.calls("POST", /^\/api\/registration$/).map((request) => request.body);
+    },
+    updates() {
+      return server.calls("POST", /^\/api\/registration\/update$/).map((request) => request.body);
+    },
     taps() {
       return server.calls("POST", /^\/api\/social\/suggestion-taps$/);
     },
@@ -224,6 +281,12 @@ function createServer() {
       lastAnswered: last ? { round: last.round, response: last.response } : null,
     };
   };
+  // Como no servidor (ICM 88): só o sorteio diz se o cadastro está em dia e,
+  // quando não está, o estado informado. Nada da cidade e nada do CPF.
+  const registrationView = (key) => {
+    if (server.before88) return {};
+    return { registration: server.outdated.has(key) ? { current: false, state: server.outdated.get(key) } : { current: true } };
+  };
   server.handler = async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -237,6 +300,39 @@ function createServer() {
     }
     server.requests.push({ method, pathname, key, body });
     const send = (status, json) => route.fulfill({ status, json, headers: status === 429 ? { "Retry-After": "30" } : {} });
+    // Cadastro e atualização (ICM 88): os corpos conferidos pelas regras
+    // compartilhadas, como no servidor.
+    const refuse = (checked) => send(400, { error: "cadastro inválido", code: checked.code, current: { field: checked.field } });
+    if (pathname === "/api/registration" && method === "POST") {
+      if (!key.startsWith("pms_")) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
+      const checked = validateRegistration(body, { isCityOfState });
+      if (!checked.ok) return refuse(checked);
+      server.unregistered.delete(key);
+      return send(200, { registered: true, status: "created", registeredAt: new Date().toISOString() });
+    }
+    if (pathname === "/api/registration/update" && method === "POST") {
+      // O servidor de antes não tem a rota. Responde como o Express responde
+      // quando nenhuma rota casa: 404 com uma página, sem código.
+      if (server.before88 || server.updateMissing) {
+        return route.fulfill({ status: 404, contentType: "text/html; charset=utf-8", body: "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot POST /api/registration/update</pre>\n</body>\n</html>\n" });
+      }
+      if (server.updateHold) {
+        const hold = server.updateHold;
+        server.updateHold = null;
+        await hold.promise;
+      }
+      if (server.failUpdate.length) {
+        const failure = server.failUpdate.shift();
+        if (failure === "abort") return route.abort("connectionreset");
+        return send(failure.status, { error: "recusa simulada", code: failure.code, ...(failure.field ? { current: { field: failure.field } } : {}), ...(failure.status === 429 ? { retryAfterSeconds: 30 } : {}) });
+      }
+      if (!key.startsWith("pms_")) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
+      if (server.unregistered.has(key)) return send(403, { error: "cadastro com CPF obrigatório para responder", code: "CPF_REGISTRATION_REQUIRED" });
+      const checked = validateRegistrationUpdate(body, { isCityOfState });
+      if (!checked.ok) return refuse(checked);
+      if (!server.stuckOutdated) server.outdated.delete(key);
+      return send(200, { updated: true });
+    }
     if (pathname === "/api/me/profile" && method === "GET") {
       const firstPlaces = PHOTO_SURVEYS
         .map((survey) => ({ surveyId: survey.id, cardId: personalRanking(survey, answered(server.roundsOf(key, survey)))[0]?.cardId }))
@@ -270,6 +366,7 @@ function createServer() {
     if (!survey) return send(404, { error: "rota não simulada", code: "NOT_FOUND" });
     if (!action && method === "GET") return send(200, { ...publicPhotoSurvey(survey, new Date()), ...(server.closed.has(survey.id) ? { status: "closed" } : {}) });
     if (!key.startsWith("pms_")) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
+    if (server.unregistered.has(key)) return send(403, { error: "cadastro com CPF obrigatório para responder", code: "CPF_REGISTRATION_REQUIRED" });
     const slot = `${survey.id}:${key}`;
     const rounds = server.rounds.get(slot) || [];
     if (action === "result" && method === "GET") {
@@ -291,7 +388,7 @@ function createServer() {
         const hold = server.staleDraw;
         server.staleDraw = null;
         await hold.promise;
-        return send(200, view);
+        return send(200, { ...view, ...registrationView(key) });
       }
       if (!last) {
         server.rounds.set(slot, [{ round: 1, shownIds: drawCards(survey, (limit) => randomInt(limit)), response: null }]);
@@ -301,7 +398,7 @@ function createServer() {
         if (shownIds.length) server.rounds.set(slot, [...rounds, { round: last.round + 1, shownIds, response: null }]);
       }
       const current = server.rounds.get(slot);
-      return send(200, roundView(survey, current, current.at(-1)));
+      return send(200, { ...roundView(survey, current, current.at(-1)), ...registrationView(key) });
     }
     if (action === "response" && method === "POST") {
       if (server.responseHold) {
@@ -341,8 +438,8 @@ const browser = await browserType.launch();
 const contexts = [];
 const pageErrors = [];
 
-async function newContext(server, { width = 390, height = 844, mix = null } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
+async function newContext(server, { width = 390, height = 844, mix = null, touch = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block", hasTouch: touch });
   contexts.push(context);
   await context.addInitScript(([name, key, mixName, mixValue]) => {
     if (!localStorage.getItem(name)) localStorage.setItem(name, key);
@@ -368,12 +465,76 @@ const cardIds = (page) => page.locator(".ps-grid--duel button[data-card]").evalu
 const act = (page, action) => page.locator(`.ps-actions [data-action="${action}"]`);
 const hint = (page) => page.locator(".ps-hint").first().innerText();
 const fits = (page) => page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth);
-const shot = async (page, name) => {
+const shot = async (page, name, { full = false } = {}) => {
   if (!shotsDir || browserName !== "chromium") return;
   // As fotos aparecem com uma transição curta: a captura espera ela acabar.
   await page.waitForTimeout(350);
-  await page.screenshot({ path: `${shotsDir}/${name}.png` });
+  await page.screenshot({ path: `${shotsDir}/${name}.png`, fullPage: full });
 };
+
+// Cadastro e atualização (ICM 88, #377). O CPF é o número de teste de sempre
+// dos roteiros: só fecha os dígitos, não é de ninguém.
+const VALID_CPF = "529.982.247-25";
+const FORM_NOTE = "Não guardamos o número do CPF, só um código gerado a partir dele, para reconhecer um CPF repetido. Em público só aparece o resultado somado; a sua escolha só aparece no perfil que você ligar.";
+const formNotice = (page) => page.locator("#ps-notice:not([hidden])");
+const cityInput = (page) => page.locator("#ps-city");
+const cityStatus = (page, status) => page.locator(`[data-city-field][data-status="${status}"]`).waitFor({ timeout: 15000 });
+/** Espera a lista de municípios chegar: o campo da cidade deixa de estar parado. */
+const cityReady = async (page) => {
+  await cityStatus(page, "ready");
+  await page.locator("#ps-city:not([disabled])").waitFor();
+};
+/** Os nomes na lista aberta de sugestões, na ordem; lista fechada, nenhum. */
+const cityOptions = (page) => page.locator("#ps-city-list:not([hidden]) [role=option]").allInnerTexts();
+const cityOption = (page, name) => page.locator("#ps-city-list").getByRole("option", { name, exact: true });
+// A linha de aviso do campo: fica sempre na tela, vazia quando não há o que dizer.
+// Sem os espaços das pontas: o WebKit devolve uma quebra de linha depois do botão.
+const cityHint = async (page) => (await page.locator("#ps-city-hint").innerText()).trim();
+/** O que a busca compartilhada sugere para o que foi digitado: os nomes, na ordem. */
+const suggested = (state, typed) => searchCities(citiesOfState(state), typed).map((city) => city.name);
+const codeOf = (state, name) => citiesOfState(state).find((city) => city.name === name).code;
+const focusedId = (page) => page.evaluate(() => document.activeElement?.id || document.activeElement?.dataset?.action || "");
+const sideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+/** Digita o começo do nome e escolhe a cidade na lista, com o toque. */
+async function pickCity(page, typed, name) {
+  await cityReady(page);
+  await cityInput(page).fill(typed);
+  await cityOption(page, name).click();
+  assert.equal(await cityInput(page).inputValue(), name);
+}
+/** O endereço do arquivo da lista de municípios, como o pacote o publica. */
+const CITY_LIST_FILE = /\/assets\/municipios-data-[^/]+\.json$/;
+/** Os pedidos do arquivo da lista de municípios feitos pelas páginas do contexto. */
+function watchCityList(context) {
+  const urls = [];
+  context.on("request", (request) => {
+    if (CITY_LIST_FILE.test(new URL(request.url()).pathname)) urls.push(request.url());
+  });
+  return urls;
+}
+/** Abre a pesquisa com uma conta sem cadastro e para no formulário. */
+async function openForm(server, options) {
+  server.unregistered.add(KEY);
+  const page = await open(await newContext(server, options));
+  await begin(page);
+  await step(page, "Cadastro");
+  return page;
+}
+/** Preenche o CPF, a idade e o gênero do formulário de cadastro. */
+async function fillPerson(page) {
+  await page.locator("#ps-cpf").fill(VALID_CPF);
+  await page.getByRole("button", { name: "25 a 34" }).click();
+  await page.getByRole("button", { name: "Prefiro não dizer" }).click();
+}
+/** Abre a pesquisa com o cadastro por atualizar e para na tela de atualização. */
+async function openUpdate(server, state, options) {
+  server.outdated.set(KEY, state);
+  const page = await open(await newContext(server, options));
+  await begin(page);
+  await step(page, "Atualização do cadastro");
+  return page;
+}
+const updateButton = (page) => page.locator('#ps-update button[type="submit"]');
 
 // A faixa "A seguir" (ICM 87): os ids na ordem, e a espera até ela ter itens.
 const stripIds = (page) => page.locator("nav.ps-next a[data-next]").evaluateAll((links) => links.map((link) => link.dataset.next));
@@ -510,7 +671,10 @@ async function finishBatch(page, { from = 1, total = DUELS, to = total, round = 
 
 let currentScenario = "";
 let failures = 0;
+// Fora do CI, `POLIMATCH_E2E_ONLY` roda só os cenários com esse trecho no nome.
+const only = process.env.CI ? "" : process.env.POLIMATCH_E2E_ONLY || "";
 async function scenario(name, run) {
+  if (only && !name.includes(only)) return;
   currentScenario = name;
   const before = pageErrors.length;
   try {
@@ -2039,6 +2203,504 @@ try {
     assert.equal(await page.evaluate(() => window.__errosDaFaixa), 1, "a faixa fica fora até a próxima abertura da pesquisa, sem tentar de novo a cada duelo");
     assert.equal(await page.locator(".ps-next").count(), 0);
     assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
+  });
+
+  // Cidade no cadastro e aceite novo (ICM 88, #377) ---------------------------
+
+  await scenario("cadastro novo com a cidade: parada sem estado, digitar sem acento e escolher, texto fora da lista não vale, trocar o estado limpa a cidade, e o corpo leva o código do município e a versão nova do aceite", async () => {
+    const server = createServer();
+    server.unregistered.add(KEY);
+    const context = await newContext(server);
+    const listRequests = watchCityList(context);
+    const page = await open(context);
+    await begin(page);
+    await step(page, "Cadastro");
+    const submit = page.locator('#ps-register button[type="submit"]');
+    // O texto do aceite é o da versão nova, e a nota embaixo dele é a nova.
+    assert.equal(await page.locator(".ps-consent span").innerText(), CONSENT_TEXT);
+    assert.match(CONSENT_TEXT, /meu estado e minha cidade\. O resultado das pesquisas mostra esses dados somados\. A equipe do PoliMatch pode analisá-los por pessoa, com o meu nome\.$/);
+    assert.equal(await page.locator(".ps-form-note").innerText(), FORM_NOTE);
+    // A cidade vem depois do estado e antes do aceite.
+    assert.deepEqual(await page.locator("#ps-register :is(#ps-cpf, #ps-state, #ps-city, #ps-consent)").evaluateAll((nodes) => nodes.map((node) => node.id)), ["ps-cpf", "ps-state", "ps-city", "ps-consent"]);
+    // Sem estado, o campo da cidade fica parado e a lista de municípios não é baixada.
+    assert.equal(await cityInput(page).isDisabled(), true);
+    assert.equal(await cityInput(page).getAttribute("placeholder"), "Escolha o estado primeiro");
+    await fillPerson(page);
+    await page.locator("#ps-consent").check();
+    await page.waitForTimeout(300);
+    assert.deepEqual(listRequests, [], "sem estado escolhido, a lista de municípios não é baixada");
+    await submit.click();
+    assert.equal(await formNotice(page).innerText(), "Escolha o estado.");
+
+    await page.locator("#ps-state").selectOption("SP");
+    await cityReady(page);
+    assert.equal(listRequests.length, 1, "a lista chega quando o estado é escolhido");
+    assert.equal(await cityInput(page).getAttribute("placeholder"), "Digite o começo do nome");
+    assert.equal(await formNotice(page).count(), 0, "mexer no formulário tira o aviso da tentativa anterior");
+    assert.equal(await page.locator("#ps-cpf").inputValue(), VALID_CPF, "a chegada da lista não redesenha o resto do formulário");
+    assert.equal(await page.locator("#ps-consent").isChecked(), true);
+
+    // Digitar sem acento: as sugestões são as da busca compartilhada, no máximo oito, com a primeira marcada.
+    await cityInput(page).click();
+    await cityInput(page).pressSequentially("sao jo");
+    const found = suggested("SP", "sao jo");
+    assert.equal(found.length, 8);
+    assert.ok(found.every((name) => /^São Jo/.test(name)), "com acento na lista, sem acento na digitação");
+    assert.deepEqual(await cityOptions(page), found);
+    assert.equal(await cityInput(page).getAttribute("aria-expanded"), "true");
+    assert.equal(await cityInput(page).getAttribute("aria-activedescendant"), "ps-city-list-0");
+    assert.deepEqual(await page.locator('#ps-city-list [role=option][aria-selected="true"]').allInnerTexts(), [found[0]]);
+    // As setas andam pela lista e dão a volta; Esc fecha sem apagar o texto e sem sair da tela.
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await cityInput(page).getAttribute("aria-activedescendant"), "ps-city-list-1");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    assert.equal(await cityInput(page).getAttribute("aria-activedescendant"), "ps-city-list-7");
+    assert.deepEqual(await page.locator('#ps-city-list [role=option][aria-selected="true"]').allInnerTexts(), [found[7]]);
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await cityOptions(page), []);
+    assert.equal(await cityInput(page).getAttribute("aria-expanded"), "false");
+    assert.equal(await cityInput(page).getAttribute("aria-activedescendant"), null);
+    assert.equal(await cityInput(page).inputValue(), "sao jo");
+    assert.equal(await page.locator("#ps-step").evaluate((node) => node.textContent), "Cadastro");
+
+    // Só o começo do nome não é cidade: sair do campo deixa o aviso nele, e o envio é recusado no aparelho.
+    await cityInput(page).fill("sao pau");
+    assert.ok((await cityOptions(page)).includes("São Paulo"));
+    const buttonTop = async () => Math.round((await submit.evaluate((node) => node.getBoundingClientRect().top + window.scrollY)) * 10) / 10;
+    const topBefore = await buttonTop();
+    await page.keyboard.press("Tab");
+    assert.deepEqual(await cityOptions(page), [], "sair do campo fecha a lista");
+    assert.equal(await cityHint(page), "Escolha a cidade na lista.");
+    assert.equal(await cityInput(page).inputValue(), "sao pau");
+    // O aviso do campo não empurra o botão: o toque em "Concluir" com o campo em foco acha o botão no lugar.
+    assert.equal(await buttonTop(), topBefore, "o aviso do campo não muda o botão de lugar");
+    await submit.click();
+    assert.equal(await formNotice(page).innerText(), "Escolha a sua cidade na lista.");
+    assert.equal(await focusedId(page), "ps-city", "o foco vai para o campo citado");
+    assert.equal(await cityInput(page).getAttribute("aria-invalid"), "true");
+    assert.equal(await cityInput(page).getAttribute("aria-describedby"), "ps-notice");
+    assert.deepEqual(server.registrations(), [], "texto que não é da lista não vai ao servidor");
+    // Um nome que não existe no estado: o campo diz, e digitar tira o aviso da tela.
+    await cityInput(page).fill("xyzw");
+    assert.deepEqual(await cityOptions(page), []);
+    assert.equal(await cityHint(page), "Nenhuma cidade com esse nome neste estado.");
+    assert.equal(await formNotice(page).count(), 0);
+    assert.equal(await cityInput(page).getAttribute("aria-invalid"), null);
+
+    // Escolher com o teclado: Enter escolhe a cidade marcada e não envia o formulário.
+    await cityInput(page).fill("sao paulo");
+    assert.deepEqual(await cityOptions(page), ["São Paulo"]);
+    await page.keyboard.press("Enter");
+    assert.equal(await cityInput(page).inputValue(), "São Paulo");
+    assert.deepEqual(await cityOptions(page), []);
+    assert.equal(await cityInput(page).getAttribute("aria-expanded"), "false");
+    assert.equal(await cityHint(page), "");
+    await page.waitForTimeout(200);
+    assert.deepEqual(server.registrations(), [], "Enter na lista escolhe a cidade, não envia o formulário");
+    assert.equal(await page.locator("#ps-step").evaluate((node) => node.textContent), "Cadastro");
+
+    // Trocar o estado limpa a cidade, sem baixar a lista de novo: a de antes não segue com o estado novo.
+    await page.locator("#ps-state").selectOption("RJ");
+    assert.equal(await cityInput(page).inputValue(), "");
+    assert.equal(await cityInput(page).isEnabled(), true);
+    assert.equal(listRequests.length, 1, "a lista de municípios é baixada uma vez só");
+    await submit.click();
+    assert.equal(await formNotice(page).innerText(), "Escolha a sua cidade na lista.");
+    assert.deepEqual(server.registrations(), []);
+    // A cidade de antes não é deste estado.
+    await cityInput(page).fill("sao paulo");
+    assert.deepEqual(await cityOptions(page), []);
+    assert.equal(await cityHint(page), "Nenhuma cidade com esse nome neste estado.");
+    // O nome inteiro escrito sem tocar na lista vale como escolha, em qualquer caixa.
+    await cityInput(page).fill("RIO DE JANEIRO");
+    assert.deepEqual(await cityOptions(page), ["Rio de Janeiro"]);
+    await submit.click();
+    await step(page, duelStep(1));
+    await ready(page);
+    assert.deepEqual(server.registrations(), [{
+      cpf: VALID_CPF, ageRange: "25-34", gender: "nao-informado", state: "RJ", city: 3304557, consent: true, consentVersion: "2026-12-05",
+    }]);
+    assert.equal(CONSENT_VERSION, "2026-12-05");
+    assert.deepEqual(server.updates(), [], "quem acabou de se cadastrar não passa pela atualização");
+    // Nem o CPF nem a cidade ficam no aparelho ou no endereço.
+    const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, document.cookie]));
+    assert.doesNotMatch(kept, /52998224725|529\.982\.247|3304557|Rio de Janeiro/);
+    assert.ok(server.requests.every((request) => !/3304557/.test(request.pathname)), "a cidade só viaja no corpo do pedido de cadastro");
+  });
+
+  await scenario("o campo da cidade em 360×640 e 390×844: a lista abre embaixo do campo, à vista, sem a tela rolar para o lado, e o toque numa sugestão escolhe", async () => {
+    for (const [width, height] of [[360, 640], [390, 844]]) {
+      const label = `${width}×${height}`;
+      const server = createServer();
+      const page = await openForm(server, { width, height, touch: true });
+      assert.equal(await sideScroll(page), false, `${label}: o formulário rola para o lado`);
+      await fillPerson(page);
+      await page.locator("#ps-state").selectOption("MG");
+      await cityReady(page);
+      // Campo com letra de 16 px ou mais: menor que isso, o iPhone aproxima a tela ao focar.
+      assert.ok(await cityInput(page).evaluate((node) => parseFloat(getComputedStyle(node).fontSize)) >= 16, `${label}: letra do campo da cidade`);
+      await cityInput(page).tap();
+      await cityInput(page).pressSequentially("sao jo");
+      const found = suggested("MG", "sao jo");
+      assert.deepEqual(await cityOptions(page), found);
+      assert.equal(found.length, 8);
+      const boxes = await page.evaluate(() => {
+        const rect = (selector) => {
+          const box = document.querySelector(selector).getBoundingClientRect();
+          return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, height: box.height };
+        };
+        const tabbar = document.querySelector("nav.pm-tabbar")?.getBoundingClientRect();
+        return {
+          label: rect('label[for="ps-city"]'),
+          input: rect("#ps-city"),
+          list: rect("#ps-city-list"),
+          options: [...document.querySelectorAll("#ps-city-list [role=option]")].map((node) => node.getBoundingClientRect().height),
+          floor: tabbar && tabbar.height > 0 ? tabbar.top : window.innerHeight,
+        };
+      });
+      assert.ok(boxes.list.top >= boxes.input.bottom - 1 && boxes.list.top <= boxes.input.bottom + 8, `${label}: a lista abre logo embaixo do campo (${boxes.input.bottom} → ${boxes.list.top})`);
+      assert.ok(boxes.label.top >= 0 && boxes.input.top >= 0, `${label}: o campo fica à vista com a lista aberta`);
+      assert.ok(boxes.list.bottom <= boxes.floor + 1, `${label}: a lista inteira fica à vista, acima do rodapé (${boxes.list.bottom} > ${boxes.floor})`);
+      assert.ok(boxes.list.left >= 0 && boxes.list.right <= width, `${label}: a lista cabe na largura`);
+      assert.ok(Math.abs(boxes.list.left - boxes.input.left) <= 1 && Math.abs(boxes.list.right - boxes.input.right) <= 1, `${label}: a lista tem a largura do campo`);
+      assert.ok(boxes.options.every((tall) => tall >= 44), `${label}: sugestão com menos de 44 px de altura`);
+      assert.equal(await sideScroll(page), false, `${label}: a lista aberta faz a tela rolar para o lado`);
+      await shot(page, `88-cadastro-lista-${width}x${height}`);
+      // O toque numa sugestão escolhe a cidade e fecha a lista.
+      await cityOption(page, found[3]).tap();
+      assert.equal(await cityInput(page).inputValue(), found[3]);
+      assert.deepEqual(await cityOptions(page), []);
+      assert.equal(await focusedId(page), "ps-city", "o toque na lista não tira o foco do campo");
+      await page.locator("#ps-consent").check();
+      assert.equal(await sideScroll(page), false);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await shot(page, `88-cadastro-preenchido-${width}x${height}`, { full: true });
+      // O botão de concluir fica inteiro na tela ao chegar ao fim do formulário.
+      const submit = page.locator('#ps-register button[type="submit"]');
+      await submit.scrollIntoViewIfNeeded();
+      const button = await submit.boundingBox();
+      assert.ok(button.y >= 0 && button.y + button.height <= height + 1, `${label}: o botão de concluir cabe na tela`);
+      await submit.click();
+      await step(page, duelStep(1));
+      assert.equal(server.registrations()[0].city, codeOf("MG", found[3]));
+      assert.equal(server.registrations()[0].state, "MG");
+    }
+  });
+
+  await scenario("a lista de municípios que não chega: aviso curto com Tentar de novo, o resto do formulário segue funcionando, e a nova tentativa traz a lista", async () => {
+    const server = createServer();
+    server.unregistered.add(KEY);
+    const context = await newContext(server);
+    // Três jeitos de a lista não chegar: a rede cai, o servidor responde erro,
+    // ou vem uma página no lugar do arquivo. Depois, a rede volta.
+    const attempts = [];
+    let failing = "rede";
+    await context.route(CITY_LIST_FILE, (route) => {
+      attempts.push(failing);
+      if (failing === "rede") return route.abort("connectionfailed");
+      if (failing === "erro") return route.fulfill({ status: 503, contentType: "text/plain", body: "indisponível" });
+      if (failing === "pagina") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Outra página</title>" });
+      return route.continue();
+    });
+    const page = await open(context);
+    await begin(page);
+    await step(page, "Cadastro");
+    const submit = page.locator('#ps-register button[type="submit"]');
+    await page.locator("#ps-state").selectOption("PE");
+    await cityStatus(page, "failed");
+    assert.equal(await cityInput(page).isDisabled(), true);
+    assert.equal(await cityInput(page).getAttribute("placeholder"), "Lista de cidades indisponível");
+    assert.match(await cityHint(page), /^Não foi possível carregar a lista de cidades\.\s+Tentar de novo$/);
+    assert.equal(await formNotice(page).count(), 0, "a falha fica no campo, sem aviso no topo da tela");
+    // O resto do formulário segue funcionando.
+    await fillPerson(page);
+    assert.equal(await page.locator("#ps-cpf").inputValue(), VALID_CPF);
+    assert.equal(await page.getByRole("button", { name: "25 a 34" }).getAttribute("aria-pressed"), "true");
+    await page.locator("#ps-consent").check();
+    // Trocar o estado pede a lista outra vez, e ela falha de novo (agora com erro do servidor).
+    failing = "erro";
+    await page.locator("#ps-state").selectOption("BA");
+    assert.equal(await page.locator("#ps-state").inputValue(), "BA");
+    await eventually(() => attempts.length === 2, "a troca de estado pede a lista outra vez");
+    await cityStatus(page, "failed");
+    // Sem a lista, o envio é recusado no aparelho e o foco vai para "Tentar de novo".
+    await submit.click();
+    assert.equal(await formNotice(page).innerText(), "Escolha a sua cidade na lista.");
+    assert.equal(await focusedId(page), "city-retry");
+    assert.deepEqual(server.registrations(), []);
+    assert.equal(await page.locator("#ps-cpf").inputValue(), VALID_CPF, "o que foi preenchido continua na tela");
+    assert.equal(attempts.length, 2, "o aviso redesenhado não pede a lista por conta própria");
+    // A nova tentativa que falha de novo (uma página no lugar do arquivo) deixa o mesmo aviso.
+    failing = "pagina";
+    await page.locator('[data-action="city-retry"]').click();
+    await eventually(() => attempts.length === 3, "Tentar de novo pede a lista outra vez");
+    await cityStatus(page, "failed");
+    assert.match(await cityHint(page), /^Não foi possível carregar a lista de cidades\.\s+Tentar de novo$/);
+    assert.equal(await focusedId(page), "city-retry", "o foco fica no botão de tentar de novo");
+    // A rede volta: a lista chega, o campo libera e recebe o foco.
+    failing = "";
+    await page.locator('[data-action="city-retry"]').click();
+    await cityReady(page);
+    assert.deepEqual(attempts, ["rede", "erro", "pagina", ""], "cada tentativa foi um pedido novo à rede");
+    assert.equal(await cityHint(page), "");
+    await page.waitForFunction(() => document.activeElement?.id === "ps-city");
+    await pickCity(page, "salv", "Salvador");
+    await submit.click();
+    await step(page, duelStep(1));
+    assert.equal(server.registrations().length, 1);
+    assert.equal(server.registrations()[0].city, codeOf("BA", "Salvador"));
+  });
+
+  await scenario("cadastro por atualizar: no lugar do duelo, a tela de atualização, uma vez só; gravada, o duelo do lote já sorteado, sem novo sorteio; cabe em 360×640 e 390×844", async () => {
+    for (const [width, height] of [[360, 640], [390, 844]]) {
+      const label = `${width}×${height}`;
+      const server = createServer();
+      // O servidor segue dizendo que falta atualizar: nem assim a tela volta.
+      server.stuckOutdated = true;
+      const context = await newContext(server, { width, height });
+      const listRequests = watchCityList(context);
+      server.outdated.set(KEY, "SP");
+      const page = await open(context);
+      await page.locator("#ps-action:not([disabled])", { hasText: "Começar" }).waitFor();
+      assert.deepEqual(server.draws(), [], "abrir a página não sorteia nem pergunta pelo cadastro");
+      await begin(page);
+      await step(page, "Atualização do cadastro");
+      assert.equal(await page.locator("#ps-title").innerText(), "Atualize seu cadastro");
+      assert.equal(await hint(page), "O PoliMatch passou a pedir a cidade e atualizou o texto de autorização.");
+      assert.equal(await page.locator(".ps-grid--duel, .ps-actions, #ps-cpf, .ps-chip, #ps-register").count(), 0, "sem duelo, e sem pedir de novo o CPF, a idade ou o gênero");
+      assert.equal(await page.locator("#ps-state").inputValue(), "SP", "o estado já vem com o que a pessoa informou");
+      assert.equal(await page.locator(".ps-consent span").innerText(), CONSENT_TEXT);
+      assert.equal(await page.locator("#ps-consent").isChecked(), false);
+      assert.equal(await updateButton(page).innerText(), "Continuar");
+      assert.equal(await page.getByRole("link", { name: "Voltar" }).getAttribute("href"), "./");
+      assert.equal(await page.getByRole("button", { name: /agora não/i }).count(), 0);
+      assert.equal(server.draws().length, 1);
+      assert.equal(server.roundsOf().length, 1, "o lote foi sorteado e espera a atualização");
+      const drawn = duelGroups(server.roundsOf()[0].shownIds);
+      // Com o estado já preenchido, a lista de municípios chega sem toque.
+      await cityReady(page);
+      assert.equal(listRequests.length, 1);
+      assert.equal(await sideScroll(page), false, `${label}: a atualização rola para o lado`);
+      const inside = await page.locator("#ps-title, #ps-state, #ps-city, .ps-consent, #ps-update .ps-btn").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()).every((box) => box.left >= -0.5 && box.right <= window.innerWidth + 0.5));
+      assert.equal(inside, true, `${label}: tudo cabe na largura`);
+      await shot(page, `88-atualizacao-${width}x${height}`, { full: true });
+      // "Continuar" e "Voltar" ficam inteiros na tela ao chegar ao fim, acima do rodapé.
+      await page.getByRole("link", { name: "Voltar" }).scrollIntoViewIfNeeded();
+      const reach = await page.evaluate(() => {
+        const bottom = (selector) => document.querySelector(selector).getBoundingClientRect().bottom;
+        const tabbar = document.querySelector("nav.pm-tabbar")?.getBoundingClientRect();
+        return { submit: bottom('#ps-update button[type="submit"]'), back: bottom("#ps-update a.ps-btn"), floor: tabbar && tabbar.height > 0 ? tabbar.top : window.innerHeight };
+      });
+      assert.ok(reach.submit <= reach.back && reach.back <= reach.floor + 1, `${label}: Continuar e Voltar à vista no fim da tela (${JSON.stringify(reach)})`);
+
+      // Sem cidade e sem aceite, a recusa é no aparelho.
+      await updateButton(page).click();
+      assert.equal(await formNotice(page).innerText(), "Escolha a sua cidade na lista.");
+      assert.equal(await focusedId(page), "ps-city");
+      await pickCity(page, "campin", "Campinas");
+      await updateButton(page).click();
+      assert.equal(await formNotice(page).innerText(), "Marque a autorização para continuar.");
+      assert.equal(await focusedId(page), "ps-consent");
+      assert.equal(await cityInput(page).inputValue(), "Campinas", "o que foi preenchido continua na tela");
+      assert.deepEqual(server.updates(), [], "nada incompleto vai ao servidor");
+      await page.locator("#ps-consent").check();
+      assert.equal(await formNotice(page).count(), 0);
+      await updateButton(page).click();
+
+      // Gravada, o duelo do lote que já estava sorteado, sem novo sorteio.
+      await step(page, duelStep(1));
+      await ready(page);
+      assert.deepEqual(server.updates(), [{ state: "SP", city: codeOf("SP", "Campinas"), consent: true, consentVersion: "2026-12-05" }]);
+      assert.equal(server.calls("POST", /^\/api\/registration\/update$/)[0].key, KEY);
+      assert.deepEqual(server.registrations(), [], "o CPF não é pedido de novo");
+      assert.equal(server.draws().length, 1, "depois de gravar, nenhum sorteio novo");
+      assert.equal(server.roundsOf().length, 1);
+      assert.deepEqual(await cardIds(page), drawn[0], "o duelo é o do lote que já estava sorteado");
+      assert.equal(await fits(page), true, `${label}: o duelo cabe na tela depois da atualização`);
+      // Uma vez só: o lote seguinte abre o duelo, mesmo com o servidor ainda dizendo que falta.
+      const picks = await finishBatch(page);
+      await step(page, duelStep(1, { round: 2 }));
+      await ready(page);
+      assert.deepEqual(server.bodies()[0].pickIds, picks);
+      assert.equal(server.updates().length, 1, "a atualização é pedida uma vez só");
+      assert.equal(await page.locator("#ps-update").count(), 0);
+      // A cidade não fica no aparelho nem no endereço.
+      const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, document.cookie]));
+      assert.doesNotMatch(kept, new RegExp(`${codeOf("SP", "Campinas")}|Campinas`));
+    }
+  });
+
+  await scenario("retomada com o cadastro por atualizar: recarregar no meio do lote mostra a atualização e, gravada, volta ao mesmo duelo, com as escolhas", async () => {
+    const server = createServer();
+    const page = await start(server);
+    const picks = [await tap(page, 0)];
+    await step(page, duelStep(2));
+    picks.push(await tap(page, 1));
+    await step(page, duelStep(3));
+    await ready(page);
+    const before = await cardIds(page);
+    assert.deepEqual(server.updates(), [], "com o cadastro em dia, nenhuma tela de atualização");
+    // O servidor passa a dizer que o cadastro é de antes da cidade.
+    server.outdated.set(KEY, "BA");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, "Atualização do cadastro");
+    assert.equal(await page.locator("#ps-state").inputValue(), "BA");
+    assert.equal(await page.locator(".ps-grid--duel").count(), 0);
+    assert.equal(server.draws().length, 2);
+    // A pessoa corrige o estado: a cidade é do estado novo.
+    await page.locator("#ps-state").selectOption("CE");
+    await pickCity(page, "fortal", "Fortaleza");
+    await page.locator("#ps-consent").check();
+    await updateButton(page).click();
+    await step(page, duelStep(3));
+    await ready(page);
+    assert.deepEqual(await cardIds(page), before, "o mesmo duelo de antes da recarga");
+    assert.deepEqual(server.updates(), [{ state: "CE", city: codeOf("CE", "Fortaleza"), consent: true, consentVersion: "2026-12-05" }]);
+    assert.equal(server.draws().length, 2, "a volta ao duelo não pede sorteio");
+    assert.equal(server.roundsOf().length, 1);
+    // "Voltar" continua desfazendo a escolha de antes da recarga.
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(2));
+    picks[1] = await tap(page, 0);
+    const rest = await finishBatch(page, { from: 3 });
+    await step(page, duelStep(1, { round: 2 }));
+    assert.deepEqual(server.bodies()[0].pickIds, [...picks, ...rest], "as escolhas de antes da atualização vão com o lote");
+    assert.equal(server.outdated.has(KEY), false);
+  });
+
+  await scenario("ver o resultado e navegar seguem livres com o cadastro por atualizar: a atualização só aparece em Continuar votando, e depois dela vem o lote novo", async () => {
+    const server = createServer();
+    const page = await start(server);
+    await finishBatch(page);
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    server.outdated.set(KEY, "MG");
+    // Abrir de novo, com um lote emitido e ainda não tocado, mostra o resultado.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await step(page, "Resultado");
+    assert.equal(await page.locator("#ps-update").count(), 0, "ver o resultado não pede a atualização");
+    assert.deepEqual(server.updates(), []);
+    // A capa também abre sem a tela.
+    await page.goto(appUrl, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector("#ps-step")?.textContent === "Pesquisas");
+    assert.equal(await page.locator("#ps-update").count(), 0, "navegar não pede a atualização");
+    await page.goto(urlOf(SURVEY), { waitUntil: "domcontentloaded" });
+    await step(page, "Resultado");
+    const drawsBefore = server.draws().length;
+    await page.locator('[data-action="continue"]').click();
+    await step(page, "Atualização do cadastro");
+    assert.equal(server.draws().length, drawsBefore + 1);
+    assert.equal(server.roundsOf().length, 2, "o pedido de continuar não emite outro lote além do que já esperava");
+    await pickCity(page, "uberl", "Uberlândia");
+    await page.locator("#ps-consent").check();
+    await updateButton(page).click();
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    assert.deepEqual(await cardIds(page), duelGroups(server.roundsOf()[1].shownIds)[0]);
+    assert.equal(server.draws().length, drawsBefore + 1);
+    assert.equal(server.updates().length, 1);
+  });
+
+  await scenario("servidor de antes (sorteio sem registration): sem tela de atualização; servidor que pede a atualização e não tem a rota: a pessoa segue para o duelo", async () => {
+    const old = createServer();
+    old.before88 = true;
+    old.outdated.set(KEY, "SP");
+    const page = await start(old);
+    assert.equal(await page.locator("#ps-update").count(), 0);
+    await finishBatch(page);
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    assert.deepEqual(old.updates(), [], "sem `registration` no sorteio, a página trata o cadastro como em dia");
+    assert.equal(old.bodies().length, 1);
+
+    const odd = createServer();
+    odd.updateMissing = true;
+    const second = await openUpdate(odd, "PR");
+    await pickCity(second, "curit", "Curitiba");
+    await second.locator("#ps-consent").check();
+    await updateButton(second).click();
+    await step(second, duelStep(1));
+    await ready(second);
+    assert.equal(odd.updates().length, 1);
+    assert.equal(odd.draws().length, 1, "o lote já sorteado abre sem novo sorteio");
+    assert.equal(await formNotice(second).count(), 0);
+  });
+
+  await scenario("recusas da atualização: sem rede, erro do servidor, 404 com código, limite, cidade recusada e conta sem cadastro, cada uma com o seu texto, e o que estava preenchido fica", async () => {
+    const server = createServer();
+    const page = await openUpdate(server, "RS");
+    await pickCity(page, "porto a", "Porto Alegre");
+    await page.locator("#ps-consent").check();
+    const refusals = [
+      ["abort", "Não conseguimos falar com o servidor. Confira a conexão e tente de novo.", ""],
+      [{ status: 500, code: "INTERNAL_ERROR" }, "Não foi possível atualizar o cadastro agora. Tente de novo.", ""],
+      // Um 404 com código é uma recusa, não um servidor de antes: a pessoa
+      // fica na tela, com o aviso, e não segue para o duelo.
+      [{ status: 404, code: "PHOTO_SURVEYS_DISABLED" }, "Não foi possível atualizar o cadastro agora. Tente de novo.", ""],
+      [{ status: 429, code: "RATE_LIMITED" }, "Muitas tentativas agora. Espere um pouco e tente de novo.", ""],
+      [{ status: 400, code: "REGISTRATION_INVALID", field: "city" }, "Escolha a sua cidade na lista.", "ps-city"],
+      [{ status: 400, code: "REGISTRATION_INVALID", field: "state" }, "Confira o estado e a cidade.", "ps-state"],
+      [{ status: 400, code: "CONSENT_REQUIRED", field: "consent" }, "Marque a autorização para continuar.", "ps-consent"],
+      [{ status: 400, code: "CONSENT_VERSION_MISMATCH", field: "consentVersion" }, "Atualize a página para continuar.", ""],
+    ];
+    for (const [failure, text, focus] of refusals) {
+      server.failUpdate.push(failure);
+      await updateButton(page).click();
+      await formNotice(page).waitFor();
+      const shown = await formNotice(page).innerText();
+      assert.equal(shown, text);
+      assert.doesNotMatch(shown, /recusa simulada/, "o aviso é da página, não o texto do servidor");
+      if (focus) assert.equal(await focusedId(page), focus, `${text}: o foco vai para o campo citado`);
+      // O que a pessoa preencheu continua na tela, e o botão volta.
+      assert.equal(await page.locator("#ps-state").inputValue(), "RS");
+      assert.equal(await cityInput(page).inputValue(), "Porto Alegre");
+      assert.equal(await page.locator("#ps-consent").isChecked(), true);
+      assert.equal(await updateButton(page).isEnabled(), true);
+      assert.equal(await updateButton(page).innerText(), "Continuar");
+      assert.equal(await page.locator("#ps-step").evaluate((node) => node.textContent), "Atualização do cadastro");
+      // A lista que abriu com o foco no campo sai do caminho do botão.
+      await page.keyboard.press("Escape");
+    }
+    assert.equal(server.updates().length, refusals.length);
+    assert.equal(server.draws().length, 1, "a tela não pede sorteio a cada recusa");
+    // Enquanto o pedido vai, o botão espera, e dois envios seguidos viram um pedido só.
+    let release;
+    server.updateHold = { promise: new Promise((resolve) => { release = resolve; }) };
+    await page.evaluate(() => {
+      document.querySelector("#ps-update").requestSubmit();
+      document.querySelector("#ps-update").requestSubmit();
+    });
+    await page.locator('#ps-update button[type="submit"][disabled]', { hasText: "Atualizando…" }).waitFor();
+    release();
+    await step(page, duelStep(1));
+    await ready(page);
+    assert.equal(server.updates().length, refusals.length + 1);
+    assert.equal(server.draws().length, 1);
+
+    // A conta deixou de ter cadastro: abre o formulário de cadastro, vazio, com o motivo.
+    const gone = createServer();
+    const second = await openUpdate(gone, "SC");
+    await pickCity(second, "floria", "Florianópolis");
+    await second.locator("#ps-consent").check();
+    gone.unregistered.add(KEY);
+    await updateButton(second).click();
+    await step(second, "Cadastro");
+    assert.equal(await formNotice(second).innerText(), "Esta conta ainda não tem cadastro. Faça o cadastro para responder.");
+    assert.equal(await second.locator("#ps-cpf").inputValue(), "");
+    assert.equal(await second.locator("#ps-state").inputValue(), "", "o formulário de cadastro abre vazio");
+    assert.equal(await second.locator("#ps-consent").isChecked(), false);
+    assert.equal(await cityInput(second).isDisabled(), true);
+    // Feito o cadastro, a pesquisa abre com um sorteio da conta.
+    gone.outdated.delete(KEY);
+    await fillPerson(second);
+    await second.locator("#ps-state").selectOption("SC");
+    await pickCity(second, "floria", "Florianópolis");
+    await second.locator("#ps-consent").check();
+    await second.locator('#ps-register button[type="submit"]').click();
+    await step(second, duelStep(1));
+    assert.equal(gone.registrations().length, 1);
+    assert.equal(gone.updates().length, 1);
   });
 
   // Pesquisa de looks (ICM 91, #378) ------------------------------------------

@@ -1324,3 +1324,53 @@ test("motivos: a pesquisa de antes do duelo não leva reasons em nenhuma rodada"
   assert.equal(second.round, 2);
   assert.deepEqual(Object.keys(second.draw), ["groups"]);
 });
+
+// --- O cadastro no sorteio (ICM 88, #377) ---
+
+const DRAW_KEYS = ["survey", "draw", "response", "round", "progress", "lastAnswered"];
+
+test("cadastro no sorteio: em dia, ou não, com o estado; nada além disso sai", async () => {
+  const { db, store } = setup({ surveys: [DUEL] });
+  const current = db.addPlayer({ registration: { current: true } });
+  const outdated = db.addPlayer({ registration: { current: false, state: "MG" } });
+  // O que vier a mais de quem confere o cadastro não chega à resposta.
+  const leaky = db.addPlayer({ registration: { current: false, state: "BA", cityCode: 2927408, cpfHash: "a".repeat(64), subject: "google-x" } });
+  const leakyCurrent = db.addPlayer({ registration: { current: true, state: "BA", cityCode: 2927408 } });
+
+  const first = await store.photoSurveyDraw(current.key, DUEL.id);
+  assert.deepEqual(Object.keys(first), [...DRAW_KEYS, "registration"]);
+  assert.deepEqual(first.registration, { current: true });
+  assert.deepEqual((await store.photoSurveyDraw(outdated.key, DUEL.id)).registration, { current: false, state: "MG" });
+  assert.deepEqual((await store.photoSurveyDraw(leaky.key, DUEL.id)).registration, { current: false, state: "BA" });
+  assert.deepEqual((await store.photoSurveyDraw(leakyCurrent.key, DUEL.id)).registration, { current: true });
+
+  // O lote reaberto e a rodada seguinte também dizem.
+  assert.deepEqual((await store.photoSurveyDraw(outdated.key, DUEL.id)).registration, { current: false, state: "MG" });
+  const drawn = await store.photoSurveyDraw(outdated.key, DUEL.id);
+  const pickIds = drawn.draw.groups.map((duel) => duel[0]);
+  const created = await store.photoSurveyRespond(body(outdated, DUEL.id, { pickIds, round: drawn.round }));
+  assert.equal(created.status, "created", "o aceite antigo não impede a resposta");
+  const next = await store.photoSurveyDraw(outdated.key, DUEL.id, { next: true });
+  assert.equal(next.round, 2);
+  assert.deepEqual(next.registration, { current: false, state: "MG" });
+
+  // Só o sorteio diz: a resposta e o resultado da pessoa não levam o campo.
+  assert.deepEqual(Object.keys(created), ["status", ...DRAW_KEYS]);
+  assert.ok(!("registration" in await store.photoSurveyResult(outdated.key, DUEL.id)));
+});
+
+test("cadastro no sorteio: quando quem confere o cadastro não diz nada, o campo não vai", async () => {
+  const { db, store } = setup({ surveys: [DUEL] });
+  for (const registration of [undefined, null, true, "current", {}, { current: "true" }, { state: "SP" }]) {
+    const player = db.addPlayer({ registration });
+    const drawn = await store.photoSurveyDraw(player.key, DUEL.id);
+    assert.deepEqual(Object.keys(drawn), DRAW_KEYS, JSON.stringify(registration));
+  }
+});
+
+test("cadastro no sorteio: sem cadastro, a recusa de sempre e nenhum sorteio", async () => {
+  const { db, store } = setup({ surveys: [DUEL] });
+  const nobody = db.addPlayer({ registered: false, registration: { current: true } });
+  await rejectsWith(store.photoSurveyDraw(nobody.key, DUEL.id), 403, "CPF_REGISTRATION_REQUIRED");
+  assert.deepEqual(db.counts(), { draws: 0, responses: 0, roundDraws: 0, roundResponses: 0 });
+});
