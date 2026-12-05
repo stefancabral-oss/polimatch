@@ -6,8 +6,9 @@
   de desenho marcadas abaixo são do agente e ficam para ele rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 89] #381
-- Estado: em 05/12/2026, em PR. Merge e publicação seguem a
-  autorização permanente de 03/12/2026 (CI verde, mescla, publica).
+- Estado: mesclada e publicada em 05/12/2026 (PR #383), pela autorização
+  permanente de 03/12/2026 (CI verde, mescla, publica). O painel fica
+  desligado até a lista de contas ser posta no servidor.
 - Completa a [decisão 0017](0017-cidade-no-cadastro-e-aceite-novo.md) e vale
   no modo protótipo da [decisão 0010](0010-prototipo-social-como-instagram.md).
 

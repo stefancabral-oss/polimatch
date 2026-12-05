@@ -9,6 +9,7 @@ import { pageSearch, routeFromSearch, searchFor, socialHref, tabForRoute } from 
 import { PhotoReduceError, REDUCE_STEPS, createProblem, drawNote, reducePhoto, reducedDimensions, roomForPhotos } from "./social-photo.js";
 import { createPhotoCache } from "./social-photo-cache.js";
 import {
+  activityAvatar,
   activityLine,
   avatarMarkup,
   canPinMore,
@@ -17,9 +18,13 @@ import {
   followButton,
   insightsCopy,
   pointsText,
+  profileHeaderMarkup,
+  profileResponses,
   profileTiles,
   relativeTime,
+  showShareInvite,
   socialRefusal,
+  superLikesText,
   tileMarkup,
 } from "./social-view.js";
 
@@ -302,4 +307,139 @@ test("toque em sugestão (ICM 87): manda os quatro campos com a sessão, e falha
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+// --- Reconhecimento de quem cria (ICM 90, #382, decisão 0019) ---
+
+const statLabels = (markup) => [...markup.matchAll(/<span class="sp-stat"><b>([^<]*)<\/b><small>([^<]*)<\/small><\/span>/g)].map((match) => `${match[1]} ${match[2]}`);
+
+test("perfil (ICM 90): quatro números, com respostas, só para quem tem pesquisa criada no ar; os outros ficam com três", () => {
+  const counts = { surveys: 4, responses: 12, followers: 3, following: 2 };
+  const onAir = { id: UUID, status: "active" };
+  const creator = { handle: "ana", counts, created: [onAir] };
+  assert.equal(profileResponses(creator), 12);
+  const four = profileHeaderMarkup(creator);
+  assert.deepEqual(statLabels(four), ["4 pesquisas", "12 respostas", "3 seguidores", "2 seguindo"]);
+  assert.match(four, /class="sp-profile-head sp-profile-head--four"/);
+  assert.match(four, /class="sp-stats sp-stats--four"/);
+  // Zero respostas com pesquisa no ar ainda mostra o número; milhar com ponto.
+  assert.deepEqual(statLabels(profileHeaderMarkup({ ...creator, counts: { ...counts, responses: 0 } }))[1], "0 respostas");
+  assert.deepEqual(statLabels(profileHeaderMarkup({ ...creator, counts: { ...counts, responses: 1500 } }))[1], "1.500 respostas");
+
+  const three = ["4 pesquisas", "3 seguidores", "2 seguindo"];
+  for (const [label, profile] of [
+    ["quem nunca criou", { handle: "bia", counts: { ...counts, responses: 0 }, created: [] }],
+    ["só pesquisa removida (o dono ainda a vê na lista)", { handle: "bia", counts, created: [{ id: UUID, status: "removed" }] }],
+    ["o servidor de antes, sem o campo", { handle: "bia", counts: { surveys: 4, followers: 3, following: 2 }, created: [onAir] }],
+    ["número torto", { handle: "bia", counts: { ...counts, responses: "12" }, created: [onAir] }],
+    ["número negativo", { handle: "bia", counts: { ...counts, responses: -1 }, created: [onAir] }],
+    ["sem a lista das criadas", { handle: "bia", counts }],
+  ]) {
+    assert.equal(profileResponses(profile), null, label);
+    const markup = profileHeaderMarkup(profile);
+    assert.deepEqual(statLabels(markup), three, label);
+    assert.doesNotMatch(markup, /--four|respostas/, label);
+  }
+  // O perfil fechado: o servidor manda nulo e a lista vazia. Três números, o primeiro com traço.
+  const closed = profileHeaderMarkup({ handle: "caio", counts: { surveys: null, responses: null, followers: 3, following: 2 }, created: [] });
+  assert.deepEqual(statLabels(closed), ["– pesquisas", "3 seguidores", "2 seguindo"]);
+  assert.equal(profileResponses(null), null);
+  assert.equal(profileResponses({}), null);
+});
+
+test("atividade (ICM 90): o marco diz a pesquisa e o número, leva à pesquisa e tem o sinal dele no lugar da foto", () => {
+  const survey = { id: UUID, title: "Qual <i>" };
+  assert.deepEqual(activityLine({ kind: "milestone", actor: null, survey, count: 5 }), { html: "Sua pesquisa “Qual &lt;i&gt;” chegou a 5 respostas.", href: `./?c=${UUID}` });
+  assert.equal(activityLine({ kind: "milestone", actor: null, survey: { id: UUID, title: "T" }, count: 1000 }).html, "Sua pesquisa “T” chegou a 1.000 respostas.");
+  assert.equal(activityLine({ kind: "milestone", actor: null, survey: { id: UUID, title: "" }, count: 25 }).html, "Sua pesquisa chegou a 25 respostas.");
+  // Número fora da lista de marcos, ou torto, não vira linha.
+  for (const count of [0, 1, 7, 26, 2000, "5", null, undefined, 5.5]) assert.equal(activityLine({ kind: "milestone", survey, count }), null, String(count));
+  // Sem a pesquisa não há para onde levar.
+  assert.equal(activityLine({ kind: "milestone", actor: null, survey: null, count: 5 }).href, "");
+  // À esquerda: o sinal do marco; a foto de quem fez; ou o círculo vazio.
+  const mark = activityAvatar({ kind: "milestone", actor: null, survey, count: 5 });
+  assert.match(mark, /class="sp-avatar sp-avatar--mark"/);
+  assert.match(mark, /<svg[^>]*aria-hidden="true"/);
+  assert.match(activityAvatar({ kind: "follow", actor: { handle: "bia_02" } }), /<span>B<\/span>/);
+  assert.match(activityAvatar({ kind: "answer", actor: null }), /sp-avatar--empty/);
+  assert.match(activityAvatar({ kind: "milestone", actor: { handle: "bia_02" } }), /sp-avatar--mark/, "o marco não é de ninguém");
+});
+
+test("insights (ICM 90): as linhas novas só quando há o que dizer, e os superlikes de cada foto", () => {
+  const base = { people: 7, rounds: 20, rankedPeople: 5, ranking: [{ cardId: "p1", points: 9, superLikes: 2 }, { cardId: "p2", points: 4, superLikes: 0 }, { cardId: "p3", points: 1 }] };
+  const texts = (insights) => insightsCopy(insights).facts.map((fact) => fact.text);
+  const full = insightsCopy({ ...base, last24h: 3, fromSuggestions: 2, nextMilestone: 10 });
+  assert.deepEqual(full.facts, [
+    { id: "last24h", text: "+3 nas últimas 24 horas" },
+    { id: "fromSuggestions", text: "2 vieram pela faixa A seguir" },
+    { id: "nextMilestone", text: "Faltam 3 para 10 respostas." },
+  ]);
+  assert.deepEqual(full.ranking.map((row) => row.superLikes), [2, 0, 0]);
+  assert.deepEqual(full.ranking.map((row) => [row.cardId, row.points]), [["p1", 9], ["p2", 4], ["p3", 1]]);
+  // Zero não vira linha: sobra só o que falta para o marco.
+  assert.deepEqual(texts({ ...base, last24h: 0, fromSuggestions: 0, nextMilestone: 10 }), ["Faltam 3 para 10 respostas."]);
+  // Singular e milhar.
+  assert.deepEqual(texts({ ...base, people: 9, last24h: 1, fromSuggestions: 1, nextMilestone: 10 }), ["+1 nas últimas 24 horas", "1 veio pela faixa A seguir", "Falta 1 para 10 respostas."]);
+  assert.deepEqual(texts({ ...base, people: 600, last24h: 1200, fromSuggestions: 0, nextMilestone: 1000 }), ["+1.200 nas últimas 24 horas", "Faltam 400 para 1.000 respostas."]);
+  // Depois de 1.000 não há próximo marco.
+  assert.deepEqual(texts({ ...base, people: 1200, last24h: 0, fromSuggestions: 0, nextMilestone: null }), []);
+  // Marco que não é da lista, ou que já passou: nenhuma linha.
+  for (const next of [7, 5, 0, "10", undefined]) assert.deepEqual(texts({ ...base, last24h: 0, fromSuggestions: 0, nextMilestone: next }), [], String(next));
+  // Com menos de 5 pessoas: as linhas aparecem, a ordem e os superlikes não.
+  const few = insightsCopy({ people: 3, rounds: 4, rankedPeople: 0, ranking: [{ cardId: "p1", points: 9, superLikes: 2 }], last24h: 3, fromSuggestions: 0, nextMilestone: 5 });
+  assert.deepEqual(few.facts.map((fact) => fact.text), ["+3 nas últimas 24 horas", "Faltam 2 para 5 respostas."]);
+  assert.deepEqual(few.ranking, []);
+  // Com zero pessoas a linha do marco não aparece (o aviso do ranking já diz que são 5); a partir de 1, aparece.
+  const none = { people: 0, rounds: 0, rankedPeople: 0, ranking: [], last24h: 0, fromSuggestions: 0, nextMilestone: 5 };
+  assert.deepEqual(texts(none), []);
+  assert.match(insightsCopy(none).notice, /quando 5 pessoas responderem\./);
+  assert.deepEqual(texts({ ...none, fromSuggestions: 2 }), ["2 vieram pela faixa A seguir"], "quem tocou e ainda não respondeu");
+  assert.deepEqual(texts({ ...none, people: 1, rounds: 1, last24h: 1 }), ["+1 nas últimas 24 horas", "Faltam 4 para 5 respostas."]);
+  assert.deepEqual(texts({ ...none, people: 4, rounds: 4 }), ["Falta 1 para 5 respostas."]);
+  assert.deepEqual([1, 2, 1500].map(superLikesText), ["1 superlike", "2 superlikes", "1.500 superlikes"]);
+});
+
+test("insights com o servidor de antes (ICM 90): sem os campos novos a tela fica como era, sem linha nova e sem superlike", () => {
+  // O servidor de antes já mandava `superLikes` em cada foto, e não mandava
+  // `last24h`: é por esse campo que o aplicativo sabe que pode mostrar.
+  const old = insightsCopy({ people: 7, rounds: 20, rankedPeople: 5, ranking: [{ cardId: "p1", points: 9, superLikes: 2 }, { cardId: "p2", points: 4, superLikes: 1 }] });
+  assert.deepEqual(old.facts, []);
+  assert.deepEqual(old.ranking.map((row) => row.superLikes), [0, 0]);
+  assert.equal(old.notice, "");
+  assert.match(old.rankedNote, /primeiras 5 pessoas/);
+  // Resposta vazia, nula ou torta: não quebra.
+  for (const bad of [undefined, null, {}, { last24h: "3", fromSuggestions: 2, nextMilestone: 10 }, { last24h: 3.5 }]) {
+    const copy = insightsCopy(bad);
+    assert.deepEqual([copy.people, copy.rounds, copy.facts, copy.ranking], [0, 0, [], []], JSON.stringify(bad));
+  }
+  // Campos novos com valor torto ao lado de um `last24h` bom: só o bom vira linha.
+  assert.deepEqual(insightsCopy({ people: 2, rounds: 2, rankedPeople: 0, ranking: [], last24h: 2, fromSuggestions: -4, nextMilestone: "5" }).facts, [{ id: "last24h", text: "+2 nas últimas 24 horas" }]);
+});
+
+test("a página de quem criou (ICM 90): o convite para compartilhar aparece logo depois de publicar e enquanto ninguém respondeu", () => {
+  // Logo depois de publicar, com a contagem ainda por chegar, já lida ou com falha na leitura.
+  for (const answered of [null, 0, 3]) assert.equal(showShareInvite({ justCreated: true, answered }), true, String(answered));
+  // Nas outras visitas: só enquanto ninguém respondeu, e só quando a contagem veio do servidor.
+  assert.equal(showShareInvite({ answered: 0 }), true);
+  assert.equal(showShareInvite({ answered: 1 }), false);
+  assert.equal(showShareInvite({ answered: 250 }), false);
+  assert.equal(showShareInvite({ answered: null }), false, "sem saber quantas responderam, não há convite");
+  assert.equal(showShareInvite(), false);
+  // Pesquisa tirada do ar ou perfil desligado: ninguém abre o link, não há convite.
+  for (const off of [{ removed: true }, { profileOff: true }]) {
+    assert.equal(showShareInvite({ justCreated: true, answered: 0, ...off }), false, JSON.stringify(off));
+    assert.equal(showShareInvite({ answered: 0, ...off }), false, JSON.stringify(off));
+  }
+  const page = readFileSync(new URL("./social-page.js", import.meta.url), "utf8");
+  assert.match(page, /Mande para quem você quer que responda\./);
+  // A página só conta zero respostas quando a contagem veio do servidor: numa falha ela mostra zeros.
+  assert.match(page, /insightsRead = Boolean\(data\.value\);/);
+  assert.match(page, /answered: insightsRead && myProfile \? copy\.people : null,/);
+  // O aviso de publicada segue só logo depois de publicar.
+  assert.match(page, /\$\{created \? '<p class="ps-done-note" role="status">Pesquisa publicada\./);
+  // Um só "Compartilhar" por vez: o de cima no convite, o de baixo nas outras visitas.
+  assert.match(page, /invite \? "" : '<button class="sp-btn" type="button" data-social="share-created">Compartilhar<\/button>'/);
+  assert.match(page, /class="sp-btn sp-btn--primary" type="button" data-social="share-created"/);
+  // O que é compartilhado segue sendo o link da pesquisa.
+  assert.match(page, /const link = `https:\/\/polimatch\.com\.br\/\?c=\$\{encodeURIComponent\(id\)\}`/);
 });

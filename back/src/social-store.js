@@ -3,6 +3,7 @@ import { PHOTO_SURVEYS, photoSurveyById, photoSurveyStatus } from "../../shared/
 import { isValidHandle, normalizeHandle } from "../../shared/profile.js";
 import {
   CREATED_SURVEY_GROUP_SIZE,
+  MILESTONES,
   PIN_LIMIT,
   REPORT_REASONS,
   SOCIAL_PHOTO_MAX_BYTES,
@@ -10,7 +11,7 @@ import {
   buildFeed,
   createdPhotoSurvey,
   createdSurveyDrawSize,
-  insightsSummary,
+  creatorInsights,
   isUuid,
   normalizeSearch,
   sniffImageType,
@@ -35,6 +36,10 @@ import { cpfRegistrationStatus, hasCpfRegistration, registrationRequiredError } 
 //   validação são os de shared/photo-survey.js, pelo photoSurveyStore.
 // - Insights só para quem criou, só contagens e ranking somado em blocos de
 //   5 pessoas (escolha 4). Nenhuma rota devolve a escolha de uma pessoa.
+// - Reconhecimento de quem cria (ICM 90, #382, decisão 0019): o número
+//   "respostas" do perfil, os marcos na atividade e as contagens novas dos
+//   insights são só leitura do que já estava guardado. Nada novo é gravado e
+//   o banco não muda.
 
 export const SOCIAL_MIGRATION_ID = "2026-12-02-social-v1";
 // Fotos enviadas e ainda sem pesquisa, por conta. Passadas 24 h, saem.
@@ -419,6 +424,26 @@ export function socialStore({
     return { followers: Number(result.rows[0].followers), following: Number(result.rows[0].following) };
   }
 
+  // As respostas recebidas (ICM 90, #382): em cada pesquisa dada, as pessoas
+  // que responderam, somadas. Cada pessoa é a identidade (o jogador mais os
+  // incorporados a ele) e conta uma vez por pesquisa; quem criou não conta.
+  // É a mesma conta de `people` nos insights de cada pesquisa (`surveyPeople`
+  // sem quem criou). Só lê.
+  async function responsesTo(client, surveyIds, ownerPlayerId) {
+    if (!surveyIds.length) return 0;
+    const result = await client.query(`SELECT count(*)::integer AS total FROM (
+        SELECT DISTINCT a.survey_id, COALESCE(l.player_id, a.player_id) AS person
+        FROM (
+          SELECT survey_id, player_id FROM photo_survey_responses WHERE survey_id = ANY($1::text[])
+          UNION ALL
+          SELECT survey_id, player_id FROM photo_survey_round_responses WHERE survey_id = ANY($1::text[])
+        ) a
+        LEFT JOIN player_history_links l ON l.source_player_id = a.player_id
+        WHERE COALESCE(l.player_id, a.player_id) <> $2::uuid
+      ) people`, [surveyIds, ownerPlayerId]);
+    return Number(result.rows[0].total);
+  }
+
   // O perfil como o do Instagram (desenho 8). Sem acesso ao conteúdo, só o
   // cabeçalho e os números.
   async function profileView(client, viewer, target) {
@@ -444,6 +469,9 @@ export function socialStore({
     }));
     const pinnedIds = (await pinnedOf(client, target)).filter((id) => answered.some((entry) => entry.surveyId === id) || created.some((entry) => entry.id === id));
     const follows = viewer && !self ? await followRow(client, target, viewer) : null;
+    // "respostas" (ICM 90, #382): só das pesquisas criadas que estão no ar.
+    // Apagada não entra na lista; tirada do ar, que quem criou ainda vê, não conta.
+    const onAir = createdRows.rows.filter((row) => row.status === "active").map((row) => row.id);
     return {
       handle: target.handle,
       avatarUrl: httpsUrl(target.avatar_url),
@@ -453,7 +481,12 @@ export function socialStore({
       followsYou: follows?.status === "accepted",
       // Perfil fechado para quem vê: só seguidores e seguindo, como no Instagram
       // sem o número de pesquisas, que diria quantas a pessoa marcou e respondeu.
-      counts: { surveys: visible ? answered.length + created.length : null, ...(await countsOf(client, target)) },
+      // O número de respostas recebidas segue a mesma regra.
+      counts: {
+        surveys: visible ? answered.length + created.length : null,
+        responses: visible ? await responsesTo(client, onAir, target.player_id) : null,
+        ...(await countsOf(client, target)),
+      },
       visible,
       pinned: visible ? pinnedIds : [],
       answered: visible ? answered : [],
@@ -914,15 +947,29 @@ export function socialStore({
      * incorporados a ele), e em cada rodada vale a resposta mais antiga. As
      * respostas de quem criou ficam de fora (ICM 84, #369): ela as conhece, e
      * com elas o bloco de 5 seria a soma de 4 outras pessoas.
+     *
+     * Com o reconhecimento (ICM 90, #382), três contagens de pessoas a mais,
+     * sem escolha de ninguém: `last24h` (a primeira resposta nas últimas 24
+     * horas), `fromSuggestions` (quem tocou numa sugestão da faixa "A seguir"
+     * que levava a esta pesquisa, fora quem criou) e `nextMilestone`. O
+     * superlike de cada foto já vem no ranking, das mesmas pessoas e rodadas.
+     * Só lê.
      */
-    async surveyInsights(recoveryKey, surveyId) {
+    async surveyInsights(recoveryKey, surveyId, { now } = {}) {
+      const at = instant(now);
       return withClient(async (client) => {
         const { player, account } = await actor(client, recoveryKey, { account: true });
         const row = await createdSurveyRow(client, surveyId);
         if (!sameAccount(row, account)) throw surveyNotFound();
         const people = await surveyPeople(client, row.id, null, player.id);
         const definition = createdPhotoSurvey({ id: row.id, title: row.title, photoIds: row.photo_ids });
-        const summary = insightsSummary(definition, people);
+        // Pessoas diferentes, pela identidade, como em `surveyPeople`. O toque
+        // é de quem estava num duelo: tocar não quer dizer que respondeu.
+        const taps = await client.query(`SELECT count(DISTINCT COALESCE(l.player_id, t.player_id))::integer AS total
+          FROM survey_suggestion_taps t
+          LEFT JOIN player_history_links l ON l.source_player_id = t.player_id
+          WHERE t.to_survey_id = $1 AND COALESCE(l.player_id, t.player_id) <> $2::uuid`, [row.id, player.id]);
+        const summary = creatorInsights(definition, people, { now: at, fromSuggestions: Number(taps.rows[0].total) });
         return { surveyId: row.id, status: row.status, ...summary };
       });
     },
@@ -982,6 +1029,12 @@ export function socialStore({
      * Atividade (desenho 10): quem começou a seguir, quem pediu, quem aceitou,
      * quem respondeu a pesquisa da pessoa e pesquisas novas de quem ela segue.
      * Quem não tem perfil ligado aparece sem nome. `before` pagina pelo tempo.
+     *
+     * Marcos (ICM 90, #382): quando uma pesquisa criada pela pessoa, no ar,
+     * chega a um dos números de `MILESTONES`, entra um item `milestone`, com
+     * `count` e a hora do aviso de resposta que completou o número. Ele é
+     * montado aqui, na leitura, dos avisos `answer` (um por pessoa por
+     * pesquisa); nada é gravado.
      */
     async activity(recoveryKey, { before } = {}) {
       const until = before === undefined ? null : new Date(String(before));
@@ -1001,7 +1054,33 @@ export function socialStore({
           WHERE f.follower_provider = $1 AND f.follower_subject = $2 AND f.status = 'accepted'
             AND c.status = 'active' AND s.enabled AND c.created_at < $3
           ORDER BY c.created_at DESC, c.id LIMIT ${ACTIVITY_PAGE}`, [account.provider, account.subject, limitAt]);
-        const items = [
+        // O número de ordem de cada aviso de resposta dentro da pesquisa dele;
+        // os que caem num marco viram item. Pesquisa apagada ou tirada do ar
+        // não gera marco.
+        const reached = await client.query(`SELECT m.survey_id, m.reached, m.created_at, c.title
+          FROM (
+            SELECT e.survey_id, e.created_at,
+              row_number() OVER (PARTITION BY e.survey_id ORDER BY e.created_at, e.id) AS reached
+            FROM social_events e
+            WHERE e.recipient_provider = $1 AND e.recipient_subject = $2 AND e.kind = 'answer'
+              -- Só os avisos antes da página: a ordem é pela hora, então a
+              -- numeração dos mais antigos não muda.
+              AND e.created_at < $3
+          ) m
+          JOIN created_surveys c ON c.id = m.survey_id
+          WHERE m.reached = ANY($4::bigint[]) AND m.created_at < $3
+            AND c.status = 'active' AND c.provider = $1 AND c.subject = $2
+          ORDER BY m.created_at DESC, m.survey_id LIMIT ${ACTIVITY_PAGE}`, [account.provider, account.subject, limitAt, [...MILESTONES]]);
+        // O marco vem antes do aviso que o completou (a mesma hora): na lista,
+        // da mais nova para a mais antiga, ele fica logo acima desse aviso.
+        const all = [
+          ...reached.rows.map((row) => ({
+            kind: "milestone",
+            actor: null,
+            survey: { id: row.survey_id, title: row.title },
+            at: iso(row.created_at),
+            count: Number(row.reached),
+          })),
           ...events.rows.map((row) => ({
             kind: row.kind,
             actor: row.enabled ? { handle: row.handle, avatarUrl: httpsUrl(row.avatar_url) } : null,
@@ -1014,8 +1093,14 @@ export function socialStore({
             survey: { id: row.id, title: row.title },
             at: iso(row.created_at),
           })),
-        ].sort((left, right) => Date.parse(right.at) - Date.parse(left.at)).slice(0, ACTIVITY_PAGE);
-        return { items, nextBefore: items.length === ACTIVITY_PAGE ? items.at(-1).at : null };
+        ].sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
+        // A página fecha em ACTIVITY_PAGE itens, sem separar itens da mesma
+        // hora: o marco e o aviso que o completou ficam na mesma página (a
+        // seguinte começa antes dessa hora, e o que ficasse para trás se perderia).
+        let size = Math.min(all.length, ACTIVITY_PAGE);
+        while (size < all.length && all[size].at === all[size - 1].at) size += 1;
+        const items = all.slice(0, size);
+        return { items, nextBefore: items.length >= ACTIVITY_PAGE ? items.at(-1).at : null };
       });
     },
 

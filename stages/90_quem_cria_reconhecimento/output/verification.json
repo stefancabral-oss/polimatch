@@ -1,0 +1,133 @@
+{
+  "checkedAt": "2026-12-05",
+  "issues": [
+    382
+  ],
+  "stage": "90_quem_cria_reconhecimento",
+  "base": "main em b666595",
+  "decision": "docs/decisions/0019-reconhecimento-de-quem-cria.md",
+  "agentChoices": "output/HANDOFF.md, seção 'Escolhas novas do agente'",
+  "workingTree": "nada em commit: branch icm-90-quem-cria-reconhecimento em b666595, mudanças na árvore de trabalho; quem coordena confere, junta o estágio 89 e envia",
+  "newRoutes": [],
+  "changedRoutes": [
+    "GET /api/social/me e GET /api/social/profiles/:handle (counts ganha responses: nas pesquisas criadas com estado active, as pessoas que responderam, uma vez por pesquisa, sem quem criou; null no perfil que não pode ser visto, como counts.surveys)",
+    "GET /api/social/activity (item novo { kind: 'milestone', actor: null, survey: { id, title }, at, count }, montado na leitura dos avisos answer; count é 5, 10, 25, 50, 100, 250, 500 ou 1000; só pesquisa active da própria conta; a página não separa itens da mesma hora e pode passar de 50)",
+    "GET /api/social/surveys/:surveyId/insights (ganha last24h, fromSuggestions e nextMilestone; people, rounds, rankedPeople e ranking, com superLikes em cada foto, não mudaram)"
+  ],
+  "appAgainstOldServer": "sem counts.responses o perfil fica com três números; sem last24h a página da pesquisa não mostra linha nova nem superlike; não chega item milestone; o convite para compartilhar aparece, porque só usa a contagem de pessoas, que o servidor de antes já manda",
+  "oldAppAgainstNewServer": "o aplicativo da main ignora os campos novos e não desenha item de tipo que não conhece (activityLine devolve nada); conferido por leitura do código em b666595, não por teste",
+  "migration": "nenhuma: nenhuma tabela, coluna, índice ou regra de coluna; o teste de unidade prende o esquema (6 tabelas, 9 índices, 3 ALTER, o CHECK dos tipos de aviso igual) e o smoke social confere que todas as tabelas ficam iguais depois das leituras",
+  "tests": {
+    "ranBy": "o agente que construiu, em 05/12/2026, em macOS; depois dos dois ajustes de tela rodou de novo o que a coordenação pediu (ver afterAdjustments); o resto vale da rodada anterior, feita antes dos ajustes",
+    "shared": "228 de 228 (eram 224 na base); rodou de novo depois dos ajustes",
+    "app": "369 de 369 (eram 364 na base); rodou de novo depois dos ajustes, com dois testes mudados e o mesmo total",
+    "back": "419 de 419 (eram 415 na base); rodou de novo depois dos ajustes",
+    "build": "VITE_GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com npm run build --prefix app, refeito depois dos ajustes; depois das suítes de navegador só mudou um comentário em app/src/social.css; o build refeito tem 496 dos 497 arquivos byte a byte iguais aos que elas usaram (sha256 de cada um), e o que muda é version.json, que leva a hora do build",
+    "e2e": {
+      "against": "vite preview de app/dist em 127.0.0.1:4192, API simulada (na rodada anterior, também em 127.0.0.1:4190)",
+      "ports": "o WebKit recusa a porta 4190 (restricted network port) e o fetch do Node também (bad port), o que derruba site-shell.mjs e photo-survey.mjs no primeiro pedido; depois dos ajustes tudo rodou na porta 4192",
+      "afterAdjustments": {
+        "chromium": {
+          "social": 19,
+          "photo-duel": 35,
+          "site-shell": 69
+        },
+        "webkit": {
+          "social": 19,
+          "photo-duel": 35,
+          "site-shell": 69
+        }
+      },
+      "beforeAdjustmentsOnly": {
+        "note": "não rodaram de novo depois dos ajustes; os ajustes só mexeram nas telas sociais",
+        "chromium": {
+          "photo-survey": "46 (porta 4192)",
+          "client-error-report": "passou (porta 4190)"
+        },
+        "webkit": {
+          "photo-survey": "46 (porta 4192)",
+          "client-error-report": "passou (porta 4192)"
+        }
+      },
+      "socialScenarios": "15 na base, 19 agora; quatro novos (os de nome com 'ICM 90': perfil com respostas, marco na atividade, página de quem criou, convite para compartilhar) e quatro mudados (criar, quem criou responde a própria pesquisa, perfil: cabeçalho, tudo cabe em 360×640 e 320×568)",
+      "inviteScenario": "logo depois de publicar: aviso, convite, Compartilhar principal, o link compartilhado e nenhuma linha de quanto falta para o marco; recarregada com zero respostas: sem o aviso, com o convite no alto; leitura dos insights com erro: sem convite; com uma resposta: a página de sempre e 'Faltam 4 para 5 respostas.'; pesquisa fora do ar e perfil desligado: sem convite; em 360×640 e 390×844, sem rolar para o lado",
+      "productionGuard": "social.mjs escuta todos os pedidos do navegador e confere que nenhum foi para polimatch.com.br",
+      "width": "em 360×640 e 390×844 nada rola para o lado e nenhum rótulo dos quatro números é cortado, com a fonte do aparelho e com Verdana, nos dois navegadores; em 320×568 nada rola para o lado; uma rodada fora do repositório, antes dos ajustes, com 320×568 e 359×640 no mesmo cenário deu os rótulos inteiros nas quatro larguras, nos dois navegadores"
+    },
+    "databaseSmokes": {
+      "database": "PostgreSQL 16 local descartável, porta 54380, banco polimatch90_test",
+      "passedWithFinalCode": [
+        "test:social"
+      ],
+      "socialSmokeCovers": "respostas no perfil (sem a resposta de quem criou, sem pesquisa apagada ou tirada do ar, igual à soma de people dos insights, para a própria pessoa, outra conta e visitante); o marco quando a quinta pessoa responde, com a hora dela, logo acima do aviso dela, e não antes; três marcos na ordem e a página seguinte pelo before; last24h no limite exato das 24 horas; fromSuggestions com toque repetido, com quem tocou e não respondeu, sem quem criou e com jogador incorporado; nextMilestone; superlike só dentro dos blocos de 5; os insights, os números do perfil e os marcos sem conta, jogador, nome de perfil ou tempo de decisão; contagem e md5 de todas as tabelas iguais antes e depois de duas rodadas de todas as leituras",
+      "mutationChecks": "quatro erros postos de propósito no store, um por vez, fizeram o smoke falhar: contar quem criou; marco sem olhar se a pesquisa está no ar; toques sem contar pessoas diferentes; pesquisa tirada do ar em respostas; o store voltou ao que era, conferido byte a byte",
+      "notRun": "test:abuse, test:resilience, os demais smokes do back-shared.yml e o ensaio de backup ficam para o CI",
+      "passedBeforeAdjustmentsOnly": [
+        "test:integration",
+        "test:photo-survey",
+        "test:registration",
+        "test:profile"
+      ],
+      "note": "os ajustes não mexeram no servidor; antes deles os cinco smokes passaram, nessa ordem, no banco criado de novo; depois deles só o test:social rodou de novo, no mesmo banco, e passou"
+    },
+    "screenshots": "fora do repositório, com API simulada, em Chromium, refeitas depois dos ajustes: perfil com os quatro números, Atividade com marco, página logo depois de publicar, página sem respostas depois de recarregar e página com respostas, em 360×640 e 390×844"
+  },
+  "independentReview": {
+    "by": "não foi feita; quem construiu não revisa o próprio trabalho",
+    "findings": []
+  },
+  "specDeviations": [
+    "contrato 2, 'conta como não lido do mesmo jeito que eles': não existe marca de lido na Atividade (aplicativo, servidor ou banco); o marco entra na lista como os outros avisos",
+    "contrato 3, superLikes: o servidor já mandava o campo; o que é novo é a tela, e o aplicativo só o mostra quando o servidor manda last24h",
+    "contrato 4: o convite também aparece nas outras visitas enquanto ninguém respondeu (ajuste da coordenação); só com a pesquisa no ar e o perfil ligado; com o convite na tela o Compartilhar do fim não aparece e o Responder fica claro",
+    "contrato 3, textos: singular ('1 veio pela faixa A seguir', 'Falta 1 para M respostas.'); nenhum 'Faltam' em pesquisa tirada do ar nem com zero pessoas (ajuste da coordenação)",
+    "escopo, documentos de docs/: docs/security/VOTE_ABUSE_POLICY.md não foi editado, porque o estágio 89 mexe nele; o texto pronto está no HANDOFF, seção 'Texto para a política de voto'; sem ele, a seção da versão 14 fica errada em dois pontos",
+    "briefing, porta 4190: recusada pelo WebKit e pelo fetch do Node; usada também a porta 4192",
+    "capturas: o perfil da captura só tem pesquisas criadas, sem pesquisa do site marcada",
+    "decisão 0019, riscos aceitos: diz que 'respostas' é a soma de contagens que a página de cada pesquisa já mostra; essa contagem só quem criou lê (insights), então para quem visita o perfil o número é novo, e num perfil com uma pesquisa criada só ele é o total dela; o código segue o contrato 1 e a decisão não foi editada"
+  ],
+  "knownLimits": [
+    "o marco conta avisos answer (um por conta por pesquisa); 'pessoas responderam', 'respostas' e 'Faltam N' contam pessoas pelas tabelas de resposta; se um aviso faltar ou sobrar, o marco chega numa hora diferente da que a contagem sugere",
+    "quem criou vê na Atividade quem respondeu, com nome e hora; lendo fromSuggestions antes e depois de um aviso, pode supor que aquela pessoa chegou pela faixa A seguir; não é escolha de foto, é dado de caminho; aceito pela coordenação, que registra o limite na decisão",
+    "fromSuggestions lê survey_suggestion_taps por to_survey_id, sem índice (o contrato 5 proíbe índice novo): cada abertura dos insights percorre a tabela; aceito pela coordenação",
+    "a consulta dos marcos numera todos os avisos answer da conta a cada leitura da Atividade",
+    "uma página da Atividade pode passar de 50 itens, para não separar itens da mesma hora",
+    "enquanto a contagem dos insights carrega, a página aparece como a de sempre; numa pesquisa sem respostas o convite entra quando a contagem chega (o Responder passa de escuro a claro e o resto desce); se a leitura falha, não há convite",
+    "com fonte mais larga que a do teste, um rótulo dos quatro números ganha reticências; a tela não rola para o lado",
+    "com 1 a 4 pessoas o que falta aparece duas vezes: na linha 'Faltam N para 5 respostas.' e no aviso do ranking, que já dizia '(faltam N)'"
+  ],
+  "notVerified": [
+    "celular de verdade",
+    "botão real do Google e qualquer pedido à produção",
+    "o E2E no Linux do CI, onde a letra é outra",
+    "servidor de antes de verdade (no E2E ele é simulado) e o aplicativo de antes rodando contra o servidor novo (só leitura do código)",
+    "a folha de compartilhar do aparelho (o teste troca navigator.share por um espião)",
+    "a junção com o estágio 89",
+    "test:abuse, test:resilience e os demais smokes do CI",
+    "leitor de tela de verdade",
+    "o tempo das consultas novas com muitos dados",
+    "depois dos ajustes não rodaram de novo: photo-survey e client-error-report nos navegadores, e test:integration, test:photo-survey, test:registration e test:profile no banco"
+  ],
+  "coordinationAdjustments": {
+    "when": "05/12/2026, depois da primeira entrega; a construção foi conferida e aceita com dois ajustes de tela",
+    "done": [
+      "linha do próximo marco: com zero pessoas 'Faltam 5 para 5 respostas.' não aparece; a linha só aparece a partir de 1 pessoa (insightsCopy, em app/src/social-view.js); o servidor segue mandando nextMilestone igual a 5 com zero pessoas",
+      "convite para compartilhar: aparece logo depois de publicar e em toda visita de quem criou enquanto a pesquisa tiver zero respostas, com a pesquisa no ar e o perfil ligado (showShareInvite); o aviso 'Pesquisa publicada…' segue só logo depois de publicar; com pelo menos uma resposta e fora do momento de publicar, a página fica como era"
+    ],
+    "acceptedAsIs": [
+      "marco sem marca de lido",
+      "superlike só quando o servidor manda last24h",
+      "singular nos textos",
+      "a política de voto fica para a junção com o estágio 89 (texto no HANDOFF)",
+      "fromSuggestions como está; a coordenação registra o limite na decisão",
+      "nenhum índice novo"
+    ],
+    "filesTouched": [
+      "app/src/social-view.js",
+      "app/src/social-page.js",
+      "app/src/social.css (só um comentário)",
+      "app/src/social.test.js",
+      "app/e2e/social.mjs"
+    ]
+  }
+}

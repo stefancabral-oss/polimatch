@@ -174,6 +174,11 @@ export function buildFeed({ following = [], suggested = [], sponsored = [], now 
  * O bloco é congelado quando fecha: uma rodada nova de quem já está no
  * ranking não muda o ranking. Ele só muda quando chegam mais 5 pessoas, e
  * comparar duas leituras nunca isola as escolhas de uma pessoa só.
+ *
+ * Cada foto do ranking leva `superLikes` (ICM 90, #382): os superlikes
+ * dessas mesmas pessoas, nessas mesmas rodadas. Ele sai da mesma soma dos
+ * pontos, então segue os blocos de 5 e o corte: com menos de 5 pessoas não
+ * há ranking nem superlike, e superlike dado depois do corte não aparece.
  */
 export function insightsSummary(survey, people) {
   const list = Array.isArray(people) ? people : [];
@@ -195,6 +200,55 @@ export function insightsSummary(survey, people) {
   // de cada uma); o ranking é a soma desses resultados.
   const counted = choosers.slice(0, rankedPeople).map(({ person }) => personalRanking(survey, person.rounds.filter((round) => round.respondedAt <= cutoff)));
   return { people: list.length, rounds, rankedPeople, ranking: sumRankings(survey, counted) };
+}
+
+// --- Reconhecimento de quem cria (ICM 90, #382, decisão 0019) ---------------
+
+// Os marcos de uma pesquisa criada, em pessoas que responderam.
+export const MILESTONES = Object.freeze([5, 10, 25, 50, 100, 250, 500, 1000]);
+
+const DAY_MS = 24 * HOUR_MS;
+
+/** O próximo marco depois de `people` pessoas, ou null depois do último. */
+export function nextMilestone(people) {
+  const count = Number.isFinite(people) && people > 0 ? Math.floor(people) : 0;
+  return MILESTONES.find((mark) => mark > count) ?? null;
+}
+
+/**
+ * Os marcos que uma pesquisa já alcançou. `times` são os instantes dos avisos
+ * de resposta dela (um por pessoa), do mais antigo para o mais novo. Cada
+ * marco leva a hora do aviso que completou o número: `{ count, at }`.
+ */
+export function reachedMilestones(times) {
+  const list = Array.isArray(times) ? times : [];
+  return MILESTONES.filter((mark) => mark <= list.length).map((mark) => ({ count: mark, at: list[mark - 1] }));
+}
+
+/**
+ * Os insights de quem criou, com os números do reconhecimento. É o resultado
+ * de `insightsSummary`, sem mudar nada nele, mais três contagens de pessoas,
+ * sem escolha de ninguém:
+ *
+ * - `last24h`: as pessoas cuja primeira resposta foi nas 24 horas antes de
+ *   `now` (um Date ou um instante em ms);
+ * - `fromSuggestions`: as pessoas que tocaram numa sugestão da faixa "A
+ *   seguir" que levava a esta pesquisa; quem chama conta e passa o número;
+ * - `nextMilestone`: o próximo marco, ou null depois do último.
+ *
+ * `people` é a mesma lista de `insightsSummary`, sem quem criou.
+ */
+export function creatorInsights(survey, people, { now, fromSuggestions = 0 } = {}) {
+  const list = Array.isArray(people) ? people : [];
+  const summary = insightsSummary(survey, list);
+  const since = (now instanceof Date ? now.getTime() : Number(now)) - DAY_MS;
+  const last24h = Number.isFinite(since) ? list.filter((person) => Number.isFinite(person?.first) && person.first > since).length : 0;
+  return {
+    ...summary,
+    last24h,
+    fromSuggestions: Number.isInteger(fromSuggestions) && fromSuggestions > 0 ? fromSuggestions : 0,
+    nextMilestone: nextMilestone(summary.people),
+  };
 }
 
 // Toque em sugestão da faixa "A seguir", embaixo do duelo (ICM 87, #375,

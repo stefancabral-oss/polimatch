@@ -10,9 +10,14 @@
 // a faixa "A seguir" (ICM 87, #375) com o feed da pessoa e o toque que ela
 // manda. Com o cadastro por atualizar (ICM 88, #377), a pesquisa criada
 // também mostra a tela de atualização no lugar do duelo, e depois o duelo do
-// lote já sorteado. A simulação segue as regras de back/src/social-store.js e
-// usa as regras compartilhadas de shared/.
-// `POLIMATCH_E2E_SHOTS=<pasta>` grava as capturas da faixa "A seguir".
+// lote já sorteado. O reconhecimento de quem cria (ICM 90, #382, decisão
+// 0019): o perfil com "respostas", o marco na Atividade, a página de quem
+// criou com as linhas novas e os superlikes, e o convite para compartilhar
+// (logo depois de publicar e enquanto ninguém respondeu), em 360×640 e
+// 390×844; e o aplicativo com o servidor de antes. A simulação segue as regras de back/src/social-store.js e usa as
+// regras compartilhadas de shared/.
+// `POLIMATCH_E2E_SHOTS=<pasta>` grava as capturas da faixa "A seguir" e as do
+// reconhecimento (`90-…`).
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -38,8 +43,10 @@ import {
   buildFeed,
   createdPhotoSurvey,
   createdSurveyDrawSize,
+  creatorInsights,
   insightsSummary,
   normalizeSearch,
+  reachedMilestones,
   validateCreatedSurvey,
   validateSuggestionTap,
 } from "../../shared/social.js";
@@ -148,6 +155,11 @@ function createServer() {
     // Sessões com o cadastro por atualizar (ICM 88, #377): a chave e o estado
     // do cadastro. O sorteio delas pede a atualização.
     outdated: new Map(),
+    // O servidor de antes do reconhecimento (ICM 90, #382): sem `responses` no
+    // perfil, sem os campos novos dos insights e sem marco na atividade.
+    legacy: false,
+    // A leitura dos insights falha, como um erro interno da API.
+    insightsDown: false,
     calls(method, pattern) {
       return server.requests.filter((request) => request.method === method && pattern.test(request.pathname));
     },
@@ -190,6 +202,18 @@ function createServer() {
     const rel = relation(viewer, target);
     return rel === "self" || (profile.enabled && (!profile.private || rel === "following"));
   };
+  /**
+   * As pessoas que responderam uma pesquisa criada, na ordem da primeira
+   * resposta, fora quem criou (como `surveyPeople` no store): as de
+   * `extraPeople` e as que jogaram pela tela.
+   */
+  const peopleOf = (survey) => {
+    const ownerSlot = `${survey.id}:${server.profiles.get(survey.owner)?.key}`;
+    const played = [...server.rounds].filter(([slot]) => slot.startsWith(`${survey.id}:`) && slot !== ownerSlot).map(([, rounds]) => rounds.filter((entry) => entry.response))
+      .filter((rounds) => rounds.length)
+      .map((rounds) => ({ first: Date.parse(rounds[0].response.respondedAt), rounds: rounds.map((entry) => ({ respondedAt: Date.parse(entry.response.respondedAt), pickIds: entry.response.pickIds, championId: entry.response.championId, superIds: entry.response.superIds })) }));
+    return [...(server.extraPeople.get(survey.id) || []), ...played].sort((left, right) => left.first - right.first);
+  };
   const profileView = (viewer, handle) => {
     const profile = server.profiles.get(handle);
     const rel = relation(viewer, handle);
@@ -212,7 +236,12 @@ function createServer() {
       private: profile.private,
       relation: rel,
       followsYou: !self && relation(handle, viewer) === "following",
-      counts: { surveys: visible ? answered.length + created.length : null, ...counts(handle) },
+      counts: {
+        surveys: visible ? answered.length + created.length : null,
+        // "respostas" (ICM 90): as pessoas que responderam as criadas no ar; fechado, nulo.
+        ...(server.legacy ? {} : { responses: visible ? created.filter((entry) => entry.status === "active").reduce((sum, entry) => sum + peopleOf(server.surveys.get(entry.id)).length, 0) : null }),
+        ...counts(handle),
+      },
       visible,
       pinned: visible ? pinned : [],
       answered: visible ? answered : [],
@@ -380,13 +409,14 @@ function createServer() {
       const definition = definitionOf(survey);
       if (action === "insights" && method === "GET") {
         if (!own) return send(404, { error: "pesquisa não encontrada", code: "SOCIAL_SURVEY_NOT_FOUND" });
+        if (server.insightsDown) return send(500, { error: "erro interno", code: "INTERNAL_ERROR" });
         // Só quem criou lê os insights, e as rodadas dela ficam de fora.
-        const people = [...server.rounds].filter(([slot]) => slot.startsWith(`${survey.id}:`) && slot !== `${survey.id}:${key}`).map(([, rounds]) => rounds.filter((entry) => entry.response))
-          .filter((rounds) => rounds.length)
-          .map((rounds) => ({ first: Date.parse(rounds[0].response.respondedAt), rounds: rounds.map((entry) => ({ respondedAt: Date.parse(entry.response.respondedAt), pickIds: entry.response.pickIds, championId: entry.response.championId, superIds: entry.response.superIds })) }));
-        const extra = server.extraPeople.get(survey.id) || [];
-        const all = [...extra, ...people].sort((left, right) => left.first - right.first);
-        return send(200, { surveyId: survey.id, status: survey.status, ...insightsSummary(definition, all) });
+        const all = peopleOf(survey);
+        if (server.legacy) return send(200, { surveyId: survey.id, status: survey.status, ...insightsSummary(definition, all) });
+        // Com o reconhecimento (ICM 90): as últimas 24 horas, as pessoas diferentes
+        // que tocaram numa sugestão que levava a esta pesquisa (fora quem criou) e o próximo marco.
+        const fromSuggestions = new Set(server.taps.filter((tap) => tap.toSurveyId === survey.id && tap.by !== me).map((tap) => tap.by)).size;
+        return send(200, { surveyId: survey.id, status: survey.status, ...creatorInsights(definition, all, { now: Date.now(), fromSuggestions }) });
       }
       const slot = `${survey.id}:${key}`;
       const rounds = roundsOf(survey.id, key);
@@ -447,10 +477,23 @@ function createServer() {
       return send(200, { ok: true });
     }
     if (pathname === "/api/social/activity" && method === "GET") {
-      const items = server.activity.get(me) || [];
+      const stored = server.activity.get(me) || [];
+      // O marco (ICM 90) é montado na leitura, como no store: dos avisos de
+      // resposta de cada pesquisa criada pela pessoa que está no ar, com a hora
+      // do aviso que completou o número. Ele fica logo acima desse aviso.
+      const marks = server.legacy ? [] : [...server.surveys.values()].filter((survey) => survey.owner === me && survey.status === "active").flatMap((survey) => {
+        const times = stored.filter((item) => item.kind === "answer" && item.survey?.id === survey.id).map((item) => item.at).sort();
+        return reachedMilestones(times).map((reached) => ({ kind: "milestone", actor: null, survey: { id: survey.id, title: survey.title }, at: reached.at, count: reached.count }));
+      });
+      const items = [...marks, ...stored].map((item, index) => ({ item, index }))
+        .sort((left, right) => right.item.at.localeCompare(left.item.at) || left.index - right.index)
+        .map((entry) => entry.item);
       const before = url.searchParams.get("before");
       const page = before ? items.filter((item) => item.at < before) : items;
-      return send(200, { items: page.slice(0, 3), nextBefore: page.length > 3 ? page[2].at : null });
+      // A página tem 3 itens e não separa itens da mesma hora (o marco e o aviso dele).
+      let size = Math.min(page.length, 3);
+      while (size < page.length && page[size].at === page[size - 1].at) size += 1;
+      return send(200, { items: page.slice(0, size), nextBefore: page.length > size ? page[size - 1].at : null });
     }
     return send(404, { error: `rota não simulada ${method} ${pathname}` });
   };
@@ -462,6 +505,8 @@ function createServer() {
 const browser = await browserType.launch();
 const contexts = [];
 const pageErrors = [];
+// Pedidos que saíram para o site de verdade: tem de ficar vazio.
+const productionRequests = [];
 
 async function newContext(server, { key, width = 390, height = 844 } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
@@ -475,6 +520,9 @@ async function newContext(server, { key, width = 390, height = 844 } = {}) {
   }, [IDENTITY_KEY, key]);
   await context.route("https://accounts.google.com/gsi/client", (route) => route.fulfill({ contentType: "application/javascript", body: "" }));
   await context.route("**/api/**", server.handler);
+  context.on("request", (request) => {
+    if (/(^|\.)polimatch\.com\.br$/.test(new URL(request.url()).hostname)) productionRequests.push(request.url());
+  });
   return context;
 }
 
@@ -547,6 +595,36 @@ async function scenario(name, run) {
   }
   results.push(name);
   console.log(`ok - ${name}`);
+}
+
+/**
+ * Pessoas que responderam uma pesquisa criada, para `extraPeople`: cada uma
+ * com um lote de duelos na ordem das fotos, uma escolha por duelo e um
+ * superlike na primeira escolha. `hoursAgo(index)` diz há quantas horas foi a
+ * primeira resposta de cada uma.
+ */
+function crowd(survey, count, hoursAgo = (index) => 30 + index) {
+  const groups = drawGroups(survey.photoIds.slice(0, createdSurveyDrawSize(survey.photoIds.length)), 2);
+  return Array.from({ length: count }, (_, index) => {
+    const at = Date.now() - hoursAgo(index) * 3600000;
+    const pickIds = groups.map((group, duel) => group[(index + duel) % 2]);
+    return { first: at, rounds: [{ respondedAt: at, shownIds: groups.flat(), pickIds, championId: "", superIds: [pickIds[0]] }] };
+  });
+}
+
+// As duas telas do reconhecimento (ICM 90, #382, regra 5).
+const RECOGNITION_VIEWPORTS = [[360, 640], [390, 844]];
+const statsOf = (page) => page.locator(".sp-stat").evaluateAll((stats) => stats.map((stat) => stat.innerText.replace(/\s+/g, " ").trim()));
+/** Os quatro números do perfil: dentro da tela, na mesma linha, sem um invadir o outro. */
+async function fourStatsFit(page, label, width) {
+  const boxes = await page.locator(".sp-stats--four .sp-stat").evaluateAll((stats) => stats.map((stat) => stat.getBoundingClientRect().toJSON()));
+  assert.equal(boxes.length, 4, `${label}: quatro números`);
+  boxes.forEach((box, index) => {
+    assert.ok(box.left >= 0 && box.right <= width + 0.5, `${label}: o número ${index + 1} dentro da tela`);
+    assert.ok(Math.abs(box.top - boxes[0].top) <= 0.5, `${label}: os números na mesma linha`);
+    if (index) assert.ok(box.left >= boxes[index - 1].right - 0.5, `${label}: o número ${index + 1} não invade o anterior`);
+  });
+  assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
 }
 
 /** O mundo de sempre: Bia (a conta do aparelho), Ana (pública, com pesquisa), Caio (privado) e Duda. */
@@ -963,6 +1041,10 @@ try {
     await page.locator("#sp-insights-wait").waitFor();
     assert.match(await page.locator("#sp-insights-wait").innerText(), /5 pessoas/);
     assert.match(await page.locator(".ps-done-note").innerText(), /Pesquisa publicada/);
+    // Logo depois de publicar, o "Compartilhar" fica junto do aviso (ICM 90, #382).
+    assert.equal(await page.locator('.sp-invite [data-social="share-created"]').count(), 1);
+    assert.equal(await page.locator('[data-social="share-created"]').count(), 1, "um só Compartilhar na página");
+    assert.equal(await page.locator(".sp-facts").count(), 0, "com zero pessoas, nenhuma linha de quanto falta para o marco");
     await photosLoaded(page, ".sp-grid--photos img[data-photo]");
     assert.equal(await page.locator(".sp-grid--photos img").count(), 4);
     assert.equal(server.calls("POST", /\/draw$/).length, 0, "abrir os insights não sorteia nada");
@@ -1024,6 +1106,9 @@ try {
     await page.locator("#sp-insights-wait").waitFor();
     assert.match(await page.locator(".sp-insights").innerText(), /0\s*pessoas responderam/);
     assert.match(await page.locator("#sp-insights-wait").innerText(), /5 pessoas/);
+    // Como ninguém mais respondeu, o convite para compartilhar continua (ICM 90, #382).
+    assert.equal(await page.locator('.sp-invite [data-social="share-created"].sp-btn--primary').count(), 1);
+    assert.equal(await page.locator(".sp-facts").count(), 0);
     assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "tudo na mesma página");
     assert.equal(server.reports.length, 0);
   });
@@ -1078,7 +1163,7 @@ try {
     assert.equal(await page.locator(`a.sp-tile[href="./?c=${mine.id}"]`).count(), 0);
   });
 
-  await scenario("perfil: cabeçalho com foto, nome e os três números; grade de 3 colunas com as fixadas no topo; abas Pesquisas e Criadas; fixar até 3", async () => {
+  await scenario("perfil: cabeçalho com foto, nome e os números (quatro, com respostas, para quem criou pesquisa); grade de 3 colunas com as fixadas no topo; abas Pesquisas e Criadas; fixar até 3", async () => {
     const { server, bia } = world();
     server.follow(BIA, ANA);
     server.follow(DUDA, BIA);
@@ -1089,7 +1174,8 @@ try {
     const page = await open(await newContext(server, { key: bia, width: 360, height: 640 }), "./?v=perfil");
     await profileReady(page);
     assert.equal(await page.locator("#ps-title").innerText(), "@bia_cria");
-    assert.deepEqual(await page.locator(".sp-stat").evaluateAll((stats) => stats.map((stat) => stat.innerText.replace(/\s+/g, " ").trim())), ["4 pesquisas", "1 seguidores", "1 seguindo"]);
+    // Bia criou duas pesquisas que estão no ar: o perfil dela tem "respostas" (ICM 90, #382). Ninguém respondeu ainda.
+    assert.deepEqual(await page.locator(".sp-stat").evaluateAll((stats) => stats.map((stat) => stat.innerText.replace(/\s+/g, " ").trim())), ["4 pesquisas", "0 respostas", "1 seguidores", "1 seguindo"]);
     assert.deepEqual(await page.locator(".sp-actions").first().locator("a, button").allInnerTexts(), ["Editar perfil", "Compartilhar"]);
     assert.equal(await page.locator('.sp-actions a[href="./meu-perfil.html"]').count(), 1);
     // A grade: a fixada primeiro, depois as criadas (da mais nova) e as do site.
@@ -1241,14 +1327,367 @@ try {
     assert.equal(await page.locator("dialog.sp-sheet[open]").count(), 0);
   });
 
+  // --- Reconhecimento de quem cria (ICM 90, #382, decisão 0019) ---
+
+  await scenario("perfil com respostas (ICM 90): quatro números para quem tem pesquisa criada no ar, no próprio perfil e no público; três para quem não criou, no perfil fechado e com o servidor de antes; cabe em 360×640 e 390×844", async () => {
+    for (const [width, height] of RECOGNITION_VIEWPORTS) {
+      const label = `${width}×${height}`;
+      const { server, bia, anaSurvey } = world();
+      server.follow(BIA, ANA);
+      server.follow(DUDA, BIA);
+      const older = server.seedSurvey(BIA, "Mais antiga", 4, { minutesAgo: 300 });
+      const newer = server.seedSurvey(BIA, "Mais nova", 4, { minutesAgo: 5 });
+      const removed = server.seedSurvey(BIA, "Fora do ar", 4, { minutesAgo: 900 });
+      removed.status = "removed";
+      const closed = server.seedSurvey(CAIO, "Privada", 4);
+      server.extraPeople.set(older.id, crowd(older, 1200));
+      server.extraPeople.set(newer.id, crowd(newer, 34));
+      // A tirada do ar não conta, e a resposta da própria Bia também não.
+      server.extraPeople.set(removed.id, crowd(removed, 50));
+      server.rounds.set(`${newer.id}:${bia}`, [{ round: 1, shownIds: newer.photoIds, response: { answerId: randomUUID(), pickIds: [newer.photoIds[0], newer.photoIds[2]], championId: "", superIds: [], respondedAt: new Date().toISOString() } }]);
+      server.extraPeople.set(anaSurvey.id, crowd(anaSurvey, 7));
+      server.extraPeople.set(closed.id, crowd(closed, 9));
+      const page = await open(await newContext(server, { key: bia, width, height }), "./?v=perfil");
+      await profileReady(page);
+      // 3 criadas (a dona vê a tirada do ar); 1.200 + 34 respostas nas duas que estão no ar.
+      assert.deepEqual(await statsOf(page), ["3 pesquisas", "1.234 respostas", "1 seguidores", "1 seguindo"], label);
+      await fourStatsFit(page, `${label}, o próprio perfil`, width);
+      await photosLoaded(page, ".sp-grid img[data-photo]");
+      await shot(page, `90-perfil-${width}x${height}`);
+      // Com uma fonte mais larga (a do Linux é mais larga que a do macOS), os
+      // quatro números seguem dentro da tela: o rótulo que não couber corta
+      // com reticências em vez de empurrar a tela para o lado.
+      const cutLabels = async () => {
+        const cut = await page.locator(".sp-stats--four .sp-stat small").evaluateAll((labels) => labels.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent));
+        return cut.length ? `cortados (${cut.join(", ")})` : "inteiros";
+      };
+      const plain = await cutLabels();
+      const wide = await page.addStyleTag({ content: '.ps-shell, .ps-shell * { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+      await fourStatsFit(page, `${label}, o próprio perfil com fonte larga`, width);
+      console.log(`  ${label}: rótulos dos quatro números ${plain}; com fonte larga, ${await cutLabels()}`);
+      await wide.evaluate((node) => node.remove());
+      // O perfil público de quem criou também mostra "respostas".
+      await go(page, `./?u=${ANA}`);
+      await profileReady(page);
+      assert.deepEqual(await statsOf(page), ["1 pesquisas", "7 respostas", "1 seguidores", "0 seguindo"], label);
+      await fourStatsFit(page, `${label}, o perfil de outra pessoa`, width);
+      // Quem não criou pesquisa fica com os três números de sempre.
+      await go(page, `./?u=${DUDA}`);
+      await profileReady(page);
+      assert.deepEqual(await statsOf(page), ["0 pesquisas", "0 seguidores", "1 seguindo"], label);
+      assert.equal(await page.locator(".sp-stats--four, .sp-profile-head--four").count(), 0);
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+      // O perfil privado fechado: só o cabeçalho, sem o número de respostas.
+      await go(page, `./?u=${CAIO}`);
+      await profileReady(page);
+      assert.deepEqual(await statsOf(page), ["– pesquisas", "0 seguidores", "0 seguindo"], label);
+      // O aplicativo novo com o servidor de antes (sem `responses`): três números, sem quebrar.
+      server.legacy = true;
+      await go(page, "./?v=perfil");
+      await profileReady(page);
+      assert.deepEqual(await statsOf(page), ["3 pesquisas", "1 seguidores", "1 seguindo"], `${label}, servidor de antes`);
+      assert.equal(await page.locator(".sp-stats--four").count(), 0);
+      await page.locator(".sp-grid").waitFor();
+    }
+  });
+
+  await scenario("marco na atividade (ICM 90): a pesquisa chega a 5 respostas e a linha do marco aparece acima do aviso que completou o número, com a ligação para a pesquisa; com 4 não há marco; cabe em 360×640 e 390×844", async () => {
+    for (const [width, height] of RECOGNITION_VIEWPORTS) {
+      const label = `${width}×${height}`;
+      const { server, bia } = world();
+      const mine = server.seedSurvey(BIA, "Qual foto vai para a capa do álbum?", 4, { minutesAgo: 600 });
+      const now = Date.now();
+      const minutes = (count) => new Date(now - count * 60000).toISOString();
+      const answerOf = (count, handle) => ({ kind: "answer", actor: handle ? { handle, avatarUrl: null } : null, survey: { id: mine.id, title: mine.title }, at: minutes(count) });
+      // Dois avisos mais novos, depois os cinco avisos de resposta: o quinto chegou há 4 minutos.
+      server.activity.set(BIA, [
+        { kind: "follow", actor: { handle: DUDA, avatarUrl: null }, survey: null, at: minutes(1) },
+        { kind: "follow_accepted", actor: { handle: CAIO, avatarUrl: null }, survey: null, at: minutes(2) },
+        answerOf(4, ANA),
+        answerOf(30, null),
+        answerOf(60, DUDA),
+        answerOf(90, null),
+        answerOf(120, CAIO),
+      ]);
+      const page = await open(await newContext(server, { key: bia, width, height }), "./?v=atividade");
+      await page.locator(".sp-activity").first().waitFor();
+      await page.evaluate(() => { window.__mesmaPagina = true; });
+      // A página de 3 itens não separa o marco do aviso da mesma hora: vêm os quatro.
+      const lines = (await page.locator(".sp-activity").allInnerTexts()).map((line) => line.trim());
+      assert.equal(lines.length, 4, label);
+      assert.match(lines[0], /@duda_segue começou a seguir você/);
+      assert.match(lines[2], /^Sua pesquisa “Qual foto vai para a capa do álbum\?” chegou a 5 respostas\.\s+4 min$/);
+      assert.match(lines[3], /@ana_fotos respondeu a “Qual foto vai para a capa do álbum\?”/);
+      const marks = page.locator('.sp-activity[data-kind="milestone"]');
+      assert.equal(await marks.count(), 1);
+      assert.equal(await marks.locator("a").getAttribute("href"), `./?c=${mine.id}`);
+      assert.equal(await marks.locator(".sp-avatar--mark svg").count(), 1, "o marco tem o sinal dele no lugar da foto");
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+      await shot(page, `90-atividade-${width}x${height}`);
+      // Ver mais: os avisos mais antigos, sem repetir o marco.
+      await page.locator('[data-social="activity-more"]').click();
+      await page.waitForFunction(() => document.querySelectorAll(".sp-activity").length === 7);
+      await page.locator('[data-social="activity-more"]').click();
+      await page.waitForFunction(() => document.querySelectorAll(".sp-activity").length === 8);
+      assert.equal(await page.locator('[data-social="activity-more"]').count(), 0);
+      assert.equal(await marks.count(), 1);
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+      await clearOfTabBar(page, ".sp-activity", `${label} atividade`);
+      // O toque no marco abre a página da pesquisa, sem recarregar.
+      await marks.locator("a").click();
+      await page.waitForURL(at(`./?c=${mine.id}`));
+      await waitStep(page, "Insights");
+      assert.equal(await page.evaluate(() => window.__mesmaPagina), true);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      // Com quatro avisos de resposta ainda não há marco; e o servidor de antes nunca manda um.
+      server.activity.set(BIA, server.activity.get(BIA).slice(0, -1));
+      await go(page, "./?v=atividade");
+      await page.locator(".sp-activity").first().waitFor();
+      assert.equal(await page.locator('.sp-activity[data-kind="milestone"]').count(), 0, "com 4 respostas não há marco");
+      assert.equal(await page.locator(".sp-activity").count(), 3);
+    }
+  });
+
+  await scenario("página de quem criou (ICM 90): +N nas últimas 24 horas, quantas vieram pela faixa A seguir, quanto falta para o próximo marco e os superlikes ao lado dos pontos; o Compartilhar segue no fim; com o servidor de antes a página fica como era; cabe em 360×640 e 390×844", async () => {
+    for (const [width, height] of RECOGNITION_VIEWPORTS) {
+      const label = `${width}×${height}`;
+      const { server, bia } = world();
+      const mine = server.seedSurvey(BIA, "Qual capa fica melhor?", 8, { minutesAgo: 3000 });
+      const definition = createdPhotoSurvey({ id: mine.id, title: mine.title, photoIds: mine.photoIds });
+      // Sete pessoas, da mais antiga para a mais nova: quatro há mais de 24 horas, três hoje.
+      const hours = [40, 36, 30, 26, 5, 3, 1];
+      const people = crowd(mine, hours.length, (index) => hours[index]);
+      server.extraPeople.set(mine.id, people);
+      // Ana tocou duas vezes e Duda uma, na faixa "A seguir"; o toque da própria Bia não conta.
+      for (const by of [ANA, ANA, DUDA, BIA]) server.taps.push({ by, fromSurveyId: PHOTO_SURVEYS[0].id, toSurveyId: mine.id, shownIds: [mine.id], position: 0 });
+      const expected = creatorInsights(definition, people, { now: Date.now(), fromSuggestions: 2 });
+      assert.deepEqual([expected.people, expected.rankedPeople, expected.last24h, expected.nextMilestone], [7, 5, 3, 10]);
+      // Nas cinco primeiras pessoas, a primeira foto levou 3 superlikes e a segunda 2.
+      assert.deepEqual(expected.ranking.filter((row) => row.superLikes).map((row) => [row.cardId, row.superLikes]).sort(), [[mine.photoIds[0], 3], [mine.photoIds[1], 2]].sort());
+      const page = await open(await newContext(server, { key: bia, width, height }), `./?c=${mine.id}`);
+      await waitStep(page, "Insights");
+      await page.locator(".sp-rank li").first().waitFor();
+      assert.match(await page.locator(".sp-insights").innerText(), /7\s*pessoas responderam/);
+      assert.deepEqual(await page.locator(".sp-facts li").allInnerTexts(), ["+3 nas últimas 24 horas", "2 vieram pela faixa A seguir", "Faltam 3 para 10 respostas."], label);
+      // A ordem: em cada foto os pontos e, quando há, os superlikes ao lado.
+      const rows = () => page.locator(".sp-rank li").evaluateAll((items) => items.map((item) => ({
+        cardId: item.querySelector("img").dataset.photo,
+        points: item.querySelector(".sp-rank-score b").textContent,
+        supers: item.querySelector(".sp-rank-super")?.textContent || "",
+      })));
+      const plural = (value, one, many) => `${value} ${value === 1 ? one : many}`;
+      assert.deepEqual(await rows(), expected.ranking.map((row) => ({ cardId: row.cardId, points: plural(row.points, "ponto", "pontos"), supers: row.superLikes ? plural(row.superLikes, "superlike", "superlikes") : "" })), label);
+      assert.equal(await page.locator(".sp-rank-super").count(), 2);
+      const beside = await page.locator(".sp-rank-super").first().evaluate((node) => {
+        const points = node.parentElement.querySelector("b").getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        return box.left >= points.right && box.top < points.bottom && box.bottom > points.top;
+      });
+      assert.equal(beside, true, `${label}: o superlike fica ao lado dos pontos`);
+      // Numa visita comum não há aviso de publicada nem convite: o "Compartilhar" segue no fim, e "Responder" é o botão principal.
+      assert.equal(await page.locator(".ps-done-note, .sp-invite").count(), 0);
+      assert.equal(await page.locator('[data-social="share-created"]').count(), 1);
+      assert.equal(await page.locator('[data-social="share-created"].sp-btn--primary').count(), 0);
+      assert.deepEqual(await page.locator(".sp-actions").nth(1).locator("a, button").allInnerTexts(), ["Fixar no perfil", "Compartilhar"]);
+      assert.equal(await page.locator("#sp-answer.sp-btn--primary").count(), 1);
+      await photosLoaded(page, ".sp-rank img[data-photo]");
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+      await shot(page, `90-pesquisa-${width}x${height}`);
+      await clearOfTabBar(page, '[data-social="delete"]', `${label} insights`);
+
+      // A pesquisa tirada do ar: as contagens ficam, sem o que falta para o marco (ninguém mais responde).
+      mine.status = "removed";
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".sp-rank li").first().waitFor();
+      assert.deepEqual(await page.locator(".sp-facts li").allInnerTexts(), ["+3 nas últimas 24 horas", "2 vieram pela faixa A seguir"]);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      mine.status = "active";
+
+      // O aplicativo novo com o servidor de antes: sem linha nova e sem superlike, e a ordem como era.
+      server.legacy = true;
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.locator(".sp-rank li").first().waitFor();
+      assert.equal(await page.locator(".sp-facts, .sp-rank-super").count(), 0, `${label}, servidor de antes`);
+      assert.deepEqual((await rows()).map((row) => [row.cardId, row.points]), expected.ranking.map((row) => [row.cardId, plural(row.points, "ponto", "pontos")]));
+      assert.match(await page.locator(".sp-insights").innerText(), /7\s*pessoas responderam/);
+      assert.equal(await noSideScroll(page), true);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+    }
+  });
+
+  await scenario("convite para compartilhar (ICM 90): logo depois de publicar o Compartilhar fica junto do aviso, como ação principal, e compartilha o link; noutra visita, enquanto ninguém respondeu, o convite continua, sem o aviso; com uma resposta a página volta ao de sempre; sem convite com o perfil desligado, com a pesquisa fora do ar e quando a contagem não chega; cabe em 360×640 e 390×844", async () => {
+    /** Cria uma pesquisa pela tela, com quatro fotos pequenas, e espera a página de quem criou. */
+    const publish = async (page, title) => {
+      await page.locator("#sp-create").waitFor();
+      await page.locator("#sp-title").fill(title);
+      await page.locator("#sp-files").setInputFiles([0, 1, 2, 3].map((index) => ({ name: `foto-${index}.png`, mimeType: "image/png", buffer: png(120, 160, COLORS[index]) })));
+      await page.waitForFunction(() => document.querySelectorAll('.sp-pick[data-status="reducing"]').length === 0 && document.querySelectorAll(".sp-pick:not(.sp-pick--add)").length === 4, null, { timeout: 20000 });
+      await page.locator("#sp-publish").click();
+      await page.waitForURL(/\?c=[0-9a-f-]{36}$/, { timeout: 20000 });
+      await waitStep(page, "Insights");
+      await page.locator("#sp-insights-wait").waitFor();
+      return new URL(page.url()).searchParams.get("c");
+    };
+    /** Anota na página o que o aparelho compartilha (o navegador de teste não abre a folha de compartilhar). */
+    const spyShare = (context) => context.addInitScript(() => {
+      Object.defineProperty(navigator, "share", { configurable: true, value: async (data) => { window.__compartilhado = [...(window.__compartilhado || []), data]; } });
+    });
+    const shared = (page) => page.evaluate(() => window.__compartilhado || []);
+    /** A página de quem criou depois de recarregar, já com a contagem e o perfil lidos. */
+    const revisit = async (page) => {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await waitStep(page, "Insights");
+      await page.locator(".sp-insights").waitFor();
+      await page.locator('[data-social="pin-created"]').waitFor();
+    };
+    /** Os botões do fim da página, na linha do "Fixar no perfil". */
+    const endButtons = (page) => page.locator('[data-social="pin-created"]').locator("..").locator("a, button").allInnerTexts();
+    const primary = (page) => page.locator(".sp-main .sp-btn--primary").allInnerTexts();
+
+    for (const [width, height] of RECOGNITION_VIEWPORTS) {
+      const label = `${width}×${height}`;
+      const { server, bia } = world();
+      const context = await newContext(server, { key: bia, width, height });
+      await spyShare(context);
+      const page = await open(context, "./?v=criar");
+      const id = await publish(page, "Qual capa fica melhor?");
+      const link = { title: "PoliMatch", text: "Qual capa fica melhor?", url: `https://polimatch.com.br/?c=${id}` };
+      // O aviso, e logo abaixo dele o convite com o "Compartilhar" principal.
+      assert.match(await page.locator(".ps-done-note").innerText(), /Pesquisa publicada/);
+      assert.equal(await page.locator(".ps-done-note").evaluate((note) => note.nextElementSibling?.className), "sp-invite", `${label}: o convite fica junto do aviso`);
+      assert.equal(await page.locator(".sp-invite-text").innerText(), "Mande para quem você quer que responda.");
+      const share = page.locator('[data-social="share-created"]');
+      assert.equal(await share.count(), 1, "um só Compartilhar na página");
+      assert.equal(await page.locator('.sp-invite [data-social="share-created"].sp-btn--primary').count(), 1);
+      assert.equal(await share.innerText(), "Compartilhar");
+      // É a ação principal: o único botão escuro da página, e vem antes de "Responder".
+      assert.deepEqual(await primary(page), ["Compartilhar"]);
+      assert.equal(await page.locator("#sp-answer").count(), 1);
+      const order = await page.evaluate(() => {
+        const note = document.querySelector(".ps-done-note").getBoundingClientRect();
+        const button = document.querySelector('[data-social="share-created"]').getBoundingClientRect();
+        const answer = document.querySelector("#sp-answer").getBoundingClientRect();
+        return note.bottom <= button.top && button.bottom <= answer.top;
+      });
+      assert.equal(order, true, `${label}: aviso, Compartilhar, Responder`);
+      // Com zero pessoas não há a linha de quanto falta para o marco: o aviso do ranking já diz que são 5.
+      assert.equal(await page.locator(".sp-facts").count(), 0, `${label}: sem "Faltam 5 para 5 respostas."`);
+      assert.match(await page.locator("#sp-insights-wait").innerText(), /quando 5 pessoas responderem\./);
+      // Depois que o perfil carrega: "Fixar no perfil" fica no fim, sem um segundo "Compartilhar".
+      await page.locator('[data-social="pin-created"]').waitFor();
+      assert.equal(await share.count(), 1);
+      assert.deepEqual(await endButtons(page), ["Fixar no perfil"]);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+      await shot(page, `90-publicada-${width}x${height}`);
+      // O que é compartilhado é o link da pesquisa.
+      await share.click();
+      await page.waitForFunction(() => (window.__compartilhado || []).length === 1);
+      assert.deepEqual(await shared(page), [link]);
+      await clearOfTabBar(page, '[data-social="delete"]', `${label} publicada`);
+
+      // Outra visita (a página recarregada), e ninguém respondeu ainda: o aviso de
+      // publicada some e o convite continua, no alto, com o "Compartilhar" principal.
+      await revisit(page);
+      await page.locator(".sp-invite").waitFor();
+      assert.equal(await page.locator(".ps-done-note").count(), 0, `${label}: o aviso é só logo depois de publicar`);
+      assert.equal(await page.locator("#ps-title").evaluate((title) => title.nextElementSibling?.className), "sp-invite", `${label}: o convite vem logo depois do título`);
+      assert.equal(await page.locator(".sp-invite-text").innerText(), "Mande para quem você quer que responda.");
+      assert.equal(await share.count(), 1, "um só Compartilhar na página");
+      assert.deepEqual(await primary(page), ["Compartilhar"]);
+      assert.equal(await page.locator("#sp-answer").count(), 1);
+      assert.deepEqual(await endButtons(page), ["Fixar no perfil"]);
+      assert.match(await page.locator(".sp-insights").innerText(), /0\s*pessoas responderam/);
+      assert.equal(await page.locator(".sp-facts").count(), 0);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+      await shot(page, `90-sem-respostas-${width}x${height}`);
+      await share.click();
+      await page.waitForFunction(() => (window.__compartilhado || []).length === 1);
+      assert.deepEqual(await shared(page), [link]);
+      await clearOfTabBar(page, '[data-social="delete"]', `${label} sem respostas`);
+
+      // A leitura dos insights falha: a tela mostra zeros, mas não se sabe se alguém respondeu. Sem convite.
+      server.insightsDown = true;
+      await revisit(page);
+      assert.match(await page.locator("#sp-notice").innerText(), /insights/);
+      assert.equal(await page.locator(".ps-done-note, .sp-invite").count(), 0, `${label}: sem a contagem, não há convite`);
+      assert.deepEqual(await primary(page), ["Responder"]);
+      assert.deepEqual(await endButtons(page), ["Fixar no perfil", "Compartilhar"]);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      server.insightsDown = false;
+
+      // Uma pessoa respondeu: a página volta ao de sempre, com "Responder" principal e o
+      // "Compartilhar" no fim; e a linha de quanto falta para o marco aparece.
+      const survey = server.surveys.get(id);
+      server.extraPeople.set(id, crowd(survey, 1, () => 1));
+      await revisit(page);
+      assert.match(await page.locator(".sp-insights").innerText(), /1\s*pessoa respondeu/);
+      assert.equal(await page.locator(".ps-done-note, .sp-invite").count(), 0);
+      assert.equal(await share.count(), 1);
+      assert.equal(await page.locator('[data-social="share-created"].sp-btn--primary').count(), 0);
+      assert.deepEqual(await primary(page), ["Responder"]);
+      assert.deepEqual(await endButtons(page), ["Fixar no perfil", "Compartilhar"]);
+      assert.deepEqual(await page.locator(".sp-facts li").allInnerTexts(), ["+1 nas últimas 24 horas", "Faltam 4 para 5 respostas."], label);
+      await share.click();
+      await page.waitForFunction(() => (window.__compartilhado || []).length === 1);
+      assert.deepEqual(await shared(page), [link]);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+      assert.equal(await noSideScroll(page), true, `${label}: rola para o lado`);
+
+      // A equipe tira a pesquisa do ar, e ela volta a não ter resposta: sem convite (ninguém abre o link).
+      server.extraPeople.delete(id);
+      survey.status = "removed";
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await waitStep(page, "Insights");
+      await page.locator(".sp-insights").waitFor();
+      await page.locator(".sp-callout", { hasText: "tirou esta pesquisa do ar" }).waitFor();
+      assert.match(await page.locator(".sp-insights").innerText(), /0\s*pessoas responderam/);
+      assert.equal(await page.locator(".sp-invite").count(), 0, `${label}: fora do ar, sem convite`);
+      assert.equal(await share.count(), 0);
+      await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+    }
+
+    // Perfil desligado: ninguém abre o link, então o aviso de publicada vem sem o convite,
+    // e ele também não aparece nas outras visitas, mesmo sem nenhuma resposta.
+    const server = createServer();
+    const eva = server.account("e", "eva_desligada", { enabled: false });
+    const context = await newContext(server, { key: eva, width: 360, height: 640 });
+    await spyShare(context);
+    const page = await open(context, "./?v=criar");
+    await publish(page, "Com o perfil desligado");
+    await page.locator(".sp-callout", { hasText: "Seu perfil está desligado" }).waitFor();
+    assert.match(await page.locator(".ps-done-note").innerText(), /Pesquisa publicada/);
+    assert.equal(await page.locator(".sp-invite").count(), 0);
+    assert.equal(await page.locator('[data-social="share-created"]').count(), 1);
+    assert.equal(await page.locator('[data-social="share-created"].sp-btn--primary').count(), 0);
+    assert.deepEqual(await primary(page), ["Responder"]);
+    assert.equal(await noSideScroll(page), true);
+    await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await waitStep(page, "Insights");
+    await page.locator(".sp-insights").waitFor();
+    await page.locator(".sp-callout", { hasText: "Seu perfil está desligado" }).waitFor();
+    assert.match(await page.locator(".sp-insights").innerText(), /0\s*pessoas responderam/);
+    assert.equal(await page.locator(".ps-done-note, .sp-invite").count(), 0);
+    assert.deepEqual(await primary(page), ["Responder"]);
+    assert.equal(await page.locator('[data-social="share-created"]').count(), 1);
+    await photosLoaded(page, ".sp-grid--photos img[data-photo]");
+  });
+
   await scenario("tudo cabe em 360×640 e 320×568: nenhuma tela social rola para o lado e o rodapé fica preso ao pé", async () => {
     for (const [width, height] of [[360, 640], [320, 568]]) {
       const { server, bia, anaSurvey } = world();
       server.follow(BIA, ANA);
       server.marks.set(BIA, PHOTO_SURVEYS.map((survey) => ({ surveyId: survey.id, cardId: survey.cardIds[0] })));
+      // Bia e Ana criaram pesquisa: os dois perfis têm quatro números, com milhar (ICM 90, #382).
+      const mine = server.seedSurvey(BIA, "Minha pesquisa", 8, { minutesAgo: 200 });
+      server.extraPeople.set(mine.id, crowd(mine, 1234));
+      server.extraPeople.set(anaSurvey.id, crowd(anaSurvey, 1000));
       const page = await open(await newContext(server, { key: bia, width, height }));
       await waitStep(page, "Pesquisas");
-      for (const [path, ready] of [["", ".sp-post"], ["?v=buscar", ".sp-person"], ["?v=criar", "#sp-create"], ["?v=atividade", ".sp-main--activity #ps-title"], ["?v=perfil", ".sp-grid"], [`?u=${ANA}`, ".sp-grid"], [`?c=${anaSurvey.id}`, "#ps-action:not([disabled])"]]) {
+      for (const [path, ready] of [["", ".sp-post"], ["?v=buscar", ".sp-person"], ["?v=criar", "#sp-create"], ["?v=atividade", ".sp-main--activity #ps-title"], ["?v=perfil", ".sp-stats--four"], [`?u=${ANA}`, ".sp-stats--four"], [`?c=${mine.id}`, ".sp-rank li"], [`?c=${anaSurvey.id}`, "#ps-action:not([disabled])"]]) {
         await go(page, `./${path}`);
         await page.locator(ready).first().waitFor({ timeout: 15000 });
         assert.equal(await noSideScroll(page), true, `${width}×${height} ${path || "início"}: rola para o lado`);
@@ -1261,6 +1700,7 @@ try {
   });
 
   assert.deepEqual(pageErrors, [], `erros de página: ${pageErrors.join(" | ")}`);
+  assert.deepEqual(productionRequests, [], "nenhum pedido ao site de verdade");
   if (only && results.length === 0) throw new Error(`POLIMATCH_E2E_ONLY="${only}" não casa com nenhum cenário.`);
   console.log(JSON.stringify({ suite: "social", browser: browserName, scenarios: results.length }));
 } finally {

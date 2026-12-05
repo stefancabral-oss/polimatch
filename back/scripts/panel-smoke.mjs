@@ -437,7 +437,11 @@ try {
   // fora das linhas e vira só um número.
   const unregistered = await read(`/api/panel/surveys/${second.id}`, owner.token);
   assert.equal(unregistered.cuts.state.some((row) => row.key === ""), false);
-  assert.deepEqual(unregistered.cuts.state, [{ key: "SP", people: 2, cards: [{ cardId: second.photoIds[0], people: 1 }, { cardId: second.photoIds[3], people: 1 }] }]);
+  // As duas cartas empatam em 1 pessoa: a ordem do empate segue a posição na
+  // pesquisa criada, que não é a dos identificadores sorteados aqui.
+  const byCard = (left, right) => (left.cardId < right.cardId ? -1 : 1);
+  assert.deepEqual(unregistered.cuts.state.map((row) => ({ ...row, cards: [...row.cards].sort(byCard) })),
+    [{ key: "SP", people: 2, cards: [{ cardId: second.photoIds[0], people: 1 }, { cardId: second.photoIds[3], people: 1 }].sort(byCard) }]);
   assert.deepEqual(unregistered.cutsWithheld, { state: 1, city: 1, ageRange: 1, gender: 1 });
   assert.deepEqual([unregistered.people, unregistered.withChoice], [3, 3]);
 

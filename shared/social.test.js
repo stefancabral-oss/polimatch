@@ -5,14 +5,18 @@ import {
   CREATED_SURVEY_MAX_PHOTOS,
   FEED_HOURS_PER_DOUBLING,
   INSIGHTS_PEOPLE_BLOCK,
+  MILESTONES,
   SUGGESTION_SHOWN_MAX,
   buildFeed,
   createdPhotoSurvey,
   createdSurveyDrawSize,
+  creatorInsights,
   feedScore,
   insightsSummary,
+  nextMilestone,
   normalizeSearch,
   orderFollowing,
+  reachedMilestones,
   sniffImageType,
   validateCreatedSurvey,
   validateSuggestionTap,
@@ -226,4 +230,100 @@ test("toque em sugestão (ICM 87): de onde saiu, para onde foi, o que havia na f
     assert.deepEqual(validateSuggestionTap({ ...tap, ...change }), { ok: false, reason }, JSON.stringify(change));
   }
   for (const bad of [undefined, null, "texto", 7, []]) assert.deepEqual(validateSuggestionTap(bad), { ok: false, reason: "from" }, String(bad));
+});
+
+test("marcos (ICM 90): 5, 10, 25, 50, 100, 250, 500 e 1.000; o próximo, e nada depois do último", () => {
+  assert.deepEqual([...MILESTONES], [5, 10, 25, 50, 100, 250, 500, 1000]);
+  assert.equal(Object.isFrozen(MILESTONES), true);
+  for (const [people, next] of [[0, 5], [4, 5], [5, 10], [9, 10], [10, 25], [24, 25], [25, 50], [99, 100], [100, 250], [499, 500], [500, 1000], [999, 1000]]) {
+    assert.equal(nextMilestone(people), next, String(people));
+  }
+  for (const people of [1000, 1001, 50000]) assert.equal(nextMilestone(people), null, String(people));
+  for (const bad of [undefined, null, NaN, -3, "7"]) assert.equal(nextMilestone(bad), 5, String(bad));
+});
+
+test("marcos alcançados (ICM 90): cada um com a hora do aviso que completou o número", () => {
+  const times = (count) => Array.from({ length: count }, (_, index) => `t${index + 1}`);
+  assert.deepEqual(reachedMilestones([]), []);
+  assert.deepEqual(reachedMilestones(times(4)), [], "com 4 pessoas ainda não há marco");
+  assert.deepEqual(reachedMilestones(times(5)), [{ count: 5, at: "t5" }]);
+  assert.deepEqual(reachedMilestones(times(9)), [{ count: 5, at: "t5" }]);
+  assert.deepEqual(reachedMilestones(times(27)), [{ count: 5, at: "t5" }, { count: 10, at: "t10" }, { count: 25, at: "t25" }]);
+  assert.deepEqual(reachedMilestones(times(1200)).map((mark) => mark.count), [...MILESTONES]);
+  assert.equal(reachedMilestones(times(1200)).at(-1).at, "t1000");
+  for (const bad of [undefined, null, "texto", 7]) assert.deepEqual(reachedMilestones(bad), [], String(bad));
+});
+
+test("insights de quem criou (ICM 90): os de sempre, mais últimas 24 horas, vindos da faixa e o próximo marco", () => {
+  const survey = createdPhotoSurvey({ id: uuid(52), title: "Qual?", photoIds: photos(8) });
+  const [a, b] = survey.cardIds;
+  const now = NOW.getTime();
+  const hour = 3600 * 1000;
+  const person = (first, ...later) => ({ first, rounds: [first, ...later].map((respondedAt) => ({ respondedAt, pickIds: [a, b], championId: a })) });
+  const people = [
+    person(now - 72 * hour, now - hour), // voltou hoje, mas a primeira resposta é de três dias atrás
+    person(now - 30 * hour),
+    person(now - 24 * hour), // exatamente 24 horas: fora
+    person(now - 24 * hour + 1), // um instante depois: dentro
+    person(now - 2 * hour),
+    person(now - 60 * 1000),
+  ];
+  const base = insightsSummary(survey, people);
+  const full = creatorInsights(survey, people, { now: NOW, fromSuggestions: 2 });
+  assert.deepEqual(Object.keys(full), ["people", "rounds", "rankedPeople", "ranking", "last24h", "fromSuggestions", "nextMilestone"]);
+  // O que já existia sai igual: os campos novos não mexem na conta de antes.
+  assert.deepEqual({ people: full.people, rounds: full.rounds, rankedPeople: full.rankedPeople, ranking: full.ranking }, base);
+  assert.deepEqual([full.people, full.rounds, full.last24h, full.fromSuggestions, full.nextMilestone], [6, 7, 3, 2, 10]);
+  // O instante em ms vale o mesmo que o Date.
+  assert.deepEqual(creatorInsights(survey, people, { now, fromSuggestions: 2 }), full);
+  // Sem ninguém: tudo zero e o primeiro marco.
+  assert.deepEqual(creatorInsights(survey, [], { now: NOW }), { people: 0, rounds: 0, rankedPeople: 0, ranking: [], last24h: 0, fromSuggestions: 0, nextMilestone: 5 });
+  // Sem a hora, ninguém entra nas 24 horas; contagem torta da faixa vira zero.
+  assert.equal(creatorInsights(survey, people).last24h, 0);
+  for (const bad of [-1, 1.5, "3", null, NaN]) assert.equal(creatorInsights(survey, people, { now: NOW, fromSuggestions: bad }).fromSuggestions, 0, String(bad));
+  // Depois de 1.000 pessoas não há próximo marco.
+  const crowd = Array.from({ length: 1000 }, (_, index) => person(now - 48 * hour - index));
+  assert.equal(creatorInsights(survey, crowd, { now: NOW }).nextMilestone, null);
+  // As três contagens são números: nenhuma carrega pessoa nem escolha.
+  for (const field of ["last24h", "fromSuggestions"]) assert.equal(Number.isInteger(full[field]), true, field);
+});
+
+test("superlike por foto (ICM 90): só das pessoas e das rodadas que entram na ordem; fora do bloco de 5 e depois do corte não aparece", () => {
+  const survey = createdPhotoSurvey({ id: uuid(53), title: "Qual?", photoIds: photos(8) });
+  const [a, b, c, d, e, f] = survey.cardIds;
+  let clock = 0;
+  const round = (pickIds, superIds = []) => ({ respondedAt: ++clock, pickIds, championId: "", superIds });
+  const person = (...rounds) => ({ first: rounds[0].respondedAt, rounds });
+  const supers = (summary) => Object.fromEntries(summary.ranking.filter((row) => row.superLikes > 0).map((row) => [row.cardId, row.superLikes]));
+  const people = [
+    person(round([a, c], [a])),
+    person(round([a, d], [a])),
+    person(round([b, c], [c])),
+    person(round([a, e])),
+  ];
+  // Quatro pessoas, três superlikes dados: sem ordem e sem superlike nenhum.
+  const four = creatorInsights(survey, people, { now: clock });
+  assert.deepEqual([four.rankedPeople, four.ranking], [0, []]);
+  assert.equal(JSON.stringify(four).includes("superLikes"), false);
+  // A quinta fecha o bloco: os superlikes das cinco, até a primeira escolha da quinta.
+  people.push(person(round([b, f], [b])));
+  const five = creatorInsights(survey, people, { now: clock });
+  assert.equal(five.rankedPeople, 5);
+  assert.deepEqual(supers(five), { [a]: 2, [b]: 1, [c]: 1 });
+  // Superlike de quem já está no bloco, dado depois do corte: não entra.
+  people[0].rounds.push(round([d, e], [d]));
+  // A sexta à nona pessoa, com superlike: fora do bloco até a décima chegar.
+  for (let index = 0; index < 4; index += 1) people.push(person(round([e, f], [e])));
+  const nine = creatorInsights(survey, people, { now: clock });
+  assert.equal(nine.people, 9);
+  assert.equal(nine.rankedPeople, 5);
+  assert.deepEqual(nine.ranking, five.ranking, "entre um bloco e outro a ordem e os superlikes não mudam");
+  // A décima fecha o segundo bloco: agora entram os das dez, até o corte novo.
+  people.push(person(round([a, f], [f])));
+  const ten = creatorInsights(survey, people, { now: clock });
+  assert.equal(ten.rankedPeople, 10);
+  assert.deepEqual(supers(ten), { [a]: 2, [b]: 1, [c]: 1, [d]: 1, [e]: 4, [f]: 1 });
+  // Superlike numa foto que a pessoa não escolheu não conta (a regra de personalRanking).
+  const loose = [0, 1, 2, 3, 4].map(() => person(round([a, c], [b])));
+  assert.deepEqual(supers(creatorInsights(survey, loose, { now: clock })), {});
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SOCIAL_PHOTO_MAX_BYTES } from "../../shared/social.js";
+import { MILESTONES, SOCIAL_PHOTO_MAX_BYTES } from "../../shared/social.js";
 import { createHttpApp } from "./http-app.js";
 import { SUGGESTION_TAPS_DAILY_MAX, SUGGESTION_TAPS_MIGRATION_ID, checkPhotoUpload, installSocialSchema, socialStore } from "./social-store.js";
 
@@ -418,4 +418,147 @@ test("a tabela do toque nasce na subida da API, com migração própria, sem alt
     "ALTER TABLE profile_surveys ADD COLUMN IF NOT EXISTS pinned_at timestamptz;",
   ]);
   assert.doesNotMatch(sql, /DROP TABLE|DROP COLUMN|ALTER COLUMN|RENAME|TRUNCATE|DELETE FROM|UPDATE\s+\w+\s+SET/);
+});
+
+// --- Reconhecimento de quem cria (ICM 90, #382, decisão 0019) ---
+
+// Um banco de mentira para as leituras do reconhecimento: responde ao que a
+// atividade e os insights perguntam e anota cada consulta. O SQL de verdade
+// é provado no smoke (`test:social`); aqui fica o que o store faz com as linhas.
+const OWNER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+function recognitionDb({ events = [], fresh = [], reached = [], survey = null, answers = [], taps = 0 } = {}) {
+  const db = { statements: [], calls: [] };
+  const client = {
+    async query(sql, values = []) {
+      db.statements.push(sql.trim().split(/\s+/)[0]);
+      if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return { rows: [] };
+      if (sql.includes("FROM player_identities WHERE provider = 'google'")) return { rows: [{ provider: "google", subject: `sub-${values[0]}` }] };
+      const answer = (name, rows) => { db.calls.push({ name, sql, values }); return { rows }; };
+      if (sql.includes("row_number() OVER")) return answer("reached", reached);
+      if (sql.includes("FROM social_events e")) return answer("events", events);
+      if (sql.includes("JOIN social_follows f ON f.followee_provider = c.provider")) return answer("fresh", fresh);
+      if (sql.includes("FROM survey_suggestion_taps t")) return answer("taps", [{ total: taps }]);
+      if (sql.includes("FROM photo_survey_responses r")) return answer("people", answers);
+      if (sql.includes("FROM created_surveys c") && sql.includes("WHERE c.id = $1")) return answer("survey", survey ? [survey] : []);
+      throw new Error(`consulta não esperada: ${sql}`);
+    },
+    release() {},
+  };
+  db.pool = { connect: async () => client };
+  db.call = (name) => db.calls.find((entry) => entry.name === name);
+  return db;
+}
+const recognitionStore = (db, { playerId = OWNER } = {}) => socialStore({ pool: db.pool, findPlayer: async () => ({ id: playerId }), clock: () => NOW });
+const minutesAgo = (minutes) => new Date(NOW.getTime() - minutes * 60_000);
+const answerEvent = (minutes, { survey = SURVEY, title = "Qual foto?", handle = "bruno", enabled = true } = {}) => ({ kind: "answer", created_at: minutesAgo(minutes), survey_id: survey, handle, enabled, avatar_url: null, title, status: "active" });
+const onlyReads = (db) => assert.deepEqual([...new Set(db.statements)].sort(), ["BEGIN", "COMMIT", "SELECT"], "só leitura: nada é gravado");
+
+test("marco na atividade: montado na leitura, entra pela hora, logo acima do aviso que completou o número, com a pesquisa e a contagem", async () => {
+  const db = recognitionDb({
+    events: [
+      { kind: "follow", created_at: minutesAgo(1), survey_id: null, handle: "ana", enabled: true, avatar_url: null, title: null, status: null },
+      answerEvent(5, { handle: "bruno" }),
+      answerEvent(9, { handle: null, enabled: null }),
+    ],
+    fresh: [{ id: "22222222-2222-4333-8444-555555555555", title: "Capas", photo_ids: [PHOTO], status: "active", created_at: minutesAgo(7), handle: "ana", avatar_url: null }],
+    reached: [{ survey_id: SURVEY, reached: "5", created_at: minutesAgo(5), title: "Qual foto?" }],
+  });
+  const result = await recognitionStore(db).activity("pms_sessao");
+  assert.deepEqual(result.items.map((item) => item.kind), ["follow", "milestone", "answer", "new_survey", "answer"]);
+  const [, milestone, completing] = result.items;
+  assert.deepEqual(milestone, { kind: "milestone", actor: null, survey: { id: SURVEY, title: "Qual foto?" }, at: minutesAgo(5).toISOString(), count: 5 });
+  assert.equal(milestone.at, completing.at, "a hora do marco é a do aviso que completou o número");
+  // Os outros avisos seguem com os quatro campos de sempre.
+  for (const item of result.items.filter((entry) => entry.kind !== "milestone")) assert.deepEqual(Object.keys(item), ["kind", "actor", "survey", "at"]);
+  assert.equal(result.nextBefore, null);
+  // A consulta do marco: os avisos de resposta da conta, os números da lista, só pesquisa dela no ar.
+  const { sql, values } = db.call("reached");
+  assert.deepEqual(values, ["google", `sub-${OWNER}`, new Date("9999-12-31T00:00:00.000Z"), [...MILESTONES]]);
+  assert.match(sql, /e\.kind = 'answer'/);
+  assert.match(sql, /PARTITION BY e\.survey_id ORDER BY e\.created_at, e\.id/);
+  assert.match(sql, /c\.status = 'active' AND c\.provider = \$1 AND c\.subject = \$2/);
+  onlyReads(db);
+  // Com cursor, o marco segue o mesmo corte de tempo dos outros avisos.
+  const before = minutesAgo(3).toISOString();
+  const paged = recognitionDb();
+  await recognitionStore(paged).activity("pms_sessao", { before });
+  for (const name of ["events", "fresh", "reached"]) assert.deepEqual(paged.call(name).values[2], new Date(before), name);
+  // A contagem (o número de ordem) é filtrada fora da janela: o corte de tempo não muda o número de ordem.
+  assert.match(paged.call("reached").sql, /\) m\s+JOIN created_surveys c ON c\.id = m\.survey_id\s+WHERE m\.reached = ANY\(\$4::bigint\[\]\) AND m\.created_at < \$3/);
+});
+
+test("marco na atividade: a página não separa o marco do aviso da mesma hora, e o cursor segue de onde parou", async () => {
+  // 50 avisos de resposta, um por minuto; o mais antigo da página (o 50º) completou 5 pessoas.
+  const events = Array.from({ length: 50 }, (_, index) => answerEvent(index + 1));
+  const last = events.at(-1).created_at;
+  const db = recognitionDb({ events, reached: [{ survey_id: SURVEY, reached: "5", created_at: last, title: "Qual foto?" }] });
+  const result = await recognitionStore(db).activity("pms_sessao");
+  assert.equal(result.items.length, 51, "o marco e o aviso da mesma hora ficam na mesma página");
+  assert.deepEqual(result.items.slice(-2).map((item) => item.kind), ["milestone", "answer"]);
+  assert.equal(result.nextBefore, last.toISOString());
+  // Sem empate no fim, a página fecha em 50 e o que sobra fica para a próxima.
+  const older = recognitionDb({ events, reached: [{ survey_id: SURVEY, reached: "5", created_at: minutesAgo(90), title: "Qual foto?" }] });
+  const page = await recognitionStore(older).activity("pms_sessao");
+  assert.equal(page.items.length, 50);
+  assert.equal(page.items.some((item) => item.kind === "milestone"), false);
+  assert.equal(page.nextBefore, last.toISOString());
+  // Página curta: sem cursor.
+  const short = recognitionDb({ events: events.slice(0, 3), reached: [{ survey_id: SURVEY, reached: "5", created_at: events[2].created_at, title: "Qual foto?" }] });
+  const few = await recognitionStore(short).activity("pms_sessao");
+  assert.deepEqual([few.items.length, few.nextBefore], [4, null]);
+});
+
+test("insights de quem criou: as contagens novas saem da mesma leitura, sem nome nem escolha de ninguém, e nada é gravado", async () => {
+  const photoIds = Array.from({ length: 8 }, (_, index) => `0000000${index}-7777-4888-8999-aaaaaaaaaaaa`);
+  const survey = { id: SURVEY, title: "Qual foto?", photo_ids: photoIds, status: "active", created_at: minutesAgo(5000), provider: "google", subject: `sub-${OWNER}`, handle: "ana", enabled: true, private: false, avatar_url: null };
+  const person = (index) => `${String(index).padStart(8, "0")}-bbbb-4ccc-8ddd-eeeeeeeeeeee`;
+  // Seis pessoas: duas há mais de 24 horas, uma exatamente há 24 horas (fora), três depois.
+  const hours = [50, 30, 24, 23, 2, 1];
+  const answers = hours.map((ago, index) => ({ person: person(index + 1), round: 1, responded_at: new Date(NOW.getTime() - ago * 3_600_000), answer_id: `a${index}`, shown_ids: photoIds.slice(0, 4), pick_ids: [photoIds[0], photoIds[2]], champion_id: "", super_ids: index < 2 ? [photoIds[0]] : [] }));
+  const db = recognitionDb({ survey, answers, taps: 4 });
+  const result = await recognitionStore(db).surveyInsights("pms_sessao", SURVEY, { now: NOW });
+  assert.deepEqual(Object.keys(result), ["surveyId", "status", "people", "rounds", "rankedPeople", "ranking", "last24h", "fromSuggestions", "nextMilestone"]);
+  assert.deepEqual([result.people, result.rounds, result.rankedPeople, result.last24h, result.fromSuggestions, result.nextMilestone], [6, 6, 5, 3, 4, 10]);
+  // O superlike de cada foto vem na ordem, das mesmas cinco pessoas.
+  assert.deepEqual(result.ranking.map((row) => [row.cardId, row.superLikes]), [[photoIds[0], 2], [photoIds[2], 0]]);
+  for (const row of result.ranking) assert.deepEqual(Object.keys(row), ["cardId", "points", "finalWins", "screenWins", "superLikes"]);
+  // Nada do que sai tem pessoa: nem id de jogador, nem de resposta.
+  const text = JSON.stringify(result);
+  for (const secret of [...answers.map((answer) => answer.person), ...answers.map((answer) => answer.answer_id), OWNER]) assert.equal(text.includes(secret), false, secret);
+  // Quem criou fica fora das pessoas e dos toques; os toques contam pessoas diferentes, pela identidade.
+  assert.deepEqual(db.call("people").values, [SURVEY, null, OWNER]);
+  assert.deepEqual(db.call("taps").values, [SURVEY, OWNER]);
+  assert.match(db.call("taps").sql, /count\(DISTINCT COALESCE\(l\.player_id, t\.player_id\)\)/);
+  assert.match(db.call("taps").sql, /WHERE t\.to_survey_id = \$1 AND COALESCE\(l\.player_id, t\.player_id\) <> \$2::uuid/);
+  onlyReads(db);
+  // Sem `now`, vale o relógio do store.
+  const clocked = recognitionDb({ survey, answers });
+  assert.equal((await recognitionStore(clocked).surveyInsights("pms_sessao", SURVEY)).last24h, 3);
+  // Outra conta: 404 antes de ler as pessoas ou os toques.
+  const other = recognitionDb({ survey: { ...survey, subject: "sub-outra-conta" }, answers, taps: 4 });
+  await assert.rejects(recognitionStore(other).surveyInsights("pms_sessao", SURVEY, { now: NOW }), (error) => error.status === 404 && error.code === "SOCIAL_SURVEY_NOT_FOUND");
+  assert.deepEqual(other.calls.map((entry) => entry.name), ["survey"]);
+});
+
+test("o reconhecimento não muda o banco: as mesmas tabelas e os mesmos índices de antes, e as leituras novas são só SELECT", async () => {
+  const statements = [];
+  await installSocialSchema({ query: async (sql) => { statements.push(sql); } });
+  const sql = statements.join("\n");
+  const names = (pattern) => [...sql.matchAll(pattern)].map((match) => match[1]);
+  assert.deepEqual(names(/CREATE TABLE IF NOT EXISTS (\w+)/g), ["social_follows", "created_surveys", "social_photos", "social_reports", "social_events", "survey_suggestion_taps"]);
+  assert.deepEqual(names(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+)/g), [
+    "social_follows_followee_idx",
+    "created_surveys_owner_idx",
+    "created_surveys_active_idx",
+    "social_photos_pending_idx",
+    "social_photos_pending_age_idx",
+    "social_photos_position_idx",
+    "social_events_recipient_idx",
+    "social_events_answer_once_idx",
+    "survey_suggestion_taps_player_idx",
+  ]);
+  assert.equal((sql.match(/ALTER TABLE/g) || []).length, 3, "as três alterações do ICM 80, nenhuma a mais");
+  // O marco não é um tipo de aviso gravado: a regra da coluna segue com os quatro de antes.
+  assert.match(sql, /kind text NOT NULL CHECK \(kind IN \('follow', 'follow_request', 'follow_accepted', 'answer'\)\)/);
+  assert.doesNotMatch(sql, /milestone/);
 });
