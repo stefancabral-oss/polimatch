@@ -5,6 +5,7 @@ import {
   CREATED_SURVEY_MAX_PHOTOS,
   FEED_HOURS_PER_DOUBLING,
   INSIGHTS_PEOPLE_BLOCK,
+  SUGGESTION_SHOWN_MAX,
   buildFeed,
   createdPhotoSurvey,
   createdSurveyDrawSize,
@@ -14,6 +15,7 @@ import {
   orderFollowing,
   sniffImageType,
   validateCreatedSurvey,
+  validateSuggestionTap,
 } from "./social.js";
 
 const uuid = (index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
@@ -177,4 +179,51 @@ test("insights: quem só pulou não entra no bloco de 5; quem pula e depois esco
   // O bloco fecha na primeira escolha da quinta pessoa: rodada depois disso não muda o ranking.
   others[0].rounds.push(duel([b, "", "", ""]));
   assert.deepEqual(insightsSummary(survey, [late, ...others]).ranking, closed.ranking);
+});
+
+test("toque em sugestão (ICM 87): de onde saiu, para onde foi, o que havia na faixa e a posição tocada", () => {
+  const site = "politica-2026-01";
+  const created = uuid(7);
+  const shown = [created, "famosos-01", "roupas-demo-01"];
+  const tap = { fromSurveyId: site, toSurveyId: "famosos-01", shownIds: shown, position: 1 };
+  assert.deepEqual(validateSuggestionTap(tap), { ok: true, value: tap });
+  // O que volta é só o contrato, numa lista nova: campo a mais não passa.
+  const checked = validateSuggestionTap({ ...tap, playerId: "x", extra: 1 });
+  assert.deepEqual(Object.keys(checked.value).sort(), ["fromSurveyId", "position", "shownIds", "toSurveyId"]);
+  assert.notEqual(checked.value.shownIds, shown);
+  // De uma criada para uma do site, e para outra criada; a primeira e a última posição.
+  assert.equal(validateSuggestionTap({ fromSurveyId: created, toSurveyId: site, shownIds: [site], position: 0 }).ok, true);
+  assert.equal(validateSuggestionTap({ fromSurveyId: site, toSurveyId: created, shownIds: shown, position: 0 }).ok, true);
+  assert.equal(validateSuggestionTap({ ...tap, toSurveyId: "roupas-demo-01", position: 2 }).ok, true);
+  const full = Array.from({ length: SUGGESTION_SHOWN_MAX }, (_, index) => uuid(index + 100));
+  assert.equal(validateSuggestionTap({ fromSurveyId: site, toSurveyId: full.at(-1), shownIds: full, position: SUGGESTION_SHOWN_MAX - 1 }).ok, true);
+
+  for (const [change, reason] of [
+    [{ fromSurveyId: undefined }, "from"],
+    [{ fromSurveyId: 7 }, "from"],
+    [{ fromSurveyId: "" }, "from"],
+    [{ fromSurveyId: "Politica 2026" }, "from"],
+    [{ fromSurveyId: "a".repeat(65) }, "from"],
+    [{ fromSurveyId: "ABCDEF00-0000-4000-8000-000000000001" }, "from"],
+    [{ toSurveyId: null }, "to"],
+    [{ toSurveyId: "../famosos-01" }, "to"],
+    [{ toSurveyId: site }, "to"],
+    [{ shownIds: "famosos-01" }, "shown"],
+    [{ shownIds: [] }, "shown"],
+    [{ shownIds: [...full, "famosos-01"], position: SUGGESTION_SHOWN_MAX }, "shown"],
+    [{ shownIds: ["famosos-01", "famosos-01"], position: 0 }, "shown"],
+    [{ shownIds: ["famosos-01", 3], position: 0 }, "shown"],
+    [{ shownIds: ["famosos-01", "com espaço"], position: 0 }, "shown"],
+    [{ shownIds: ["famosos-01", site], position: 0 }, "shown"],
+    [{ position: 0 }, "position"],
+    [{ position: 3 }, "position"],
+    [{ position: -1 }, "position"],
+    [{ position: 1.5 }, "position"],
+    [{ position: "1" }, "position"],
+    [{ position: undefined }, "position"],
+    [{ toSurveyId: "politica-2026-02" }, "position"],
+  ]) {
+    assert.deepEqual(validateSuggestionTap({ ...tap, ...change }), { ok: false, reason }, JSON.stringify(change));
+  }
+  for (const bad of [undefined, null, "texto", 7, []]) assert.deepEqual(validateSuggestionTap(bad), { ok: false, reason: "from" }, String(bad));
 });

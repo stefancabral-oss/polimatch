@@ -1484,3 +1484,89 @@ test("aviso do duelo: os motivos do lote vêm do sorteio, um por duelo; a API de
   reasons[0] = "";
   assert.deepEqual(draw.reasons, ["tiebreak", "", "proof"]);
 });
+
+test("faixa A seguir (ICM 87): primeiro o feed da pessoa na ordem do servidor, depois as abertas do site, as do mesmo assunto primeiro", async () => {
+  const { DUEL_SUGGESTIONS_MAX, duelSuggestions, subjectFamily } = await import("./photo-survey-flow.js");
+  assert.equal(DUEL_SUGGESTIONS_MAX, 6);
+  const created = (index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  const photo = (index) => `11111111-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  const following = (index, title = `Criada ${index}`) => ({ kind: "following", survey: { id: created(index), title, coverPhotoId: photo(index), photoCount: 4, owner: { handle: "perfil_teste" } } });
+  const suggested = (index) => ({ ...following(index), kind: "suggested" });
+  const sponsored = (survey) => ({ kind: "sponsored", survey: { surveyId: survey.id, subject: survey.subject, question: survey.question, note: "" } });
+  const site = (survey) => ({ kind: "site", id: survey.id, title: survey.question });
+  const [first, second, celebrity, clothes, politics26, celebrity26] = PHOTO_SURVEYS;
+  const family = subjectFamily(first.subject);
+  assert.equal(family, "política");
+  assert.equal(subjectFamily("Política 2026"), family, "o ano não muda a família");
+  assert.equal(subjectFamily(""), "");
+
+  // Sem feed: só as do site, as do mesmo assunto primeiro, sem a da tela. É a ordem da folha "Trocar".
+  const others = PHOTO_SURVEYS.filter((survey) => survey.id !== first.id);
+  const sheet = [...others.filter((survey) => subjectFamily(survey.subject) === family), ...others.filter((survey) => subjectFamily(survey.subject) !== family)];
+  assert.deepEqual(sheet.map((survey) => survey.id), [second.id, politics26.id, celebrity.id, clothes.id, celebrity26.id]);
+  assert.deepEqual(duelSuggestions({ feedItems: [], currentId: first.id, siteSurveys: PHOTO_SURVEYS, family }), sheet.map(site));
+  // Numa pesquisa criada não há assunto: as do site ficam na ordem da capa.
+  assert.deepEqual(duelSuggestions({ currentId: created(9), siteSurveys: PHOTO_SURVEYS, family: "" }).map((item) => item.id), PHOTO_SURVEYS.map((survey) => survey.id));
+
+  // Com feed: a ordem do servidor; "Você está em dia" sai; a da tela sai; nada repete.
+  const feedItems = [following(1), following(2), { kind: "caughtUp" }, suggested(3), sponsored(celebrity), sponsored(first), following(1)];
+  const list = duelSuggestions({ feedItems, currentId: first.id, siteSurveys: PHOTO_SURVEYS, family });
+  assert.deepEqual(list, [
+    { kind: "created", id: created(1), title: "Criada 1", coverPhotoId: photo(1) },
+    { kind: "created", id: created(2), title: "Criada 2", coverPhotoId: photo(2) },
+    { kind: "created", id: created(3), title: "Criada 3", coverPhotoId: photo(3) },
+    site(celebrity),
+    // Sobrou lugar: as do site que o feed não trouxe, as de Política primeiro.
+    site(second),
+    site(politics26),
+  ]);
+  assert.equal(list.length, DUEL_SUGGESTIONS_MAX);
+  // A pesquisa da tela é uma criada: ela sai mesmo vindo no feed.
+  assert.deepEqual(duelSuggestions({ feedItems, currentId: created(2), siteSurveys: [], family: "" }).map((item) => item.id), [created(1), created(3), celebrity.id, first.id]);
+
+  // O corte: por padrão 6; `limit` muda.
+  const many = Array.from({ length: 9 }, (_, index) => following(index + 1));
+  assert.deepEqual(duelSuggestions({ feedItems: many, currentId: first.id, siteSurveys: PHOTO_SURVEYS, family }).map((item) => item.id), many.slice(0, 6).map((item) => item.survey.id));
+  assert.equal(duelSuggestions({ feedItems: many, limit: 2 }).length, 2);
+  assert.equal(duelSuggestions({ feedItems: many, limit: 12 }).length, 9);
+  for (const limit of [0, -1, 1.5, "3", null, Number.NaN]) assert.deepEqual(duelSuggestions({ feedItems: many, limit }), [], String(limit));
+
+  // O título vai sem as pontas; o que é devolvido é só o contrato.
+  assert.deepEqual(duelSuggestions({ feedItems: [following(1, "  Qual look?  ")] }), [{ kind: "created", id: created(1), title: "Qual look?", coverPhotoId: photo(1) }]);
+  assert.deepEqual(duelSuggestions({ feedItems: [{ kind: "suggested", survey: { id: created(4), title: "Sem capa" } }] }), [{ kind: "created", id: created(4), title: "Sem capa", coverPhotoId: "" }]);
+});
+
+test("faixa A seguir: entrada que não é lista e item sem id ou sem título são ignorados, sem erro", async () => {
+  const { duelSuggestions } = await import("./photo-survey-flow.js");
+  assert.deepEqual(duelSuggestions(), []);
+  assert.deepEqual(duelSuggestions({}), []);
+  for (const bad of [undefined, null, "feed", 7, {}, { items: [] }]) {
+    assert.deepEqual(duelSuggestions({ feedItems: bad, siteSurveys: bad, currentId: bad, family: "" }), [], JSON.stringify(bad));
+  }
+  const good = { kind: "following", survey: { id: "00000000-0000-4000-8000-000000000001", title: "Vale", coverPhotoId: "11111111-0000-4000-8000-000000000001" } };
+  const feedItems = [
+    null,
+    "texto",
+    { kind: "following" },
+    { kind: "following", survey: null },
+    { kind: "following", survey: { title: "sem id" } },
+    { kind: "following", survey: { id: "", title: "id vazio" } },
+    { kind: "following", survey: { id: 7, title: "id que não é texto" } },
+    { kind: "following", survey: { id: "00000000-0000-4000-8000-000000000002" } },
+    { kind: "following", survey: { id: "00000000-0000-4000-8000-000000000003", title: "   " } },
+    { kind: "suggested", survey: { id: "00000000-0000-4000-8000-000000000004", title: 9 } },
+    { kind: "sponsored", survey: { surveyId: "famosos-01" } },
+    { kind: "sponsored", survey: { question: "sem id" } },
+    { kind: "caughtUp" },
+    { kind: "tipo-novo", survey: { id: "00000000-0000-4000-8000-000000000005", title: "tipo que este aplicativo não conhece" } },
+    good,
+  ];
+  const siteSurveys = [null, 3, { id: "sem-pergunta", subject: "Roupas" }, { subject: "Roupas", question: "sem id" }, { id: "vale-01", subject: "Roupas", question: "Vale?" }];
+  assert.deepEqual(duelSuggestions({ feedItems, siteSurveys, currentId: "x", family: "roupas" }), [
+    { kind: "created", id: good.survey.id, title: "Vale", coverPhotoId: good.survey.coverPhotoId },
+    { kind: "site", id: "vale-01", title: "Vale?" },
+  ]);
+  // As listas de entrada não são alteradas.
+  assert.equal(feedItems.length, 15);
+  assert.equal(siteSurveys.length, 5);
+});

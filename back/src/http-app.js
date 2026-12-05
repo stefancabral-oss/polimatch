@@ -796,6 +796,12 @@ export function createHttpApp({
     now: clock(),
   }))));
   app.get("/api/social/activity", social(async (req, recoveryKey) => ok(await store.activity(recoveryKey, { before: queryText(req.query.before) }))));
+  // Toque em sugestão da faixa "A seguir" (ICM 87, #375): só grava. A
+  // resposta é sempre `{ ok: true }`, também quando o teto do dia já passou.
+  app.post("/api/social/suggestion-taps", social(async (req, recoveryKey) => {
+    const { fromSurveyId, toSurveyId, shownIds, position } = req.body || {};
+    return ok(await store.suggestionTap({ recoveryKey, fromSurveyId, toSurveyId, shownIds, position, now: clock() }));
+  }));
 
   // Cadastro com CPF (ICM 71, #336). O número do CPF não passa desta rota:
   // ela confere o pedido com as regras de shared/ e entrega ao store só o

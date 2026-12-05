@@ -270,3 +270,36 @@ test("as fotos das rotas sociais vêm por fetch com a sessão e Blob, nunca por 
   assert.match(page, /photos\.releaseAll\(\)/, "sair revoga as fotos");
   assert.match(page, /URL\.revokeObjectURL\(pick\.url\)/, "as prévias de Criar também");
 });
+
+test("toque em sugestão (ICM 87): manda os quatro campos com a sessão, e falha de envio não vira erro", async () => {
+  const { sendSuggestionTap } = await import("./social-api.js");
+  const tap = { fromSurveyId: SITE, toSurveyId: UUID, shownIds: [UUID, PHOTO_SURVEYS[1].id], position: 0 };
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  try {
+    globalThis.fetch = async (url, options) => {
+      requests.push({ url, options });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    assert.equal(await sendSuggestionTap("pms_sessao", { ...tap, extra: "fica de fora" }), true);
+    const [{ url, options }] = requests;
+    assert.equal(url, "/api/social/suggestion-taps");
+    assert.equal(options.method, "POST");
+    assert.equal(options.headers.Authorization, "Bearer pms_sessao");
+    assert.equal(options.headers["Content-Type"], "application/json");
+    assert.equal(options.keepalive, true, "o pedido termina mesmo se a página sair");
+    assert.deepEqual(JSON.parse(options.body), tap);
+    // O servidor de antes (sem a rota), a recusa e a rede caída: a promessa resolve, sem erro.
+    for (const failure of [
+      async () => ({ ok: false, status: 404, json: async () => ({ code: "NOT_FOUND" }) }),
+      async () => ({ ok: false, status: 400, json: async () => ({ code: "SOCIAL_SUGGESTION_INVALID" }) }),
+      async () => ({ ok: false, status: 500, json: async () => { throw new Error("sem corpo"); } }),
+      async () => { throw new TypeError("rede caiu"); },
+    ]) {
+      globalThis.fetch = failure;
+      assert.equal(await sendSuggestionTap("pms_sessao", tap), false);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

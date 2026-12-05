@@ -265,6 +265,120 @@ body.pm-has-tabbar .ps-actions {
   }
 }
 
+/* A faixa "A seguir" (ICM 87, #375, decisão 0016) --------------------------
+   Embaixo da barra de botões, uma fila pequena de próximas pesquisas que
+   desliza para o lado: uma miniatura e o título em até duas linhas, na letra
+   dos botões do duelo e nas cores que a tela já usa. A altura é fixa e a
+   faixa só usa espaço que sobra: ela não entra na conta do tamanho das fotos.
+   Onde a tela do duelo com a faixa passaria da altura da janela, a página tira
+   a faixa (`fitNextStrip`), e as fotos ficam do tamanho de sempre. */
+
+.ps-next {
+  flex: none;
+  height: 64px;
+  padding-bottom: 8px;
+}
+
+/* A página tira a faixa quando ela não cabe sem rolar. */
+.ps-next[hidden] {
+  display: none;
+}
+
+/* Enquanto a lista não chega, a faixa só guarda o lugar: a barra de botões
+   não muda de altura quando ela entra. */
+.ps-next[data-pending] {
+  visibility: hidden;
+}
+
+/* Parada ("Registrando…", lote travado): fica na tela, mais clara, sem toque. */
+.ps-next[inert] {
+  opacity: 0.45;
+}
+
+.ps-next-label {
+  margin: 0 0 4px;
+  font-size: 11px;
+  line-height: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--ps-muted);
+}
+
+.ps-next-row {
+  display: flex;
+  gap: 12px;
+  height: 40px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ps-next-row::-webkit-scrollbar {
+  display: none;
+}
+
+.ps-next-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 148px;
+  color: var(--ps-ink);
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ps-next-item:focus-visible {
+  outline: 2px solid var(--ps-ink);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+/* A miniatura tem a proporção das cartas. Sem imagem, fica o fundo claro. */
+.ps-next-thumb {
+  flex: none;
+  width: 29px;
+  height: 40px;
+  border-radius: 4px;
+  background: var(--ps-soft);
+  overflow: hidden;
+}
+
+.ps-next-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ps-next-thumb img:not([src]) {
+  visibility: hidden;
+}
+
+.ps-next-title {
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 500;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* Em tela com menos de 600 px de altura a faixa não aparece. */
+@media not all and (min-height: 600px) {
+  .ps-shell .ps-next {
+    display: none;
+  }
+}
+
 /* Trocar de pesquisa: uma folha que sobe do pé da tela --------------------- */
 
 /* Fica fora de .ps-shell, como a prévia da imagem: as cores são repetidas. */

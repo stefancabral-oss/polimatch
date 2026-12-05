@@ -465,6 +465,55 @@ export function lotReasons(draw, groups) {
   return reasons.map((reason) => (duelNotice(reason) ? reason : ""));
 }
 
+// A faixa "A seguir", embaixo do duelo (ICM 87, #375, decisão 0016): no
+// máximo 6 próximas pesquisas.
+export const DUEL_SUGGESTIONS_MAX = 6;
+
+/** A família do assunto: "Política 2026" e "Política" são da mesma. */
+export const subjectFamily = (text) => String(text || "").trim().split(/\s+/)[0].toLowerCase();
+
+/**
+ * A lista da faixa "A seguir". Cada item é `{ kind, id, title }`, com `kind`
+ * "created" (pesquisa criada, que leva também `coverPhotoId`) ou "site".
+ *
+ * - Primeiro os itens do feed da pessoa (`feedItems`, como `GET /api/feed`
+ *   os manda), na ordem do servidor: de quem ela segue, indicações e
+ *   pesquisas do PoliMatch. O marcador "Você está em dia" sai.
+ * - Depois as pesquisas abertas do site (`siteSurveys`, na ordem da capa) que
+ *   ainda não entraram: as do mesmo assunto (`family`) primeiro, como na
+ *   folha "Trocar".
+ * - Nunca a pesquisa da tela (`currentId`), nenhuma pesquisa duas vezes, e no
+ *   máximo `limit` itens.
+ *
+ * Entrada que não é lista e item sem id ou sem título são ignorados.
+ */
+export function duelSuggestions({ feedItems, currentId = "", siteSurveys, family = "", limit = DUEL_SUGGESTIONS_MAX } = {}) {
+  const max = Number.isInteger(limit) && limit > 0 ? limit : 0;
+  const list = [];
+  const taken = new Set([typeof currentId === "string" ? currentId : ""]);
+  const add = (kind, id, text, more = {}) => {
+    const title = typeof text === "string" ? text.trim() : "";
+    if (list.length >= max || typeof id !== "string" || !id || !title || taken.has(id)) return;
+    taken.add(id);
+    list.push({ kind, id, title, ...more });
+  };
+  for (const item of Array.isArray(feedItems) ? feedItems : []) {
+    const survey = item?.survey;
+    if (!survey || typeof survey !== "object") continue;
+    if (item.kind === "following" || item.kind === "suggested") {
+      add("created", survey.id, survey.title, { coverPhotoId: typeof survey.coverPhotoId === "string" ? survey.coverPhotoId : "" });
+    } else if (item.kind === "sponsored") {
+      add("site", survey.surveyId, survey.question);
+    }
+  }
+  const open = (Array.isArray(siteSurveys) ? siteSurveys : []).filter((survey) => survey && typeof survey === "object");
+  const sameFamily = (survey) => subjectFamily(survey.subject) === family;
+  for (const survey of [...open.filter(sameFamily), ...open.filter((survey) => !sameFamily(survey))]) {
+    add("site", survey.id, survey.question);
+  }
+  return list;
+}
+
 /**
  * Marca curta da identidade (FNV-1a de 32 bits). Serve só para saber se o que
  * está salvo é de quem está com a chave agora; a chave em si não é copiada.

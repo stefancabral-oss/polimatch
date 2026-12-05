@@ -65,11 +65,17 @@ estágio dos dados (88).
    nenhuma faixa, nenhum espaço reservado. Enquanto o lote está sendo
    registrado ("Registrando…") ou travado depois de uma falha de envio, a
    faixa não aceita toque. Em tela com menos de 600 px de altura a faixa não
-   aparece.
+   aparece. Acima disso, ela só aparece quando cabe no espaço que sobra: a
+   faixa nunca encolhe as fotos e nunca faz a tela rolar; onde não cabe (tela
+   baixa para a largura que tem, como 414×601), não aparece. O lugar que ela ocupa só muda quando
+   um duelo é desenhado ou quando a própria tela muda de altura: a lista que
+   chega no meio de um duelo não desloca os botões.
 4. **De onde vem a lista.** Do feed que a página já guarda
    (`social`). Se o feed desta conta ainda não foi lido nesta visita, a
    página o lê uma vez, sem travar o duelo; se a leitura falha, a faixa usa
-   só as pesquisas do site. A lista é calculada uma vez por abertura da
+   só as pesquisas do site. Uma abertura que acontece enquanto essa leitura
+   ainda corre espera por ela, em vez de ficar só com as pesquisas do site.
+   A lista é calculada uma vez por abertura da
    pesquisa e fica a mesma de um duelo ao outro. Quando a lista chega depois
    do duelo, a faixa entra sem redesenhar o duelo: as fotos não piscam, o
    foco não muda e o relógio do duelo (ICM 86) não é tocado.
@@ -77,9 +83,11 @@ estágio dos dados (88).
    pessoa decidiu neste lote e o tempo dos duelos ficam guardados no
    aparelho, como na folha "Trocar"). Antes de sair, a página manda o toque
    ao servidor, sem esperar a resposta; falha ou demora nesse envio não
-   atrasa nem impede a troca de pesquisa, e não mostra aviso.
-6. **Rota.** `POST /api/social/suggestion-taps`, com a sessão como as outras
-   rotas sociais, corpo `{ fromSurveyId, toSurveyId, shownIds, position }`:
+   atrasa nem impede a troca de pesquisa, e não mostra aviso. Só o toque
+   comum manda o registro: o clique que abre a pesquisa em outra aba (com
+   tecla ou com o botão do meio) segue o link e não grava nada.
+6. **Rota.** `POST /api/social/suggestion-taps`, com a sessão de quem já se
+   cadastrou (Google e CPF, como as rotas sociais de responder), corpo `{ fromSurveyId, toSurveyId, shownIds, position }`:
    de qual pesquisa a pessoa saiu, para qual foi, os ids da faixa na ordem
    em que estavam e a posição tocada (a partir de 0). Resposta
    `{ ok: true }`.
@@ -110,10 +118,10 @@ estágio dos dados (88).
 3. O aplicativo em cache continua funcionando com o servidor novo, e o
    aplicativo novo com o servidor de antes (a rota que não existe é só um
    envio que falhou).
-4. O duelo não perde lugar: em 360×640 com a barra de abas, sem aviso na
-   tela, as duas fotos ficam do mesmo tamanho de antes e a faixa aparece
-   inteira, sem rolar. Em 390×844, o mesmo. A faixa nunca cobre os botões do
-   duelo nem a barra de abas.
+4. O duelo não perde lugar: em qualquer tela, com ou sem aviso, as duas
+   fotos ficam do tamanho que teriam sem a faixa. Em 360×640 com a barra de
+   abas, sem aviso na tela, a faixa aparece inteira, sem rolar. Em 390×844,
+   o mesmo. A faixa nunca cobre os botões do duelo nem a barra de abas.
 5. Os duelos sorteados, a ordem, os avisos e o tempo medido do ICM 86 não
    mudam.
 6. Visual mínimo, letra pequena, sem verde com dourado; a faixa é discreta
@@ -130,7 +138,9 @@ estágio dos dados (88).
   `test:profile` e `test:social` em banco descartável; o smoke social
   confere o toque gravado, o toque inválido e o teto.
 - E2E do duelo cobre: a faixa com os itens na ordem; o tamanho das fotos
-  igual com e sem a faixa em 360×640; o toque que troca de pesquisa e manda
+  igual com e sem a faixa em 360×640, 390×844, 360×601, 375×630 e em
+  360×640 com aviso na tela; os botões no mesmo lugar antes e depois de a
+  lista chegar; o toque que troca de pesquisa e manda
   o corpo certo; a troca que acontece com o envio falhando; lista vazia sem
   faixa; a faixa parada durante "Registrando…"; a volta à pesquisa com o
   lote e o tempo guardados; a faixa que chega depois do duelo sem mexer no

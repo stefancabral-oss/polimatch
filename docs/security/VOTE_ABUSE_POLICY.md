@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 13, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371 e #373.
+Status: política normativa da API do PoliMatch, versão 14, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371, #373 e #375.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -191,6 +191,20 @@ A versão 13 guarda o tempo de decisão de cada duelo e manda, junto do lote, o 
 - **Banco.** Uma coluna nova, `duel_ms`, com padrão vazio, em `photo_survey_responses` e em `photo_survey_round_responses`; as respostas de antes ficam como estão.
 - **Limite conhecido.** O aceite do cadastro (versão de 16/11/2026) não cita o tempo de decisão; a decisão 0015 registra isso para a revisão do aceite.
 - O que não muda: uma resposta por identidade, pesquisa e rodada; o servidor confere cada escolha contra o sorteio que ele emitiu; recibo único. O smoke `back/scripts/photo-survey-smoke.mjs` prova o tempo gravado e a resposta sem tempo num PostgreSQL de verdade.
+
+## Toque em sugestão (versão 14)
+
+A versão 14 guarda o toque numa sugestão da faixa "A seguir", embaixo do duelo ([ICM 87] #375, decisão 0016). O toque é dado de interesse, não é voto: não muda ponto, ordem, prova, feed, insights nem nenhuma leitura pública.
+
+- **Rota.** `POST /api/social/suggestion-taps`, com a sessão de quem entrou com Google e fez o cadastro com CPF, como as rotas sociais de responder: só essa pessoa chega a um duelo. Sem sessão, ou com sessão que o servidor não conhece: 401. Sessão de visitante, ou conta sem o cadastro: 403, código `CPF_REGISTRATION_REQUIRED`, e nada é gravado. Corpo `{ fromSurveyId, toSurveyId, shownIds, position }`: de qual pesquisa a pessoa saiu, para qual foi, os ids da faixa na ordem em que estavam e a posição tocada, a partir de 0. Resposta `{ ok: true }`.
+- **O que é guardado.** Uma linha por toque em `survey_suggestion_taps`: o jogador ativo na hora do toque, as duas pesquisas, a lista mostrada, a posição e a hora, que é a do servidor. O que foi mostrado sem toque não é guardado.
+- **Conferência.** `validateSuggestionTap`, em `shared/social.js`: as duas pesquisas são ids no formato das do site ou das criadas, e diferentes entre si; `shownIds` tem de 1 a 12 ids, sem repetição, e não contém a pesquisa de onde a pessoa saiu; `position` é inteiro e `shownIds[position]` é a pesquisa de destino. O servidor ainda exige que as duas pesquisas existam, do site ou criadas, em qualquer estado. Fora disso: 400, código `SOCIAL_SUGGESTION_INVALID`, e nada é gravado. Os demais ids de `shownIds` só passam pela conferência de formato.
+- **O toque é dado declarado pelo aplicativo.** O servidor não tem como conferir que a faixa mostrou aquela lista nem que houve toque. Por isso há um teto: no máximo 200 toques guardados por jogador a cada 24 horas. Acima dele a rota responde `{ ok: true }` e não grava, para o aplicativo não ter o que tratar.
+- **Nada lê.** Nenhuma rota, tela ou resposta da API lê esta tabela. A leitura é do painel interno do estágio dos dados (88).
+- **Banco.** Uma tabela nova, com índice em `(player_id, tapped_at)`; migração `2026-12-05-survey-suggestion-taps-v1`. Nenhuma tabela de antes muda.
+- **Aplicativo de antes e servidor de antes.** O aplicativo em cache não manda toque. O aplicativo novo com o servidor de antes recebe 404 nesse envio, que ele não espera nem mostra: a troca de pesquisa acontece igual.
+- **Limite conhecido.** O aceite do cadastro (versão de 16/11/2026) não cita o toque em sugestão; a decisão 0016 registra isso para a revisão do aceite, junto do tempo de decisão.
+- O smoke `back/scripts/social-smoke.mjs` prova o toque gravado, o toque recusado de quem não tem o cadastro, o toque inválido e o teto por jogador num PostgreSQL de verdade.
 
 ## Origem e proxy
 

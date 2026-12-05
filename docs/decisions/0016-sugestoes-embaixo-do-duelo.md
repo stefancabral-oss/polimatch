@@ -46,9 +46,11 @@ pessoa escolhe abrir fica guardado.
 5. **Só guarda.** Nenhuma tela e nenhuma resposta da API lê esse dado neste
    estágio. A leitura é do painel interno do estágio dos dados (88), que é
    só para o Stefan (resposta dele: "Só eu").
-6. **O duelo não perde lugar (escolha do agente).** A faixa é pequena e não
-   muda o tamanho das fotos nas telas comuns de celular; em tela muito baixa
-   ela não aparece. O envio do toque nunca atrasa a troca de pesquisa.
+6. **O duelo não perde lugar (escolha do agente).** A faixa é pequena e
+   nunca muda o tamanho das fotos: ela só usa o espaço que sobra na tela.
+   Onde não cabe (tela baixa para a largura que tem), não aparece. A lista que chega
+   no meio de um duelo não desloca os botões. O envio do toque nunca atrasa
+   a troca de pesquisa.
 7. **Banco e aplicativo antigo.** Tabela nova, só aditiva. O aplicativo em
    cache segue funcionando; o aplicativo novo com o servidor de antes só
    deixa de gravar o toque.
@@ -70,8 +72,10 @@ pessoa escolhe abrir fica guardado.
   dados vai precisar. Revisão jurídica (#283) segue pendente, pelo modo
   protótipo.
 - **O toque vem do aplicativo.** Quem mexe no aplicativo manda o toque que
-  quiser. Por isso ele não vale para nada além de leitura interna, e há um
-  teto por pessoa por dia.
+  quiser. Por isso ele não vale para nada além de leitura interna, só quem
+  já se cadastrou grava, e há um teto por pessoa por dia.
+- **Pesquisa já respondida pode aparecer na faixa.** A lista segue o feed, e
+  o feed não diz o que a pessoa já respondeu até o fim.
 - **Só o toque, sem o que foi visto.** O que a pessoa viu e não tocou só
   fica guardado quando ela toca em alguma sugestão. Quem nunca toca não
   deixa registro.

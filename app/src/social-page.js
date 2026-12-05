@@ -835,7 +835,21 @@ export function createSocialPages(host) {
   // Cada leitura do feed tem o seu número: "Ver mais" só junta a página 2 à
   // página 1 da mesma leitura.
   let feedLoad = 0;
-  async function loadHomeFeed(session) {
+  // A leitura que está a caminho, e de qual conta. Quem precisa do feed e
+  // chega no meio dela (a faixa "A seguir" do duelo, ICM 87, #375) espera por
+  // ela em vez de pedir outra, que descartaria a primeira.
+  let feedReading = null;
+  function loadHomeFeed(session) {
+    const reading = { session, promise: readHomeFeed(session) };
+    feedReading = reading;
+    reading.promise.then(() => {
+      if (feedReading === reading) feedReading = null;
+    });
+    return reading.promise;
+  }
+
+  /** A leitura em si. Nunca falha: a que foi passada por outra, mais nova, não muda o feed. */
+  async function readHomeFeed(session) {
     const load = ++feedLoad;
     // Releitura da mesma conta: o que já estava fica na tela até a nova chegar,
     // e fica também se ela falhar.
@@ -970,6 +984,12 @@ export function createSocialPages(host) {
     loadHomeFeed,
     feedParts,
     feedKey: () => feed.key,
+    // O feed desta conta, se já foi lido nesta visita: a faixa "A seguir" do
+    // duelo (ICM 87, #375) parte dele, sem pedir de novo ao servidor.
+    homeFeed: (session) => (feed.loaded && feed.key === session ? { loaded: true, items: feed.items } : { loaded: false, items: [] }),
+    // A leitura do feed desta conta que está a caminho (uma promessa que nunca
+    // falha), ou null sem leitura nenhuma em andamento.
+    homeFeedPending: (session) => (feedReading && feedReading.session === session ? feedReading.promise : null),
     handleClick,
     openReport,
     get screen() { return screen; },

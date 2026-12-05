@@ -6,8 +6,11 @@
  * que a API usa: lotes de duelos entre cartas, resposta única por lote, duelo
  * pulado ("" em `pickIds`), superlike (`superIds`), o tempo de cada duelo
  * (`duelMs`, só guardado) e o motivo de cada duelo do lote por responder
- * (`draw.reasons`). Ele guarda cada pedido, para provar o que a página manda
- * e quando. Os roteiros photo-survey.mjs e
+ * (`draw.reasons`). Da parte social ele só tem o que a faixa "A seguir" usa
+ * (ICM 87, #375): o feed (`GET /api/feed`), a foto de capa de uma pesquisa
+ * criada e o toque em sugestão (`POST /api/social/suggestion-taps`), conferido
+ * pela mesma regra de shared/social.js. Ele guarda cada pedido, para provar o
+ * que a página manda e quando. Os roteiros photo-survey.mjs e
  * site-shell.mjs seguem com o formato de antes (telas de quatro cartas e
  * final), que a página ainda sabe mostrar.
  *
@@ -39,12 +42,38 @@
  *  13. Aviso do duelo (ICM 86): "Tira-teima" e "Confirmando" no lugar da
  *      linha de ajuda, na mesma altura, e lidos junto do título pelo leitor
  *      de tela; sem motivo, ou com a API de antes, fica a linha de ajuda.
+ *  14. Faixa "A seguir" (ICM 87, #375): embaixo da barra, as outras pesquisas
+ *      abertas na ordem da folha "Trocar"; com o feed, primeiro o que ele
+ *      traz. A mesma de um duelo ao outro. Ela nunca muda o tamanho das
+ *      fotos, com ou sem aviso na tela: só aparece onde cabe no espaço que
+ *      sobra (em 414×601 e 430×620 não cabe), e em tela com menos de 600 px
+ *      de altura não aparece.
+ *  15. Toque na faixa: troca de pesquisa sem recarregar, manda o corpo certo,
+ *      e a volta acha o lote e o tempo guardados.
+ *  16. Toque com o envio falhando: a troca acontece igual, sem aviso.
+ *  17. Lista vazia: sem faixa e sem espaço reservado. Nessa visita a faixa
+ *      nunca existiu: o tamanho das fotos dela é a medida de sempre, igual
+ *      à medida com a faixa em cada tela.
+ *  18. Faixa parada: durante "Registrando…" e com o lote travado depois de
+ *      uma falha de envio, o toque não leva a lugar nenhum.
+ *  19. A faixa que chega depois do duelo entra sem redesenhar: o foco, as
+ *      fotos, a barra de botões e o relógio ficam como estavam. Vazia, o
+ *      lugar guardado só sai no duelo seguinte.
+ *  20. Leitura do feed a caminho: a abertura seguinte espera por ela e sai
+ *      com o feed na frente; a mesma pesquisa reaberta enche a faixa uma vez
+ *      só; a leitura que a capa pede por cima também serve.
+ *  21. Foto de capa que falha: pedida uma vez só, e não a cada duelo.
+ *  22. Toque com tecla de abrir em outra aba, ou com o botão do meio: o link
+ *      segue sozinho e nada é mandado.
+ *  23. A faixa que sai e volta (janela em que não cabe, janela baixa, aviso
+ *      na tela) acha a fila onde a pessoa deixou.
+ *  24. Um erro no código da faixa não para o duelo.
  *
  * `POLIMATCH_E2E_SHOTS=<pasta>` grava capturas das telas principais.
  */
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, webkit } from "playwright";
 import {
   DUEL_MS_MAX,
@@ -62,6 +91,7 @@ import {
   totalPairCount,
   validateBracket,
 } from "../../shared/photo-survey.js";
+import { validateSuggestionTap } from "../../shared/social.js";
 import ARTS from "../src/political-chromas.json" with { type: "json" };
 
 const browserName = process.env.POLIMATCH_E2E_BROWSER || "chromium";
@@ -81,6 +111,15 @@ const KEY = `pms_${"duelo".padEnd(43, "x")}`;
 const nameOf = new Map(ARTS.map((art) => [art.id, art.name]));
 const DUELS = SURVEY.drawSize / 2;
 const TOTAL_PAIRS = totalPairCount(SURVEY);
+// A foto de capa das pesquisas criadas do feed simulado: um PNG de 10×14.
+const COVER_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAOCAIAAACZwRr8AAAAGklEQVR4nGM4vNQcD2KgqbRN1Ak8aFQaKwIA7HrJka282x0AAAAASUVORK5CYII=", "base64");
+// A ordem da folha "Trocar" (e da faixa "A seguir" sem feed): as outras
+// pesquisas, as do mesmo assunto primeiro.
+const familyOf = (survey) => survey.subject.split(" ")[0].toLowerCase();
+const othersOf = (current) => {
+  const others = PHOTO_SURVEYS.filter((survey) => survey.id !== current.id);
+  return [...others.filter((survey) => familyOf(survey) === familyOf(current)), ...others.filter((survey) => familyOf(survey) !== familyOf(current))];
+};
 
 /** API simulada das pesquisas do site, no formato de duelos. */
 function createServer() {
@@ -100,6 +139,28 @@ function createServer() {
     // Os motivos que todo lote por responder leva, no lugar dos que as
     // respostas dariam: um por duelo, na ordem (o que faltar fica sem motivo).
     forcedReasons: null,
+    // A resposta de um lote que o servidor segura antes de gravar: { promise }.
+    // Vale para um pedido.
+    responseHold: null,
+    // A faixa "A seguir" (ICM 87). O feed social: os itens que `GET /api/feed`
+    // devolve, ou null para a rota não existir (a API de antes, ou a leitura
+    // que falha). `feedHold` segura a resposta do feed: { promise }.
+    feed: null,
+    feedHold: null,
+    // Quantas leituras do feed o servidor já respondeu.
+    feedDone: 0,
+    // Fotos de capa que o servidor não acha (ids): a rota responde 404.
+    missingPhotos: new Set(),
+    // As pesquisas do site que o servidor diz que estão encerradas (ids).
+    closed: new Set(),
+    // O toque em sugestão: null grava; um número é o status da recusa;
+    // "abort" derruba a rede; { promise } segura a resposta.
+    tapFailure: null,
+    // Os toques gravados, como a API guardaria: { key, fromSurveyId, … }.
+    storedTaps: [],
+    taps() {
+      return server.calls("POST", /^\/api\/social\/suggestion-taps$/);
+    },
     /** O tempo guardado de cada lote respondido, como a API guardaria. */
     timesOf(key = KEY, survey = SURVEY) {
       return server.roundsOf(key, survey).filter((entry) => entry.response).map((entry) => entry.duelMs);
@@ -177,10 +238,32 @@ function createServer() {
         .filter((entry) => entry.cardId);
       return send(200, { enabled: false, handle: null, consentVersion: null, consentedAt: null, surveys: [], firstPlaces, canEnable: true });
     }
+    if (pathname === "/api/feed" && method === "GET") {
+      if (server.feedHold) await server.feedHold.promise;
+      server.feedDone += 1;
+      if (!server.feed) return send(404, { error: "rota não simulada", code: "NOT_FOUND" });
+      return send(200, { items: server.feed, nextCursor: null });
+    }
+    if (/^\/api\/social\/photos\/[^/]+$/.test(pathname) && method === "GET") {
+      if (server.missingPhotos.has(pathname.split("/").at(-1))) return send(404, { error: "foto não encontrada", code: "SOCIAL_PHOTO_NOT_FOUND" });
+      return route.fulfill({ status: 200, contentType: "image/png", body: COVER_PNG, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname === "/api/social/suggestion-taps" && method === "POST") {
+      const failure = server.tapFailure;
+      if (failure === "abort") return route.abort("connectionreset");
+      // A página pode já ter ido embora quando a resposta sai: tudo bem.
+      if (failure?.promise) await failure.promise;
+      if (typeof failure === "number") return send(failure, { error: "erro simulado", code: failure === 404 ? "NOT_FOUND" : "INTERNAL_ERROR" }).catch(() => {});
+      if (!key.startsWith("pms_")) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
+      const checked = validateSuggestionTap(body);
+      if (!checked.ok) return send(400, { error: "toque em sugestão inválido", code: "SOCIAL_SUGGESTION_INVALID", reason: checked.reason });
+      server.storedTaps.push({ key, ...checked.value });
+      return send(200, { ok: true }).catch(() => {});
+    }
     const [, surveyId, action = ""] = pathname.match(/^\/api\/photo-surveys\/([^/]+)(?:\/(draw|response|result))?$/) || [];
     const survey = photoSurveyById(surveyId || "");
     if (!survey) return send(404, { error: "rota não simulada", code: "NOT_FOUND" });
-    if (!action && method === "GET") return send(200, publicPhotoSurvey(survey, new Date()));
+    if (!action && method === "GET") return send(200, { ...publicPhotoSurvey(survey, new Date()), ...(server.closed.has(survey.id) ? { status: "closed" } : {}) });
     if (!key.startsWith("pms_")) return send(401, { error: "sessão de jogador obrigatória", code: "PLAYER_SESSION_REQUIRED" });
     const slot = `${survey.id}:${key}`;
     const rounds = server.rounds.get(slot) || [];
@@ -216,6 +299,11 @@ function createServer() {
       return send(200, roundView(survey, current, current.at(-1)));
     }
     if (action === "response" && method === "POST") {
+      if (server.responseHold) {
+        const hold = server.responseHold;
+        server.responseHold = null;
+        await hold.promise;
+      }
       if (server.failResponse.length) {
         const status = server.failResponse.shift();
         return send(status, status === 429 ? { error: "muitas requisições", code: "RATE_LIMITED", retryAfterSeconds: 30 } : { error: "erro interno", code: "INTERNAL_ERROR" });
@@ -281,6 +369,105 @@ const shot = async (page, name) => {
   await page.waitForTimeout(350);
   await page.screenshot({ path: `${shotsDir}/${name}.png` });
 };
+
+// A faixa "A seguir" (ICM 87): os ids na ordem, e a espera até ela ter itens.
+const stripIds = (page) => page.locator("nav.ps-next a[data-next]").evaluateAll((links) => links.map((link) => link.dataset.next));
+const stripReady = (page) => page.locator("nav.ps-next:not([data-pending]) a[data-next]").first().waitFor({ state: "attached", timeout: 15000 });
+const feedReads = (server) => server.calls("GET", /^\/api\/feed$/).length;
+/** Onde ficam, na tela do duelo, as duas fotos, a barra, a faixa e o rodapé de abas. */
+const duelLayout = (page) => page.evaluate(() => {
+  const box = (element) => {
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height };
+  };
+  const tabbar = document.querySelector("nav.pm-tabbar")?.getBoundingClientRect();
+  return {
+    cards: [...document.querySelectorAll(".ps-grid--duel button[data-card]")].map(box),
+    actions: box(document.querySelector(".ps-actions")),
+    acts: [...document.querySelectorAll(".ps-actions button")].map(box),
+    strip: box(document.querySelector("nav.ps-next")),
+    links: [...document.querySelectorAll("nav.ps-next a[data-next]")].map(box),
+    floor: tabbar && tabbar.height > 0 ? tabbar.top : window.innerHeight,
+    fits: document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth,
+  };
+});
+/** Espera, sem tela, uma condição do servidor simulado (um pedido que chega depois da troca de visão). */
+async function eventually(check, label) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail(label);
+}
+// As telas em que o tamanho das fotos é medido: largura, altura, se o aviso
+// de sem conexão está na tela, e se a faixa aparece. A faixa só usa espaço
+// que sobra, e precisa de 64 px. Onde a sobra passa longe disso para um lado
+// ou para o outro, o teste diz o que espera: aparece (true) ou não (false).
+// Onde a conta fica a poucos pixels dos 64 (360×601, e qualquer tela com o
+// aviso, cuja altura muda com a letra do aparelho), fica `null`: o teste só
+// confere que a página decidiu pela conta, e anota o que viu.
+const STRIP_VIEWS = [
+  [360, 640, false, true],
+  [390, 844, false, true],
+  [390, 844, true, true],
+  [360, 640, true, null],
+  [360, 601, false, null],
+  [375, 630, false, true],
+  [360, 600, false, true],
+  [414, 601, false, false],
+  [430, 620, false, false],
+];
+const viewLabel = (width, height, offline) => `${width}×${height}${offline ? " com aviso" : ""}`;
+// O tamanho de cada foto do duelo em cada uma dessas telas: `com` é com a
+// lógica da faixa ligada; `semNo`, a mesma tela com o nó da faixa tirado;
+// `semFaixa`, uma visita em que a faixa nunca existiu (a medida de sempre).
+// `faixa` diz se ela estava à vista, e `sobra`, quantos pixels a tela do
+// duelo deixava livres sem ela.
+const photoSizes = {};
+/**
+ * A conta de caber da faixa, refeita na página: a altura da moldura (`room`),
+ * a da tela do duelo sem a faixa (`bare`) e com ela (`full`), se ela cabe e
+ * se está à vista.
+ */
+const stripFit = (page) => page.evaluate(() => {
+  const frame = document.querySelector(".ps-shell");
+  const node = document.querySelector("nav.ps-next");
+  const room = Number.parseFloat(getComputedStyle(frame).minHeight);
+  const hidden = node.hidden;
+  const visible = node.getBoundingClientRect().height > 0;
+  frame.style.minHeight = "0";
+  node.hidden = true;
+  const bare = frame.getBoundingClientRect().height;
+  node.hidden = false;
+  const full = frame.getBoundingClientRect().height;
+  node.hidden = hidden;
+  frame.style.minHeight = "";
+  return { room, bare, full, hidden, visible, fits: full <= room + 0.5 };
+});
+const sizeOf = (card) => ({ width: card.width, height: card.height });
+const sameSize = (a, b) => Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
+const sizeText = (size) => `${size.width}×${size.height}`;
+/** Tira a conexão e espera o aviso de sem conexão entrar na tela. */
+async function goOffline(page) {
+  await page.context().setOffline(true);
+  await page.locator("#ps-offline:not([hidden])").waitFor();
+}
+/** Devolve a conexão e espera o aviso sair. */
+async function goOnline(page) {
+  await page.context().setOffline(false);
+  await page.locator("#ps-offline").waitFor({ state: "hidden" });
+}
+// Um item de pesquisa criada, como o feed o manda.
+const feedCreated = (kind, id, title, coverPhotoId) => ({ kind, survey: { id, title, owner: { handle: "ana_fotos", avatarUrl: null }, photoCount: 8, coverPhotoId, createdAt: new Date().toISOString() } });
+/** Conta, daqui em diante, quantas vezes a faixa que está na tela recebe a lista. */
+const watchFills = (page) => page.evaluate(() => {
+  window.__enchimentos = 0;
+  new MutationObserver((records) => {
+    for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains("ps-next-row")) window.__enchimentos += 1;
+  }).observe(document.querySelector("nav.ps-next"), { childList: true });
+});
+const fillsOf = (page) => page.evaluate(() => window.__enchimentos);
 
 /** O que o aparelho guarda do lote em andamento de uma pesquisa (as escolhas e o tempo), ou null. */
 const savedLot = (page, survey = SURVEY) => page.evaluate(([storageKey, id]) => {
@@ -1154,6 +1341,697 @@ try {
     await step(legacy, duelStep(1, { round: 2 }));
     assert.equal(old.bodies().length, 1);
     assert.deepEqual(old.timesOf(), [[]]);
+  });
+
+  // A faixa "A seguir" (ICM 87, #375, decisão 0016) --------------------------
+
+  await scenario("faixa A seguir: embaixo da barra, na ordem da folha Trocar; com o feed, primeiro o que ele traz; a mesma de um duelo ao outro; nunca muda o tamanho das fotos e só aparece onde cabe", async () => {
+    // Sem feed (a leitura falha, ou a API é a de antes): só as pesquisas do site.
+    const expected = othersOf(SURVEY).slice(0, 6);
+    const shots = { "360×640": "18-faixa-360x640", "390×844": "19-faixa-390x844", "360×640 com aviso": "24-faixa-360x640-com-aviso", "414×601": "25-sem-faixa-414x601" };
+    for (const [width, height, offline, wanted] of STRIP_VIEWS) {
+      const label = viewLabel(width, height, offline);
+      const server = createServer();
+      const page = await start(server, { width, height });
+      await stripReady(page);
+      // As miniaturas chegam antes de a conexão cair.
+      await page.waitForFunction(() => [...document.querySelectorAll(".ps-next-thumb img")].every((image) => image.complete && image.naturalWidth > 0), null, { timeout: 15000 });
+      if (offline) await goOffline(page);
+      const nav = page.locator("nav.ps-next");
+      assert.equal(await nav.count(), 1, label);
+      assert.deepEqual(await stripIds(page), expected.map((survey) => survey.id), `${label}: as outras pesquisas abertas, as do mesmo assunto primeiro`);
+      const layout = await duelLayout(page);
+      // A faixa só usa espaço que sobra: onde não cabe, sai, e a tela nunca rola.
+      const fit = await stripFit(page);
+      const visible = layout.strip.height > 0;
+      const spare = Math.round((fit.room - fit.bare) * 100) / 100;
+      assert.equal(visible, fit.fits, `${label}: a faixa aparece se, e só se, cabe (sobram ${spare} px, ela pede 64)`);
+      if (wanted !== null) assert.equal(visible, wanted, `${label}: faixa ${wanted ? "na tela" : "fora da tela"} (sobram ${spare} px)`);
+      assert.equal(layout.fits, true, `${label}: a tela não rola`);
+      if (visible) {
+        assert.ok(layout.strip.height > 40 && layout.strip.height <= 64.5, `${label}: a faixa é pequena (${layout.strip.height} px)`);
+        assert.ok(layout.strip.top >= layout.actions.bottom - 0.5, `${label}: a faixa fica embaixo da barra de botões`);
+        for (const button of layout.acts) assert.ok(button.bottom <= layout.strip.top + 0.5, `${label}: a faixa não cobre os botões do duelo`);
+        assert.ok(layout.strip.bottom <= layout.floor + 0.5, `${label}: a faixa aparece inteira, acima da barra de abas`);
+        for (const link of layout.links) assert.ok(link.top >= layout.strip.top - 0.5 && link.bottom <= layout.floor + 0.5, `${label}: nenhum item fica atrás da barra de abas`);
+      } else {
+        assert.equal(await nav.evaluate((node) => node.hidden), true, `${label}: sem lugar, a página tira a faixa`);
+      }
+      if (visible && !offline && shots[label]) {
+        assert.equal(await nav.getAttribute("aria-label"), "Próximas pesquisas");
+        assert.equal(await nav.locator(".ps-next-label").textContent(), "A seguir");
+        assert.equal(await page.locator(".ps-main--duel > *").last().evaluate((node) => node.matches("nav.ps-next")), true, "a faixa é o último bloco da tela do duelo");
+        assert.deepEqual(await nav.locator("a[data-next]").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), expected.map((survey) => `./?p=${survey.id}`), "cada item é um link de sempre");
+        assert.deepEqual(await nav.locator(".ps-next-title").allTextContents(), expected.map((survey) => survey.question));
+        // O nome acessível do link é o título inteiro; a miniatura fica fora dele.
+        for (const survey of expected) assert.equal(await nav.getByRole("link", { name: survey.question, exact: true }).count(), 1, `link "${survey.question}"`);
+        // A miniatura é uma carta da pesquisa.
+        await page.waitForFunction(() => [...document.querySelectorAll(".ps-next-thumb img")].every((image) => image.complete && image.naturalWidth > 0), null, { timeout: 15000 });
+        assert.equal(await nav.locator(".ps-next-thumb img").count(), expected.length);
+        // A fila desliza para o lado, e não a página.
+        const row = await nav.locator(".ps-next-row").evaluate((node) => ({ scroll: node.scrollWidth, client: node.clientWidth, overflow: getComputedStyle(node).overflowX }));
+        assert.ok(row.scroll > row.client && row.overflow === "auto", `${label}: a fila desliza (${row.scroll} em ${row.client})`);
+        // Letra pequena, título em até duas linhas.
+        const type = await nav.locator(".ps-next-title").evaluateAll((nodes) => nodes.map((node) => ({ size: Number.parseFloat(getComputedStyle(node).fontSize), line: Number.parseFloat(getComputedStyle(node).lineHeight), height: node.getBoundingClientRect().height })));
+        for (const text of type) assert.ok(text.size <= 12 && text.height <= 2 * text.line + 0.5, `${label}: título com ${text.size} px em ${text.height} px de altura`);
+      }
+      if (shots[label]) await shot(page, shots[label]);
+      // Tirado o nó da faixa, as fotos têm o mesmo tamanho: ela não toma lugar delas.
+      await page.evaluate(() => document.querySelector("nav.ps-next").remove());
+      const bare = await duelLayout(page);
+      assert.ok(sameSize(bare.cards[0], layout.cards[0]) && sameSize(bare.cards[1], layout.cards[1]), `${label}: fotos de ${sizeText(layout.cards[0])} com a faixa e ${sizeText(bare.cards[0])} sem`);
+      assert.equal(bare.fits, true, `${label}: sem a faixa, a tela não rola`);
+      photoSizes[label] = { faixa: visible ? "na tela" : "fora da tela", sobra: spare, com: sizeOf(layout.cards[0]), semNo: sizeOf(bare.cards[0]) };
+      for (const context of contexts.splice(0)) await context.close();
+    }
+
+    // Em tela com menos de 600 px de altura a faixa não aparece.
+    for (const [width, height] of [[360, 599], [320, 568], [844, 390]]) {
+      const server = createServer();
+      const page = await start(server, { width, height });
+      await stripReady(page);
+      const layout = await duelLayout(page);
+      assert.equal(layout.strip.height, 0, `${width}×${height}: faixa fora da tela`);
+      if (height >= 500) assert.equal(layout.fits, true, `${width}×${height}: a tela não rola`);
+      for (const context of contexts.splice(0)) await context.close();
+    }
+
+    // Com o feed: primeiro o que ele traz, na ordem do servidor; depois as
+    // abertas do site que faltam. A pesquisa da tela, a repetida, a que este
+    // aplicativo não conhece e "Você está em dia" ficam de fora.
+    const server = createServer();
+    const [createdA, createdB, coverA, coverB] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const promoted = othersOf(SURVEY).at(-1);
+    const longTitle = "Qual destas oito capas de caderno você escolheria para usar o ano inteiro?";
+    const createdItem = feedCreated;
+    const sponsoredItem = (survey) => ({ kind: "sponsored", survey: { surveyId: survey.id, subject: survey.subject, question: survey.question, note: "" } });
+    server.feed = [
+      createdItem("following", createdA, "Qual capa você prefere?", coverA),
+      sponsoredItem(promoted),
+      { kind: "caughtUp" },
+      sponsoredItem(SURVEY),
+      { kind: "sponsored", survey: { surveyId: "pesquisa-de-outra-versao", subject: "Novo", question: "Uma pesquisa que este aplicativo não conhece", note: "" } },
+      createdItem("suggested", createdB, longTitle, coverB),
+      createdItem("following", createdA, "Qual capa você prefere?", coverA),
+    ];
+    const withFeed = [createdA, promoted.id, createdB, ...othersOf(SURVEY).filter((survey) => survey.id !== promoted.id).map((survey) => survey.id)].slice(0, 6);
+    assert.equal(withFeed.length, 6, "a lista corta em seis");
+    const page = await start(server);
+    await stripReady(page);
+    const nav = page.locator("nav.ps-next");
+    assert.deepEqual(await stripIds(page), withFeed, "o feed na frente, na ordem do servidor");
+    assert.deepEqual(await nav.locator("a[data-next]").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), withFeed.map((id) => ([createdA, createdB].includes(id) ? `./?c=${id}` : `./?p=${id}`)), "a pesquisa criada leva ao endereço dela");
+    // A miniatura da pesquisa criada é a foto de capa, pelo endereço do Blob.
+    await page.waitForFunction(() => [...document.querySelectorAll(".ps-next-thumb img")].every((image) => image.complete && image.naturalWidth > 0), null, { timeout: 15000 });
+    assert.deepEqual(await nav.locator("img[data-photo]").evaluateAll((images) => images.map((image) => [image.dataset.photo, image.getAttribute("src").startsWith("blob:")])), [[coverA, true], [coverB, true]]);
+    // O título comprido aparece em duas linhas, e o link diz o título inteiro.
+    assert.equal(await nav.getByRole("link", { name: longTitle, exact: true }).count(), 1);
+    const long = await nav.locator(`a[data-next="${createdB}"] .ps-next-title`).evaluate((node) => ({ line: Number.parseFloat(getComputedStyle(node).lineHeight), height: node.getBoundingClientRect().height, cut: node.scrollHeight > node.clientHeight }));
+    assert.ok(long.height <= 2 * long.line + 0.5 && long.cut, `o título comprido fica em duas linhas (${long.height} px)`);
+    assert.equal(await fits(page), true);
+    assert.equal(feedReads(server), 1, "a página lê o feed uma vez");
+    await shot(page, "20-faixa-com-feed");
+    // A mesma de um duelo ao outro: o mesmo nó, as mesmas imagens, a fila onde a pessoa deixou.
+    await page.evaluate(() => {
+      const strip = document.querySelector("nav.ps-next");
+      strip.__mesma = true;
+      for (const image of strip.querySelectorAll("img")) image.__mesma = true;
+      strip.querySelector(".ps-next-row").scrollLeft = 120;
+    });
+    const same = () => page.evaluate(() => {
+      const strip = document.querySelector("nav.ps-next");
+      return { node: strip?.__mesma === true, images: [...strip.querySelectorAll("img")].every((image) => image.__mesma === true && image.complete && image.naturalWidth > 0), left: strip.querySelector(".ps-next-row").scrollLeft, last: document.querySelector(".ps-main--duel").lastElementChild === strip };
+    });
+    await page.waitForTimeout(100);
+    await tap(page, 0);
+    await step(page, duelStep(2));
+    await ready(page);
+    assert.deepEqual(await same(), { node: true, images: true, left: 120, last: true }, "do duelo 1 ao 2 a faixa é a mesma");
+    assert.deepEqual(await stripIds(page), withFeed);
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(1));
+    await ready(page);
+    assert.deepEqual(await same(), { node: true, images: true, left: 120, last: true }, "depois do Voltar também");
+    await finishBatch(page);
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    assert.deepEqual(await same(), { node: true, images: true, left: 120, last: true }, "e de um lote ao seguinte");
+    assert.deepEqual(await stripIds(page), withFeed);
+    assert.equal(feedReads(server), 1, "nenhuma leitura a mais do feed");
+    assert.equal(server.taps().length, 0, "sem toque na faixa, nada é mandado");
+  });
+
+  await scenario("toque na faixa: troca de pesquisa sem recarregar, manda o corpo certo, e a volta acha o lote e o tempo guardados", async () => {
+    const server = createServer();
+    const page = await start(server);
+    await page.evaluate(() => { window.__mesmaPagina = true; });
+    await stripReady(page);
+    const shown = await stripIds(page);
+    assert.deepEqual(shown, othersOf(SURVEY).map((survey) => survey.id));
+    // Decide o duelo 1 depois de pensar e olha o duelo 2 por um tempo.
+    await page.waitForTimeout(500);
+    const first = await tap(page, 0);
+    await step(page, duelStep(2));
+    await ready(page);
+    const second = await cardIds(page);
+    await page.waitForTimeout(600);
+    // Toca na terceira sugestão.
+    const target = photoSurveyById(shown[2]);
+    await page.locator(`nav.ps-next a[data-next="${target.id}"]`).click();
+    await page.waitForURL(urlOf(target));
+    await page.locator("#ps-action:not([disabled])").waitFor();
+    assert.equal(await page.locator("#ps-title").innerText(), target.question);
+    assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "a troca é na mesma página");
+    assert.equal(await page.locator("nav.ps-next").count(), 0, "fora do duelo não há faixa");
+    await eventually(() => server.taps().length === 1, "o toque foi mandado");
+    const [sent] = server.taps();
+    assert.deepEqual(sent.body, { fromSurveyId: SURVEY.id, toSurveyId: target.id, shownIds: shown, position: 2 }, "de onde saiu, para onde foi, o que havia na faixa e a posição tocada");
+    assert.equal(sent.key, KEY, "com a sessão da pessoa");
+    await eventually(() => server.storedTaps.length === 1, "o toque foi aceito");
+    assert.equal(server.bodies().length, 0, "o toque não grava resposta");
+    // O que foi decidido e o tempo dos duelos ficam guardados, também o do duelo que estava na tela.
+    const kept = await savedLot(page, SURVEY);
+    assert.deepEqual([kept.step, kept.picks[0], kept.picks[1]], [1, first, null]);
+    assert.ok(kept.ms[0] >= 450 && kept.ms[1] >= 550, `o tempo dos duelos fica guardado (${kept.ms[0]} e ${kept.ms[1]} ms)`);
+    // Na outra pesquisa a faixa é a dela; o toque na primeira pesquisa volta ao mesmo duelo.
+    await begin(page);
+    await step(page, duelStep(1));
+    await ready(page);
+    await stripReady(page);
+    const there = await stripIds(page);
+    assert.deepEqual(there, othersOf(target).map((survey) => survey.id), "a lista é da pesquisa que está na tela");
+    const back = there.indexOf(SURVEY.id);
+    assert.ok(back >= 0);
+    await page.locator(`nav.ps-next a[data-next="${SURVEY.id}"]`).click();
+    await page.waitForURL(urlOf(SURVEY));
+    await step(page, duelStep(2));
+    await ready(page);
+    assert.deepEqual(await cardIds(page), second, "a pesquisa de antes volta no mesmo duelo");
+    assert.equal(await page.evaluate(() => window.__mesmaPagina), true);
+    await eventually(() => server.taps().length === 2, "o segundo toque foi mandado");
+    assert.deepEqual(server.taps()[1].body, { fromSurveyId: target.id, toSurveyId: SURVEY.id, shownIds: there, position: back });
+    assert.equal(server.roundsOf().length, 1, "voltar não emite outro lote");
+    await stripReady(page);
+    assert.deepEqual(await stripIds(page), shown);
+    const rest = await finishBatch(page, { from: 2 });
+    await step(page, duelStep(1, { round: 2 }));
+    const [body] = server.bodies();
+    assert.deepEqual(body.pickIds, [first, ...rest], "as escolhas de antes da troca valem");
+    assert.ok(body.duelMs[0] === kept.ms[0] && body.duelMs[1] >= kept.ms[1], `o tempo de antes da troca vai junto (${body.duelMs[0]} e ${body.duelMs[1]} ms)`);
+    assert.equal(feedReads(server), 1, "o feed que falhou não é pedido de novo a cada pesquisa");
+    assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
+  });
+
+  await scenario("toque com o envio falhando: a troca de pesquisa acontece igual, sem aviso", async () => {
+    const target = othersOf(SURVEY)[0];
+    for (const [label, failure] of [["o servidor recusa", 500], ["a API de antes, sem a rota", 404], ["a rede cai", "abort"], ["o servidor não responde", "hold"]]) {
+      const server = createServer();
+      let release = () => {};
+      server.tapFailure = failure === "hold" ? { promise: new Promise((resolve) => { release = resolve; }) } : failure;
+      const page = await start(server);
+      await page.evaluate(() => { window.__mesmaPagina = true; });
+      await stripReady(page);
+      await page.locator(`nav.ps-next a[data-next="${target.id}"]`).click();
+      await page.waitForURL(urlOf(target), { timeout: 5000 });
+      await page.locator("#ps-action:not([disabled])").waitFor();
+      assert.equal(await page.locator("#ps-title").innerText(), target.question, label);
+      assert.equal(await page.evaluate(() => window.__mesmaPagina), true, `${label}: a troca é na mesma página`);
+      assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0, `${label}: sem aviso`);
+      await eventually(() => server.taps().length === 1, `${label}: a página tentou mandar o toque`);
+      assert.equal(server.storedTaps.length, 0, `${label}: nada gravado`);
+      // A pesquisa tocada joga como sempre.
+      await begin(page);
+      await step(page, duelStep(1));
+      await ready(page);
+      await tap(page, 0);
+      await step(page, duelStep(2));
+      assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0, `${label}: sem aviso depois`);
+      release();
+      for (const context of contexts.splice(0)) await context.close();
+    }
+  });
+
+  await scenario("lista vazia: sem faixa e sem espaço reservado; nessa visita, sem faixa nenhuma, as fotos têm o tamanho medido com a faixa em cada tela", async () => {
+    for (const [width, height, offline] of STRIP_VIEWS) {
+      const label = viewLabel(width, height, offline);
+      // O servidor diz, na capa, que as outras pesquisas estão encerradas, e o feed não traz nada.
+      const server = createServer();
+      server.feed = [];
+      for (const survey of othersOf(SURVEY)) server.closed.add(survey.id);
+      const context = await newContext(server, { width, height });
+      const page = await context.newPage();
+      page.on("pageerror", (error) => pageErrors.push(error.message));
+      await page.goto(appUrl, { waitUntil: "domcontentloaded" });
+      await page.locator(`a.ps-feed-card[data-survey="${SURVEY.id}"]`).click();
+      await page.waitForURL(urlOf(SURVEY));
+      await begin(page);
+      await step(page, duelStep(1));
+      await ready(page);
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator(".ps-next").count(), 0, `${label}: sem o que sugerir, não há faixa`);
+      assert.equal(feedReads(server), 1, "o feed lido na capa serve: o duelo não pede de novo");
+      if (offline) await goOffline(page);
+      const layout = await duelLayout(page);
+      assert.equal(layout.fits, true, label);
+      assert.ok(Math.abs(layout.actions.bottom - layout.floor) < 1, `${label}: a barra de botões fica no pé da tela, sem espaço reservado (${layout.actions.bottom} e ${layout.floor})`);
+      // A medida de sempre: nesta visita o nó da faixa nunca entrou na tela.
+      const measured = photoSizes[label];
+      assert.ok(measured, `${label}: o tamanho com a faixa foi medido no cenário da faixa`);
+      measured.semFaixa = sizeOf(layout.cards[0]);
+      assert.ok(sameSize(measured.com, measured.semFaixa), `${label}: fotos de ${sizeText(measured.com)} com a faixa e ${sizeText(measured.semFaixa)} sem`);
+      // Do duelo 1 ao 2 segue sem faixa.
+      if (offline) await goOnline(page);
+      await tap(page, 0);
+      await step(page, duelStep(2));
+      await ready(page);
+      assert.equal(await page.locator(".ps-next").count(), 0);
+      for (const open of contexts.splice(0)) await open.close();
+    }
+    if (shotsDir && browserName === "chromium") writeFileSync(`${shotsDir}/faixa-medidas.json`, `${JSON.stringify(photoSizes, null, 2)}\n`);
+  });
+
+  await scenario("faixa parada: durante Registrando… e com o lote travado depois de uma falha de envio, o toque não leva a lugar nenhum", async () => {
+    const server = createServer();
+    const page = await start(server);
+    await stripReady(page);
+    const shown = await stripIds(page);
+    const stripState = () => page.locator("nav.ps-next").evaluate((node) => ({ inert: node.hasAttribute("inert"), hidden: node.hidden, opacity: Number(getComputedStyle(node).opacity), height: node.getBoundingClientRect().height }));
+    assert.deepEqual(await stripState(), { inert: false, hidden: false, opacity: 1, height: 64 });
+    // Nem o toque de verdade nem o toque por script (leitor de tela, teclado) trocam de pesquisa.
+    const tryTaps = async (label) => {
+      await page.locator("nav.ps-next a[data-next]").first().click({ force: true, timeout: 3000 }).catch(() => {});
+      await page.locator("nav.ps-next a[data-next]").first().evaluate((link) => link.click());
+      await page.waitForTimeout(300);
+      assert.equal(page.url(), urlOf(SURVEY), `${label}: a pesquisa não troca`);
+      assert.equal(server.taps().length, 0, `${label}: nenhum toque mandado`);
+    };
+    // O servidor segura a resposta do lote: a tela fica em "Registrando…".
+    let release;
+    server.responseHold = { promise: new Promise((resolve) => { release = resolve; }) };
+    await finishBatch(page);
+    await page.waitForFunction(() => document.querySelector(".ps-main--duel .ps-hint")?.textContent === "Registrando as suas escolhas…", null, { timeout: 15000 });
+    const sending = await stripState();
+    assert.deepEqual([sending.inert, sending.hidden, sending.height], [true, false, 64], "a faixa fica na tela, parada");
+    assert.ok(sending.opacity < 1, "e mais clara");
+    assert.deepEqual(await stripIds(page), shown);
+    await tryTaps("Registrando");
+    await shot(page, "21-faixa-parada");
+    release();
+    // O lote seguinte chega: a faixa volta a aceitar toque, com a mesma lista.
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    assert.deepEqual(await stripState(), { inert: false, hidden: false, opacity: 1, height: 64 });
+    assert.deepEqual(await stripIds(page), shown, "a mesma lista de um lote ao outro");
+    // Sem saber se o envio chegou, o lote fica travado: a faixa também.
+    server.dropAfterApply = 1;
+    await finishBatch(page, { round: 2 });
+    await page.locator("#ps-notice:not([hidden])", { hasText: "Não deu para saber" }).waitFor();
+    const locked = await stripState();
+    assert.deepEqual([locked.inert, locked.hidden], [true, false], "travado depois da falha, a faixa fica parada");
+    assert.equal(await fits(page), true, "o aviso, o Tentar de novo e a faixa cabem na tela");
+    await tryTaps("lote travado");
+    await page.locator('[data-action="confirm"]', { hasText: "Tentar de novo" }).click();
+    await step(page, duelStep(1, { round: 3 }));
+    await ready(page);
+    assert.equal((await stripState()).inert, false);
+    // Destravada, o toque troca de pesquisa e é mandado.
+    await page.locator("nav.ps-next a[data-next]").first().click();
+    await page.waitForURL(urlOf(photoSurveyById(shown[0])));
+    await eventually(() => server.taps().length === 1, "o toque foi mandado");
+    assert.equal(server.taps()[0].body.position, 0);
+  });
+
+  await scenario("a faixa que chega depois do duelo entra sem redesenhar: o foco, as fotos, a barra de botões e o relógio ficam como estavam; vazia, o lugar guardado só sai no duelo seguinte", async () => {
+    const createdId = crypto.randomUUID();
+    const markDuel = (page) => page.evaluate(() => {
+      const grid = document.querySelector(".ps-grid--duel");
+      grid.__antes = true;
+      for (const image of grid.querySelectorAll("img")) image.__antes = true;
+    });
+    const sameDuel = (page) => page.evaluate(() => {
+      const grid = document.querySelector(".ps-grid--duel");
+      return grid.__antes === true && grid.dataset.ready === "true" && [...grid.querySelectorAll("img")].every((image) => image.__antes === true);
+    });
+    const focusOf = (page) => page.evaluate(() => document.activeElement?.id || "");
+    // Nada na tela do duelo mudou de lugar nem de tamanho: as fotos e a barra de botões.
+    const assertStill = (before, after, label) => {
+      for (const index of [0, 1]) {
+        assert.ok(Math.abs(after.cards[index].top - before.cards[index].top) < 0.5 && sameSize(after.cards[index], before.cards[index]), `${label}: as fotos não pulam nem mudam de tamanho`);
+      }
+      assert.ok(Math.abs(after.actions.top - before.actions.top) < 0.5, `${label}: a barra de botões fica onde estava (${before.actions.top} e ${after.actions.top})`);
+      for (const index of [0, 1, 2, 3]) assert.ok(Math.abs(after.acts[index].top - before.acts[index].top) < 0.5, `${label}: cada botão fica onde estava`);
+      assert.equal(after.fits, true, label);
+    };
+
+    // A lista chega com itens (do feed, ou só do site quando a leitura falha),
+    // numa tela em que a faixa cabe e numa em que não cabe.
+    for (const [late, width, height, roomy] of [["feed", 360, 640, true], ["falha", 360, 640, true], ["feed sem lugar", 414, 601, false]]) {
+      const server = createServer();
+      if (late !== "falha") server.feed = [feedCreated("following", createdId, "Qual capa você prefere?", crypto.randomUUID())];
+      let release;
+      server.feedHold = { promise: new Promise((resolve) => { release = resolve; }) };
+      // O feed está preso e o duelo abre do mesmo jeito: a leitura não trava o duelo.
+      const page = await start(server, { width, height });
+      await eventually(() => feedReads(server) === 1, "o feed foi pedido");
+      // Enquanto a lista não chega, a faixa só guarda o lugar: nada à vista, nada para tocar.
+      const pending = page.locator("nav.ps-next[data-pending]");
+      assert.equal(await pending.count(), 1, late);
+      assert.equal(await page.locator("nav.ps-next a").count(), 0);
+      assert.equal(await fits(page), true);
+      await markDuel(page);
+      const before = await duelLayout(page);
+      if (roomy) {
+        assert.equal(await pending.evaluate((node) => getComputedStyle(node).visibility), "hidden");
+        assert.ok(Math.abs(before.strip.height - 64) < 0.5 && Math.abs(before.floor - before.actions.bottom - 64) < 1, `${late}: o lugar da faixa já está guardado embaixo da barra (${before.floor - before.actions.bottom} px)`);
+      } else {
+        // O lugar guardado segue a mesma regra da faixa: onde não cabe, não ocupa nada.
+        assert.equal(await pending.evaluate((node) => node.hidden), true, `${late}: sem lugar, nem o lugar guardado entra`);
+        assert.ok(before.strip.height === 0 && Math.abs(before.floor - before.actions.bottom) < 1, `${late}: a barra fica no pé da tela`);
+      }
+      assert.equal(await focusOf(page), "ps-title", "o foco está no título do duelo");
+      // A pessoa olha o duelo por um tempo; aí a lista chega.
+      await page.waitForTimeout(700);
+      release();
+      await stripReady(page);
+      const after = await duelLayout(page);
+      assert.equal(await focusOf(page), "ps-title", `${late}: o foco fica onde estava`);
+      assert.equal(await sameDuel(page), true, `${late}: o duelo não é redesenhado, as fotos são as mesmas`);
+      assert.equal(await page.locator(".ps-grid--duel button[data-card]:not([disabled])").count(), 2, "as fotos seguem liberadas");
+      assert.equal(await page.locator("#ps-step").textContent(), duelStep(1));
+      assertStill(before, after, late);
+      assert.equal(after.strip.height > 0, roomy, `${late}: a faixa ${roomy ? "entra no lugar guardado" : "segue fora da tela"}`);
+      const ids = await stripIds(page);
+      if (late === "falha") assert.deepEqual(ids, othersOf(SURVEY).map((survey) => survey.id), "sem o feed, ficam as pesquisas do site");
+      else assert.deepEqual(ids, [createdId, ...othersOf(SURVEY).map((survey) => survey.id)], "o que o feed trouxe vem na frente");
+      assert.equal(feedReads(server), 1);
+      // O relógio do duelo não foi tocado: o tempo do duelo 1 conta a espera inteira.
+      await tap(page, 0);
+      await finishBatch(page, { from: 2 });
+      await step(page, duelStep(1, { round: 2 }));
+      const [body] = server.bodies();
+      assert.ok(body.duelMs[0] >= 650 && body.duelMs[0] < 30000, `${late}: o duelo 1 levou ${body.duelMs[0]} ms`);
+      for (const context of contexts.splice(0)) await context.close();
+    }
+
+    // A lista chega vazia: na capa a leitura do feed falhou e o servidor disse
+    // que as outras pesquisas estão encerradas; no duelo a página pede o feed
+    // de novo, e ele vem sem nada.
+    const server = createServer();
+    for (const survey of othersOf(SURVEY)) server.closed.add(survey.id);
+    const context = await newContext(server, { width: 360, height: 640 });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(appUrl, { waitUntil: "domcontentloaded" });
+    const card = page.locator(`a.ps-feed-card[data-survey="${SURVEY.id}"]`);
+    await card.waitFor();
+    assert.equal(feedReads(server), 1, "a capa pediu o feed, e a leitura falhou");
+    let release;
+    server.feed = [];
+    server.feedHold = { promise: new Promise((resolve) => { release = resolve; }) };
+    await card.click();
+    await page.waitForURL(urlOf(SURVEY));
+    await begin(page);
+    await step(page, duelStep(1));
+    await ready(page);
+    await eventually(() => feedReads(server) === 2, "o duelo pediu o feed");
+    const pending = page.locator("nav.ps-next[data-pending]");
+    assert.equal(await pending.count(), 1, "sem nada do site para sugerir, o lugar fica guardado do mesmo jeito");
+    await markDuel(page);
+    const before = await duelLayout(page);
+    assert.ok(Math.abs(before.floor - before.actions.bottom - 64) < 1, "o lugar da faixa está guardado embaixo da barra");
+    await page.waitForTimeout(300);
+    release();
+    await eventually(() => server.feedDone === 2, "o feed respondeu");
+    await page.waitForTimeout(300);
+    // Nada para sugerir: o lugar guardado fica como está até o duelo seguinte.
+    assert.equal(await pending.count(), 1, "vazia: o lugar guardado não sai no meio do duelo");
+    assert.equal(await pending.evaluate((node) => getComputedStyle(node).visibility), "hidden");
+    assert.equal(await page.locator("nav.ps-next a").count(), 0);
+    assert.equal(await sameDuel(page), true, "vazia: o duelo não é redesenhado");
+    assert.equal(await focusOf(page), "ps-title");
+    assertStill(before, await duelLayout(page), "vazia");
+    // No duelo seguinte o lugar sai, e a barra volta ao pé da tela.
+    await tap(page, 0);
+    await step(page, duelStep(2));
+    await ready(page);
+    assert.equal(await page.locator(".ps-next").count(), 0, "vazia: no duelo seguinte não há faixa nem lugar guardado");
+    const next = await duelLayout(page);
+    assert.ok(Math.abs(next.floor - next.actions.bottom) < 1 && next.fits, "a barra de botões fica no pé da tela");
+    assert.ok(sameSize(next.cards[0], before.cards[0]), "as fotos seguem do mesmo tamanho");
+    assert.equal(feedReads(server), 2, "a faixa pediu o feed uma vez só");
+  });
+
+  await scenario("leitura do feed a caminho: a abertura seguinte espera por ela e sai com o feed na frente; a mesma pesquisa reaberta enche a faixa uma vez só; a leitura que a capa pede por cima também serve", async () => {
+    const createdId = crypto.randomUUID();
+    const feedFirst = (survey) => [createdId, ...othersOf(survey).map((item) => item.id)].slice(0, 6);
+    // Um servidor com o feed preso até `release()`.
+    const held = () => {
+      const server = createServer();
+      server.feed = [feedCreated("following", createdId, "Qual capa você prefere?", crypto.randomUUID())];
+      let release;
+      server.feedHold = { promise: new Promise((resolve) => { release = resolve; }) };
+      return { server, release: () => release() };
+    };
+    const switchTo = async (page, survey) => {
+      await act(page, "switch").click();
+      await page.locator(`dialog.ps-switch[open] a.ps-survey[href="./?p=${survey.id}"]`).click();
+      await page.waitForURL(urlOf(survey));
+      await page.locator("#ps-action:not([disabled])").waitFor();
+    };
+    const waiting = async (page, label) => {
+      assert.equal(await page.locator("nav.ps-next[data-pending]").count(), 1, `${label}: a faixa guarda o lugar e espera`);
+      assert.equal(await page.locator("nav.ps-next a").count(), 0, `${label}: sem lista por enquanto`);
+    };
+    // A lista chega: a faixa na tela foi preenchida uma vez, com o feed na frente.
+    const arrived = async (page, survey, label) => {
+      await stripReady(page);
+      await page.waitForTimeout(250);
+      assert.deepEqual(await stripIds(page), feedFirst(survey), `${label}: o que o feed trouxe vem na frente`);
+      assert.equal(await fillsOf(page), 1, `${label}: a faixa é preenchida uma vez só`);
+    };
+
+    // 1. Abre uma pesquisa, troca para outra antes de o feed chegar.
+    {
+      const { server, release } = held();
+      const page = await start(server);
+      await eventually(() => feedReads(server) === 1, "o feed foi pedido");
+      await waiting(page, "primeira pesquisa");
+      await switchTo(page, SECOND);
+      await begin(page);
+      await step(page, duelStep(1));
+      await ready(page);
+      await waiting(page, "segunda pesquisa");
+      assert.equal(feedReads(server), 1, "a segunda abertura espera a leitura que já estava a caminho");
+      await watchFills(page);
+      release();
+      await arrived(page, SECOND, "segunda pesquisa");
+      assert.equal(feedReads(server), 1);
+      for (const context of contexts.splice(0)) await context.close();
+    }
+
+    // 2. A mesma pesquisa, reaberta antes de o feed chegar.
+    {
+      const { server, release } = held();
+      const page = await start(server);
+      await tap(page, 0);
+      await step(page, duelStep(2));
+      await ready(page);
+      await switchTo(page, SECOND);
+      await page.goBack();
+      await page.waitForURL(urlOf(SURVEY));
+      await step(page, duelStep(2));
+      await ready(page);
+      await waiting(page, "pesquisa reaberta");
+      assert.equal(feedReads(server), 1, "reabrir não pede o feed de novo");
+      await watchFills(page);
+      release();
+      await arrived(page, SURVEY, "pesquisa reaberta");
+      assert.equal(feedReads(server), 1);
+      for (const context of contexts.splice(0)) await context.close();
+    }
+
+    // 3. A pessoa passa pela capa, que pede o feed por cima do pedido da
+    //    faixa; a primeira leitura é descartada e vale a da capa.
+    {
+      const { server, release } = held();
+      const page = await start(server);
+      await tap(page, 0);
+      await step(page, duelStep(2));
+      await ready(page);
+      await eventually(() => feedReads(server) === 1, "a faixa pediu o feed");
+      await page.locator('.pm-tabbar a[href="./"]').click();
+      await page.waitForURL(appUrl);
+      await eventually(() => feedReads(server) === 2, "a capa pediu o feed por cima");
+      await page.goBack();
+      await page.waitForURL(urlOf(SURVEY));
+      await step(page, duelStep(2));
+      await ready(page);
+      await waiting(page, "depois da capa");
+      await watchFills(page);
+      release();
+      await arrived(page, SURVEY, "depois da capa");
+      assert.equal(feedReads(server), 2, "a faixa não pede uma terceira leitura");
+    }
+  });
+
+  await scenario("foto de capa que falha: pedida uma vez só, e não a cada duelo", async () => {
+    const server = createServer();
+    const [createdA, createdB, coverOk, coverBad] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    server.feed = [feedCreated("following", createdA, "Qual capa você prefere?", coverOk), feedCreated("suggested", createdB, "Qual destes cadernos?", coverBad)];
+    server.missingPhotos.add(coverBad);
+    const photoReads = (id) => server.calls("GET", new RegExp(`^/api/social/photos/${id}$`)).length;
+    const covers = () => page.locator("nav.ps-next img[data-photo]").evaluateAll((images) => images.map((image) => [image.dataset.photo, (image.getAttribute("src") || "").startsWith("blob:"), image.dataset.failed === "true"]));
+    const page = await start(server);
+    await stripReady(page);
+    await page.waitForFunction(() => {
+      const images = [...document.querySelectorAll("nav.ps-next img[data-photo]")];
+      return images.length === 2 && images.every((image) => image.getAttribute("src") || image.dataset.failed);
+    }, null, { timeout: 15000 });
+    assert.deepEqual(await covers(), [[coverOk, true, false], [coverBad, false, true]], "uma capa chegou, a outra falhou");
+    assert.deepEqual([photoReads(coverOk), photoReads(coverBad)], [1, 1]);
+    // Três duelos, um Voltar e a virada de lote: a faixa volta para a tela a cada um.
+    await tap(page, 0);
+    await step(page, duelStep(2));
+    await ready(page);
+    await tap(page, 0);
+    await step(page, duelStep(3));
+    await ready(page);
+    await act(page, "duel-undo").click();
+    await step(page, duelStep(2));
+    await ready(page);
+    await finishBatch(page, { from: 2 });
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    await page.waitForTimeout(300);
+    assert.deepEqual([photoReads(coverOk), photoReads(coverBad)], [1, 1], "nenhum pedido a mais, nem da foto que falhou");
+    assert.deepEqual(await covers(), [[coverOk, true, false], [coverBad, false, true]]);
+    // A miniatura que falhou fica só com o fundo claro; a faixa segue inteira.
+    assert.equal(await page.locator(`nav.ps-next img[data-photo="${coverBad}"]`).evaluate((image) => getComputedStyle(image).visibility), "hidden");
+    assert.deepEqual((await stripIds(page)).slice(0, 2), [createdA, createdB]);
+    assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0, "sem aviso");
+  });
+
+  await scenario("toque com tecla de abrir em outra aba, ou com o botão do meio: o link segue sozinho e nada é mandado", async () => {
+    const server = createServer();
+    const page = await start(server);
+    await page.evaluate(() => { window.__mesmaPagina = true; });
+    await stripReady(page);
+    const target = othersOf(SURVEY)[0];
+    const link = page.locator(`nav.ps-next a[data-next="${target.id}"]`);
+    // Um clique de script com a tecla (ou o botão) marcada. O último ouvinte do
+    // documento anota se a página segurou o clique e segura ele mesmo a
+    // navegação do navegador, para a aba do teste ficar onde está.
+    const modified = (init) => link.evaluate((node, options) => {
+      let heldByPage = null;
+      const last = (event) => {
+        heldByPage = event.defaultPrevented;
+        event.preventDefault();
+      };
+      document.addEventListener("click", last, { once: true });
+      node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: window, ...options }));
+      document.removeEventListener("click", last);
+      return heldByPage;
+    }, init);
+    for (const [label, init] of [["Ctrl", { ctrlKey: true }], ["Cmd", { metaKey: true }], ["Shift", { shiftKey: true }], ["Alt", { altKey: true }], ["botão do meio", { button: 1 }]]) {
+      assert.equal(await modified(init), false, `${label}: a página deixa o link seguir sozinho`);
+      await page.waitForTimeout(150);
+      assert.equal(page.url(), urlOf(SURVEY), `${label}: esta aba fica na pesquisa`);
+      assert.equal(server.taps().length, 0, `${label}: nenhum toque mandado`);
+    }
+    assert.equal(await page.locator("#ps-step").textContent(), duelStep(1), "o duelo segue na tela");
+    // O toque simples segue trocando de pesquisa nesta aba e mandando o toque.
+    await link.click();
+    await page.waitForURL(urlOf(target));
+    await eventually(() => server.taps().length === 1, "o toque simples foi mandado");
+    assert.equal(server.taps()[0].body.toSurveyId, target.id);
+    assert.equal(await page.evaluate(() => window.__mesmaPagina), true);
+  });
+
+  await scenario("a faixa que sai e volta (janela em que não cabe, janela baixa, aviso na tela) acha a fila onde a pessoa deixou", async () => {
+    const server = createServer();
+    const page = await start(server, { width: 360, height: 640 });
+    await stripReady(page);
+    const strip = () => page.locator("nav.ps-next").evaluate((node) => ({ height: node.getBoundingClientRect().height, left: node.querySelector(".ps-next-row").scrollLeft }));
+    const shown = (visible) => page.waitForFunction((expected) => (document.querySelector("nav.ps-next").getBoundingClientRect().height > 0) === expected, visible, { timeout: 5000 });
+    // A pessoa desliza a fila.
+    const far = await page.locator("nav.ps-next .ps-next-row").evaluate((node) => node.scrollWidth - node.clientWidth);
+    assert.ok(far >= 60, `a fila desliza (${far} px)`);
+    const left = Math.min(120, far);
+    await page.locator("nav.ps-next .ps-next-row").evaluate((node, to) => { node.scrollLeft = to; }, left);
+    await page.waitForFunction((to) => document.querySelector("nav.ps-next .ps-next-row").scrollLeft === to, left);
+    await page.waitForTimeout(150);
+    const back = async (label) => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      await shown(true);
+      await page.waitForFunction((to) => document.querySelector("nav.ps-next .ps-next-row").scrollLeft === to, left, { timeout: 5000 }).catch(() => {});
+      assert.deepEqual(await strip(), { height: 64, left }, label);
+    };
+    // Janela em que a faixa não cabe: a página tira a faixa. De volta, ela está onde estava.
+    await page.setViewportSize({ width: 414, height: 601 });
+    await shown(false);
+    assert.equal(await page.locator("nav.ps-next").evaluate((node) => node.hidden), true, "sem lugar, a página tira a faixa");
+    assert.equal(await fits(page), true, "a tela não rola");
+    await back("de volta da janela em que não cabia, a fila está onde estava");
+    // Janela com menos de 600 px de altura: a faixa não aparece. De volta, também está.
+    await page.setViewportSize({ width: 360, height: 590 });
+    await shown(false);
+    await back("de volta da janela baixa, também");
+    // O aviso de sem conexão entra e sai: a página refaz a conta nas duas
+    // vezes. Em 360×600 o aviso deixa a sobra a poucos pixels dos 64 da
+    // faixa; com ela ou sem ela, a tela não rola, e no fim a fila está onde
+    // estava.
+    await page.setViewportSize({ width: 360, height: 600 });
+    await shown(true);
+    await goOffline(page);
+    await page.waitForTimeout(250);
+    const offline = await stripFit(page);
+    assert.equal(offline.visible, offline.fits, `com o aviso, a faixa aparece se, e só se, cabe (${offline.full} px em ${offline.room})`);
+    assert.equal(await fits(page), true, "com o aviso, a tela não rola");
+    await goOnline(page);
+    await shown(true);
+    await page.waitForFunction((to) => document.querySelector("nav.ps-next .ps-next-row").scrollLeft === to, left, { timeout: 5000 }).catch(() => {});
+    assert.deepEqual(await strip(), { height: 64, left }, "de volta do aviso, também");
+    // E de um duelo ao outro, como antes.
+    await tap(page, 0);
+    await step(page, duelStep(2));
+    await ready(page);
+    assert.deepEqual(await strip(), { height: 64, left });
+  });
+
+  await scenario("um erro no código da faixa não para o duelo: as fotos, o relógio e a barra de andamento seguem, sem faixa e sem aviso", async () => {
+    const server = createServer();
+    const page = await open(await newContext(server));
+    await page.locator("#ps-action:not([disabled])", { hasText: "Começar" }).waitFor();
+    // Daqui em diante o navegador falha ao criar o nó da faixa.
+    await page.evaluate(() => {
+      const create = document.createElement.bind(document);
+      window.__errosDaFaixa = 0;
+      document.createElement = (name, ...rest) => {
+        if (String(name).toLowerCase() === "nav") {
+          window.__errosDaFaixa += 1;
+          throw new Error("erro simulado na faixa");
+        }
+        return create(name, ...rest);
+      };
+    });
+    await begin(page);
+    await step(page, duelStep(1));
+    await ready(page);
+    assert.equal(await page.evaluate(() => window.__errosDaFaixa), 1, "a faixa tentou entrar e falhou");
+    assert.equal(await page.locator(".ps-next").count(), 0, "sem faixa");
+    assert.equal(await page.locator(".ps-grid--duel button[data-card]:not([disabled])").count(), 2, "as fotos ficam prontas e liberadas");
+    assert.ok(await page.locator(".ps-progress").getAttribute("aria-valuenow") !== null, "a barra de andamento foi pintada");
+    assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0, "sem aviso");
+    await page.waitForTimeout(400);
+    const picks = await finishBatch(page);
+    await step(page, duelStep(1, { round: 2 }));
+    await ready(page);
+    const [body] = server.bodies();
+    assert.deepEqual(body.pickIds, picks, "as escolhas vão como sempre");
+    assert.ok(body.duelMs.length === DUELS && body.duelMs[0] >= 350, `o relógio do duelo correu (${body.duelMs[0]} ms)`);
+    assert.equal(await page.evaluate(() => window.__errosDaFaixa), 1, "a faixa fica fora até a próxima abertura da pesquisa, sem tentar de novo a cada duelo");
+    assert.equal(await page.locator(".ps-next").count(), 0);
+    assert.equal(await page.locator("#ps-notice:not([hidden])").count(), 0);
   });
 } finally {
   await browser.close();

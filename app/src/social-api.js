@@ -32,6 +32,19 @@ export const loadInsights = (key, id) => requestJson(`/api/social/surveys/${at(i
 export const loadFeed = (key, cursor = null) => requestJson(`/api/feed${cursor ? `?cursor=${at(cursor)}` : ""}`, { headers: auth(key) });
 export const loadActivity = (key, before = null) => requestJson(`/api/social/activity${before ? `?before=${at(before)}` : ""}`, { headers: auth(key) });
 
+/**
+ * Manda o toque numa sugestão da faixa "A seguir" (ICM 87, #375): de qual
+ * pesquisa a pessoa saiu, para qual foi, o que havia na faixa e a posição
+ * tocada. Quem chama não espera: a promessa nunca falha. Envio que não chega
+ * (rede, prazo, servidor de antes, sem a rota) só deixa de gravar o toque;
+ * não atrasa nem impede a troca de pesquisa. `keepalive` deixa o pedido
+ * terminar mesmo que a página saia antes da resposta.
+ */
+export function sendSuggestionTap(key, { fromSurveyId, toSurveyId, shownIds, position } = {}) {
+  return requestJson("/api/social/suggestion-taps", { ...json(key, "POST", { fromSurveyId, toSurveyId, shownIds, position }), keepalive: true })
+    .then(() => true, () => false);
+}
+
 // A pesquisa criada joga com o mesmo fluxo das pesquisas do site, pelas rotas
 // sociais: o mesmo corpo de sorteio e de resposta, com o tempo de cada duelo
 // (`duelMs`, ICM 86) quando ele foi medido.

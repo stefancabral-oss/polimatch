@@ -197,6 +197,40 @@ export function insightsSummary(survey, people) {
   return { people: list.length, rounds, rankedPeople, ranking: sumRankings(survey, counted) };
 }
 
+// Toque em sugestão da faixa "A seguir", embaixo do duelo (ICM 87, #375,
+// decisão 0016). A faixa mostra até 6 pesquisas; o teto do que o servidor
+// aceita em `shownIds` fica folgado para a faixa crescer sem mudar a rota.
+export const SUGGESTION_SHOWN_MAX = 12;
+
+// O id de uma pesquisa: o de uma do site ("politica-2026-01") ou o de uma
+// criada (uuid).
+const SITE_SURVEY_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SURVEY_ID_MAX = 64;
+const isSurveyId = (value) => typeof value === "string" && value.length <= SURVEY_ID_MAX && (isUuid(value) || SITE_SURVEY_ID_PATTERN.test(value));
+
+/**
+ * Confere o corpo do toque em sugestão: de qual pesquisa a pessoa saiu
+ * (`fromSurveyId`), para qual foi (`toSurveyId`), o que havia na faixa, na
+ * ordem (`shownIds`), e a posição tocada (`position`, a partir de 0).
+ *
+ * - `fromSurveyId` e `toSurveyId` são ids de pesquisa e diferentes entre si;
+ * - `shownIds` tem de 1 a `SUGGESTION_SHOWN_MAX` ids, sem repetição, e não
+ *   contém a pesquisa de onde a pessoa saiu;
+ * - `position` é inteiro e `shownIds[position]` é `toSurveyId`.
+ *
+ * Só confere o formato: se as pesquisas existem é com o servidor. Devolve
+ * `{ ok, value }` ou `{ ok: false, reason }`.
+ */
+export function validateSuggestionTap(body) {
+  const { fromSurveyId, toSurveyId, shownIds, position } = body && typeof body === "object" ? body : {};
+  if (!isSurveyId(fromSurveyId)) return { ok: false, reason: "from" };
+  if (!isSurveyId(toSurveyId) || toSurveyId === fromSurveyId) return { ok: false, reason: "to" };
+  if (!Array.isArray(shownIds) || shownIds.length < 1 || shownIds.length > SUGGESTION_SHOWN_MAX) return { ok: false, reason: "shown" };
+  if (!shownIds.every(isSurveyId) || new Set(shownIds).size !== shownIds.length || shownIds.includes(fromSurveyId)) return { ok: false, reason: "shown" };
+  if (!Number.isInteger(position) || shownIds[position] !== toSurveyId) return { ok: false, reason: "position" };
+  return { ok: true, value: { fromSurveyId, toSurveyId, shownIds: [...shownIds], position } };
+}
+
 const SEARCH_PATTERN = /^[a-z0-9_]{1,20}$/;
 
 /** O texto da busca por nome de perfil: o que um nome de perfil aceita, de 1 a 20. */

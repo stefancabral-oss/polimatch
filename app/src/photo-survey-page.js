@@ -13,7 +13,7 @@ import { signInWithGoogleCredential } from "./account-session.js";
 import { drawPhotoSurvey, loadMyProfile, loadPhotoSurvey, loadPhotoSurveyResult, registerCpf, respondPhotoSurvey } from "./api.js";
 import { googleClientId, mountGoogleButton } from "./google-login.js";
 import { createdPhotoSurvey } from "../../shared/social.js";
-import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey } from "./social-api.js";
+import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey, sendSuggestionTap } from "./social-api.js";
 import { createSocialPages } from "./social-page.js";
 import { routeFromSearch, pageSearch, socialHref, tabForRoute } from "./social-routes.js";
 import { avatarMarkup } from "./social-view.js";
@@ -31,6 +31,7 @@ import {
   duelNotice,
   duelPick,
   duelSkip,
+  duelSuggestions,
   duelTimes,
   duelUndo,
   duelView,
@@ -62,6 +63,7 @@ import {
   sampleCards,
   savedLaterRound,
   savedProgressText,
+  subjectFamily,
   votesText,
   withDuelTimes,
 } from "./photo-survey-flow.js";
@@ -255,6 +257,18 @@ let clockDuel = -1;
 let duelWhy = [];
 // A folha "Trocar de pesquisa", criada no primeiro toque.
 let switchSheet = null;
+// A faixa "A seguir" do duelo (ICM 87, #375), um objeto por abertura da
+// pesquisa: o que chega atrasado de uma abertura anterior compara o objeto e
+// não mexe na faixa de agora. `key` é a pesquisa e a conta da lista; `status`
+// é "" (nada pedido), "loading" (o feed está sendo lido), "ready" ou "off"
+// (um erro tirou a faixa desta abertura); `list` são os itens, na ordem da
+// faixa; `node` é o `<nav>`, ou null sem faixa; `locked` diz que ela não
+// aceita toque; `left` é onde a fila está.
+const noNextStrip = () => ({ key: "", status: "", list: [], node: null, locked: false, left: 0 });
+let nextStrip = noNextStrip();
+// A conta cujo feed a faixa já pediu nesta visita: a leitura que falhou não é
+// pedida de novo por ela.
+let nextFeedAsked = "";
 // Cresce a cada "Tentar de novo" das cartas: muda o endereço das imagens.
 let imageRetry = 0;
 
@@ -657,6 +671,8 @@ function paintDuelHint(node, why, text) {
     node.textContent = text;
   }
   root.querySelector("#ps-title")?.setAttribute("aria-describedby", titleDescribedBy(why));
+  // O texto novo pode ocupar outra altura: a faixa "A seguir" confere se cabe.
+  fitNextStrip();
 }
 
 // Um botão da barra do duelo: o desenho num círculo e o nome embaixo.
@@ -706,6 +722,11 @@ function renderDuel({ focus = false, sending = false } = {}) {
       <div class="ps-grid ps-grid--duel${current.pickId ? " has-choice" : ""}${superArmed ? " is-super" : ""}" data-ready="false"${done ? ' data-locked="true"' : ""}>${current.cards.map((id) => duelCard(id, current)).join("")}</div>
       ${foot}`,
   });
+  // A faixa "A seguir" (ICM 87, #375) entra embaixo da barra. Com o lote todo
+  // decidido (indo para o servidor, ou travado depois de uma falha) ela fica
+  // na tela, parada. Um erro nela não para o duelo: o relógio e a barra de
+  // andamento vêm logo abaixo.
+  nextStripSafely(() => mountNextStrip(sending || done));
   // O relógio deste duelo corre quando as fotos ficam prontas (armGrid). Até
   // lá é espera, que só conta se a decisão chegar antes das fotos.
   clockDuel = done ? -1 : current.index;
@@ -755,6 +776,7 @@ function duelSendingInPlace() {
   paintDuelHint(hint, null, "Registrando as suas escolhas…");
   root.querySelector(".ps-grid")?.setAttribute("data-locked", "true");
   for (const button of root.querySelectorAll(".ps-grid button, .ps-actions button")) button.disabled = true;
+  lockNextStrip(true);
   const step = root.querySelector("#ps-step");
   if (step) step.textContent = "Registrando";
   paintDuelBar(duelBarState(duelView(progress)));
@@ -834,12 +856,284 @@ function toggleSuper(button) {
   if (hint) paintDuelHint(hint, superArmed ? null : duelNotice(duelWhy[duelView(progress).index]), superArmed ? SUPER_HINT : DUEL_HINT);
 }
 
+// A faixa "A seguir" (ICM 87, #375, decisão 0016) ---------------------------
+//
+// Embaixo da barra do duelo, uma fila pequena de próximas pesquisas: primeiro
+// o que o feed da pessoa traz, depois as outras pesquisas abertas do site
+// (`duelSuggestions`). A lista é calculada uma vez por abertura da pesquisa e
+// fica a mesma de um duelo ao outro. A faixa é um nó só, que volta para baixo
+// da barra a cada duelo desenhado: as miniaturas não recarregam e a fila fica
+// onde a pessoa a deixou. Cada item é um link de sempre; antes de sair, a
+// página manda o toque ao servidor, sem esperar a resposta.
+//
+// A faixa só usa espaço que sobra: ela não entra na conta do tamanho das
+// fotos. Onde a tela do duelo com ela passaria da altura da janela, ela sai
+// (`fitNextStrip`). E o lugar que ela ocupa só muda quando um duelo é
+// desenhado, ou quando a própria tela muda de altura: enquanto o feed é lido,
+// um lugar invisível fica guardado, para a barra de botões não pular.
+
+/** Esquece a faixa: a próxima pesquisa, ou a próxima conta, calcula a dela. */
+function dropNextStrip() {
+  nextStrip.node?.remove();
+  nextStrip = noNextStrip();
+}
+
+/**
+ * A faixa é um extra do duelo: um erro nela tira a faixa desta abertura da
+ * pesquisa, sem aviso, e o duelo segue (as fotos, o relógio e a barra).
+ */
+function nextStripSafely(work) {
+  try {
+    work();
+  } catch {
+    const { key, node } = nextStrip;
+    nextStrip = { ...noNextStrip(), key, status: "off" };
+    try {
+      node?.remove();
+    } catch {
+      // Sem nó para tirar.
+    }
+  }
+}
+
+/**
+ * As pesquisas do site que a faixa pode sugerir: as abertas pelo relógio do
+ * aparelho, como na folha "Trocar", menos as que o servidor disse nesta
+ * visita (na capa) que não estão abertas.
+ */
+function nextSiteSurveys() {
+  const now = new Date();
+  const stopped = new Set(homeViews.filter((item) => item.status !== "open").map((item) => item.id));
+  return PHOTO_SURVEYS.filter((item) => photoSurveyStatus(item, now) === "open" && !stopped.has(item.id));
+}
+
+/** A lista da faixa para a pesquisa na tela, com o que o feed trouxe. */
+function nextList(feedItems) {
+  return duelSuggestions({
+    // Patrocinada que este aplicativo não conhece não tem tela para abrir.
+    feedItems: feedItems.filter((item) => item?.kind !== "sponsored" || photoSurveyById(item.survey?.surveyId)),
+    currentId: surveyId,
+    siteSurveys: nextSiteSurveys(),
+    family: created ? "" : subjectFamily(definition.subject),
+  });
+}
+
+const nextHref = (item) => (item.kind === "created" ? socialHref.created(item.id) : surveyHref(item.id));
+
+/** A miniatura: a foto de capa da pesquisa criada, ou uma carta da pesquisa do site. */
+function nextThumb(item) {
+  if (item.kind === "created") {
+    return item.coverPhotoId ? `<img data-photo="${escapeText(item.coverPhotoId)}" alt="" width="29" height="40" decoding="async" draggable="false">` : "";
+  }
+  const base = photoSurveyById(item.id);
+  if (!base) return "";
+  // A mesma carta que ilustra a pesquisa no feed desta visita.
+  if (!feedFans.has(item.id)) feedFans.set(item.id, sampleCards(entryCardIdsFor(base).filter((card) => artById.has(card)), 3));
+  const card = feedFans.get(item.id).at(-1);
+  return card ? cardImage(card, "29px") : "";
+}
+
+// O título entra escapado e inteiro: é ele o nome acessível do link, mesmo
+// quando a tela mostra só duas linhas.
+const nextMarkup = (list) => `<p class="ps-next-label">A seguir</p><div class="ps-next-row">${list.map((item) => `<a class="ps-next-item" href="${escapeText(nextHref(item))}" data-next="${escapeText(item.id)}"><span class="ps-next-thumb" aria-hidden="true">${nextThumb(item)}</span><span class="ps-next-title">${escapeText(item.title)}</span></a>`).join("")}</div>`;
+
+function nextNode() {
+  const node = document.createElement("nav");
+  node.className = "ps-next";
+  node.setAttribute("aria-label", "Próximas pesquisas");
+  return node;
+}
+
+/** Trava ou solta a faixa: travada, ela fica na tela e não aceita toque. */
+function lockNextStrip(locked) {
+  nextStrip.locked = locked;
+  nextStrip.node?.toggleAttribute("inert", locked);
+}
+
+/**
+ * Pede a foto de capa de cada miniatura de pesquisa criada, uma vez por
+ * miniatura. A que falhou fica marcada pelo cache (`data-failed`) e não é
+ * pedida de novo a cada duelo. A que chegou com a faixa fora da tela ficou
+ * sem endereço: essa volta a ser pedida, e sai do cache, sem ir ao servidor.
+ */
+function hydrateNextStrip(node) {
+  for (const image of node.querySelectorAll("img[data-photo]:not([src]):not([data-failed]):not([data-asked])")) {
+    image.dataset.asked = "true";
+    social.hydrate(image.parentNode).then(() => {
+      if (!image.getAttribute("src") && !image.dataset.failed) delete image.dataset.asked;
+    });
+  }
+}
+
+/**
+ * A faixa só fica se couber no espaço que sobra: se a tela do duelo com ela
+ * passa da altura da janela, a faixa sai, e as fotos ficam do tamanho de
+ * sempre. Vale igual para o lugar guardado enquanto a lista não chega. É
+ * conferido a cada duelo desenhado e sempre que a tela muda de altura (o
+ * texto de apoio, um aviso, a conexão, o tamanho da janela, a lista que
+ * chegou). De volta à tela, a fila retorna para onde a pessoa a deixou.
+ */
+function fitNextStrip() {
+  nextStripSafely(() => {
+    const node = nextStrip.node;
+    const frame = node?.closest(".ps-shell");
+    if (!frame) return;
+    node.hidden = false;
+    const room = Number.parseFloat(getComputedStyle(frame).minHeight);
+    if (!Number.isFinite(room) || frame.getBoundingClientRect().height > room + 0.5) {
+      node.hidden = true;
+      return;
+    }
+    // Em tela baixa o CSS tira a faixa: não há fila para acertar nem foto para pedir.
+    if (!node.offsetHeight) return;
+    // Escondida, a fila volta ao começo: aqui ela retorna para onde estava.
+    const row = node.querySelector(".ps-next-row");
+    if (row && row.scrollLeft !== nextStrip.left) row.scrollLeft = nextStrip.left;
+    hydrateNextStrip(node);
+  });
+}
+
+/** Põe o nó da faixa no fim da tela do duelo, embaixo da barra, como estava. */
+function placeNextStrip(main) {
+  const node = nextStrip.node;
+  if (!node) return;
+  if (node.parentNode !== main) main.append(node);
+  node.toggleAttribute("inert", nextStrip.locked);
+  fitNextStrip();
+}
+
+/**
+ * A lista está pronta: ela entra no nó da faixa sem redesenhar o duelo. As
+ * fotos não piscam, o foco fica onde estava e o relógio do duelo não é
+ * tocado. Com o lugar já guardado, a barra de botões não muda de altura. Sem
+ * nada para sugerir, o lugar guardado fica como está, invisível, e só sai
+ * quando o próximo duelo for desenhado (`mountNextStrip`).
+ */
+function fillNextStrip() {
+  const state = nextStrip;
+  if (!state.list.length) return;
+  const node = state.node || nextNode();
+  state.node = node;
+  node.removeAttribute("data-pending");
+  node.innerHTML = nextMarkup(state.list);
+  const row = node.querySelector(".ps-next-row");
+  row.addEventListener("scroll", () => {
+    // Só conta a fila que está na tela: escondida, ela volta ao começo sozinha.
+    if (nextStrip === state && state.node === node && row.clientWidth > 0) state.left = row.scrollLeft;
+  }, { passive: true });
+  const main = root.querySelector(".ps-main--duel");
+  if (main) placeNextStrip(main);
+}
+
+/**
+ * Espera a leitura do feed desta conta que está a caminho: a que a faixa
+ * pediu, a que a capa já tinha pedido, ou a que a capa pediu por cima (a
+ * leitura mais nova vale, e a anterior é descartada pela parte social). Volta
+ * com o feed lido, ou sem leitura nenhuma a caminho. Nunca falha.
+ */
+async function settleHomeFeed(account) {
+  for (;;) {
+    if (social.homeFeed(account).loaded) return;
+    const reading = social.homeFeedPending(account);
+    if (!reading) return;
+    try {
+      await reading;
+    } catch {
+      return;
+    }
+  }
+}
+
+/**
+ * Calcula a lista desta abertura da pesquisa (`state`). Com o feed desta
+ * conta já lido nesta visita, na hora. Com uma leitura dele a caminho (de uma
+ * abertura anterior, ou da capa), espera por ela, sem pedir outra. Sem
+ * leitura nenhuma, a página pede uma vez, sem travar o duelo; a leitura que
+ * falhou não é pedida de novo pela faixa, e ficam só as pesquisas do site.
+ * Enquanto espera, a faixa só guarda o lugar.
+ */
+function startNextStrip(state) {
+  const account = identity;
+  const ready = () => nextStripSafely(() => {
+    // Só a abertura que pediu enche a faixa: a volta atrasada de uma abertura
+    // anterior (outra pesquisa, ou esta mesma, reaberta) não mexe na de agora.
+    if (nextStrip !== state) return;
+    state.status = "ready";
+    state.list = nextList(social.homeFeed(account).items);
+    fillNextStrip();
+  });
+  if (social.homeFeed(account).loaded) {
+    ready();
+    return;
+  }
+  if (!social.homeFeedPending(account)) {
+    if (nextFeedAsked === account) {
+      ready();
+      return;
+    }
+    nextFeedAsked = account;
+    social.loadHomeFeed(account);
+  }
+  state.status = "loading";
+  state.node = nextNode();
+  state.node.setAttribute("data-pending", "");
+  settleHomeFeed(account).then(ready, ready);
+}
+
+/**
+ * A faixa na tela do duelo que acabou de ser desenhado. Só para quem entrou
+ * com Google; `locked` diz que ela não aceita toque neste duelo.
+ */
+function mountNextStrip(locked) {
+  const main = root.querySelector(".ps-main--duel");
+  if (!main || !identity || !signedIn()) return;
+  const key = `${surveyId}:${identity}`;
+  if (nextStrip.key !== key) {
+    dropNextStrip();
+    nextStrip = { ...noNextStrip(), key };
+  }
+  nextStrip.locked = locked;
+  if (!nextStrip.status) startNextStrip(nextStrip);
+  // A lista chegou vazia com o lugar guardado: o lugar sai agora, com o duelo
+  // novo, e não no meio do anterior.
+  if (nextStrip.status === "ready" && !nextStrip.list.length && nextStrip.node) {
+    nextStrip.node.remove();
+    nextStrip.node = null;
+  }
+  placeNextStrip(main);
+}
+
+/**
+ * O toque numa sugestão. O link segue o caminho de sempre (a troca de visão,
+ * que guarda no aparelho o que foi decidido neste lote e o tempo dos duelos,
+ * como na folha "Trocar"). Aqui a página só manda o toque ao servidor, sem
+ * esperar: o envio que falha ou demora não atrasa nem impede a troca, e não
+ * mostra aviso. Com a faixa parada, ou com o lote já todo decidido e a
+ * caminho do envio, o toque não leva a lugar nenhum. Só o toque simples, que
+ * troca de pesquisa nesta aba, é mandado: com tecla de abrir em outra aba ou
+ * janela, o link segue sozinho e nada é enviado.
+ */
+function tapNext(link, event) {
+  if (nextStrip.locked || view !== "play" || !isDuelProgress(progress) || duelView(progress).complete) {
+    event.preventDefault();
+    return;
+  }
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const shownIds = nextStrip.list.map((item) => item.id);
+  const position = shownIds.indexOf(link.dataset.next);
+  if (position < 0) return;
+  try {
+    sendSuggestionTap(identity, { fromSurveyId: surveyId, toSurveyId: shownIds[position], shownIds, position });
+  } catch {
+    // O toque não foi mandado; a troca de pesquisa segue.
+  }
+}
+
 // Trocar de pesquisa (ICM 83, #367): uma folha com as outras pesquisas
 // abertas do site, as do mesmo assunto primeiro. O toque numa delas é um
 // link de sempre (`./?p=`); o que a pessoa já decidiu neste lote fica
-// guardado no aparelho, como em qualquer saída da tela de voto.
-
-const subjectFamily = (text) => String(text || "").trim().split(/\s+/)[0].toLowerCase();
+// guardado no aparelho, como em qualquer saída da tela de voto. A família do
+// assunto (`subjectFamily`) é a mesma regra que ordena a faixa "A seguir".
 
 function switchMarkup() {
   const now = new Date();
@@ -1430,6 +1724,8 @@ function armGrid() {
       const target = root.querySelector("#ps-notice");
       target.innerHTML = notice;
       target.hidden = false;
+      // O aviso ocupa altura: a faixa "A seguir" confere se ainda cabe.
+      fitNextStrip();
     },
   );
 }
@@ -1596,6 +1892,9 @@ function identityChanged() {
   busy = false;
   uncertain = false;
   window.clearTimeout(advanceTimer);
+  // A faixa "A seguir" era da conta de antes, e as fotos de capa dela também.
+  dropNextStrip();
+  social.releasePhotos();
   identity = "";
   progress = null;
   response = null;
@@ -2811,6 +3110,12 @@ root.addEventListener("keydown", (event) => {
 
 root.addEventListener("click", (event) => {
   if (social.handleClick(event)) return;
+  // O toque numa sugestão da faixa "A seguir": o link segue o caminho dele.
+  const next = event.target.closest("a[data-next]");
+  if (next) {
+    tapNext(next, event);
+    return;
+  }
   const card = event.target.closest("button[data-card]");
   if (card) {
     choose(card.dataset.card, card);
@@ -2968,8 +3273,11 @@ for (const name of ["online", "offline"]) {
   window.addEventListener(name, () => {
     const target = root.querySelector("#ps-offline");
     if (target) target.hidden = navigator.onLine !== false;
+    fitNextStrip();
   });
 }
+// A janela mudou de tamanho: a faixa "A seguir" confere de novo se cabe.
+window.addEventListener("resize", fitNextStrip);
 
 // Navegação sem recarregar (ICM 77, #356, decisão 0009) ---------------------
 
@@ -2999,6 +3307,7 @@ function resetSurveyState() {
   lotClock.load(null);
   clockDuel = -1;
   duelWhy = [];
+  dropNextStrip();
   identity = "";
   survey = null;
   progress = null;

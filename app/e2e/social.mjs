@@ -6,10 +6,14 @@
 // reduzidas no aparelho e enviadas uma a uma), a pesquisa criada jogada pelo
 // mesmo fluxo de voto com as fotos pelo Blob, os insights de quem criou (com o
 // aviso de menos de 5 pessoas), Atividade com os pedidos, denunciar e apagar.
-// Tudo cabe em 360×640 sem rolar para o lado. A simulação segue as regras de
-// back/src/social-store.js e usa as regras compartilhadas de shared/.
+// Tudo cabe em 360×640 sem rolar para o lado. No duelo de uma pesquisa criada,
+// a faixa "A seguir" (ICM 87, #375) com o feed da pessoa e o toque que ela
+// manda. A simulação segue as regras de back/src/social-store.js e usa as
+// regras compartilhadas de shared/.
+// `POLIMATCH_E2E_SHOTS=<pasta>` grava as capturas da faixa "A seguir".
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { chromium, webkit } from "playwright";
 import {
@@ -33,12 +37,15 @@ import {
   insightsSummary,
   normalizeSearch,
   validateCreatedSurvey,
+  validateSuggestionTap,
 } from "../../shared/social.js";
 
 const browserName = process.env.POLIMATCH_E2E_BROWSER || "chromium";
 const appUrl = process.env.POLIMATCH_E2E_URL || "http://127.0.0.1:4173/";
 const browserType = { chromium, webkit }[browserName];
 if (!browserType) throw new Error(`Navegador não suportado: ${browserName}`);
+const shotsDir = process.env.POLIMATCH_E2E_SHOTS || "";
+if (shotsDir) mkdirSync(shotsDir, { recursive: true });
 
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const sessionKey = (letter) => `pms_${letter.repeat(43)}`;
@@ -132,6 +139,8 @@ function createServer() {
     extraPeople: new Map(),
     // Segura os envios de foto até `release()`.
     holdUpload: null,
+    // Os toques em sugestão da faixa "A seguir" gravados (ICM 87): { by, fromSurveyId, … }.
+    taps: [],
     calls(method, pattern) {
       return server.requests.filter((request) => request.method === method && pattern.test(request.pathname));
     },
@@ -409,6 +418,18 @@ function createServer() {
         .map((item) => (item.kind === "following" ? { kind: item.kind, survey: (({ responses24h: _ignored, ...rest }) => rest)(item.survey) } : item));
       return send(200, { items, nextCursor: null });
     }
+    if (pathname === "/api/social/suggestion-taps" && method === "POST") {
+      // Como no servidor: o corpo conferido pela regra compartilhada, e as duas
+      // pontas existem (pesquisa do site ou criada, em qualquer estado). Só grava.
+      const invalid = (reason) => send(400, { error: "toque em sugestão inválido", code: "SOCIAL_SUGGESTION_INVALID", reason });
+      const checked = validateSuggestionTap(body);
+      if (!checked.ok) return invalid(checked.reason);
+      const exists = (id) => PHOTO_SURVEYS.some((survey) => survey.id === id) || server.surveys.has(id);
+      if (!exists(checked.value.fromSurveyId)) return invalid("from");
+      if (!exists(checked.value.toSurveyId)) return invalid("to");
+      server.taps.push({ by: me, ...checked.value });
+      return send(200, { ok: true });
+    }
     if (pathname === "/api/social/activity" && method === "GET") {
       const items = server.activity.get(me) || [];
       const before = url.searchParams.get("before");
@@ -468,6 +489,13 @@ const tabs = (page) => page.locator("nav.pm-tabbar a").evaluateAll((links) => li
 const currentTab = async (page) => (await tabs(page)).find((tab) => tab.current === "page")?.text || "";
 const noSideScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const profileReady = (page) => page.locator(".sp-profile-head").waitFor();
+/** Grava uma captura da tela, quando pedida (só no Chromium). */
+const shot = async (page, name) => {
+  if (!shotsDir || browserName !== "chromium") return;
+  // As fotos aparecem com uma transição curta: a captura espera ela acabar.
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: `${shotsDir}/${name}.png` });
+};
 /** As imagens das fotos sociais na tela, já com o endereço do Blob. */
 const blobImages = (page, selector = "img[data-photo]") => page.locator(selector).evaluateAll((images) => images.map((image) => image.getAttribute("src") || ""));
 async function photosLoaded(page, selector = "img[data-photo]") {
@@ -694,6 +722,139 @@ try {
         return kept;
       }, [...new Set(blobs)]);
       assert.deepEqual(alive, [], `${midVote ? "no voto" : "na entrada"}: as fotos foram soltas`);
+    }
+  });
+
+  await scenario("faixa A seguir numa pesquisa criada: o feed da pessoa embaixo do duelo, sem a pesquisa da tela; o toque troca de pesquisa sem recarregar e manda os ids; título comprido não faz a tela rolar", async () => {
+    // Um título no limite de 80 letras, todo em maiúsculas: quatro linhas ou mais em 360 px.
+    const LONG_TITLE = "QUAL DESTAS OITO CAPAS DE CADERNO VOCÊ LEVARIA PARA A ESCOLA DURANTE O ANO TODO?";
+    assert.equal([...LONG_TITLE].length, 80);
+    const feedReads = (server) => server.calls("GET", /^\/api\/feed$/).length;
+    const tapCalls = (server) => server.calls("POST", /^\/api\/social\/suggestion-taps$/);
+    // Onde ficam as fotos do duelo, a barra, a faixa e o rodapé de abas.
+    const layoutOf = (page) => page.evaluate(() => {
+      const box = (element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+      };
+      const strip = document.querySelector("nav.ps-next");
+      return {
+        cards: [...document.querySelectorAll(".ps-grid--duel button[data-card]")].map(box),
+        actions: box(document.querySelector(".ps-actions")),
+        strip: strip ? { ...box(strip), hidden: strip.hidden } : null,
+        floor: document.querySelector("nav.pm-tabbar").getBoundingClientRect().top,
+        fits: document.documentElement.scrollHeight <= window.innerHeight + 1 && document.documentElement.scrollWidth <= window.innerWidth,
+      };
+    });
+    const startDuel = async (page) => {
+      await page.locator("#ps-action:not([disabled])").waitFor({ timeout: 15000 });
+      assert.equal(await page.locator("nav.ps-next").count(), 0, "na entrada da pesquisa não há faixa");
+      await page.locator("#ps-action").click();
+      await waitStepEnd(page, "Duelo 1 de 4");
+      await page.locator('.ps-grid[data-ready="true"]').waitFor();
+      await page.locator("nav.ps-next a[data-next]").first().waitFor({ state: "attached", timeout: 15000 });
+      // A faixa que não coube fica fora da tela, e a página não pede as capas dela.
+      if (await page.locator("nav.ps-next").evaluate((node) => node.hidden)) {
+        await page.waitForTimeout(300);
+        assert.deepEqual(await blobImages(page, "nav.ps-next img[data-photo]"), ["", ""], "fora da tela, as capas não são pedidas");
+        return;
+      }
+      // As miniaturas: a foto de capa das criadas, pelo Blob, e uma carta das do site.
+      await photosLoaded(page, "nav.ps-next img[data-photo]");
+      await page.waitForFunction(() => [...document.querySelectorAll("nav.ps-next img")].every((image) => image.complete && image.naturalWidth > 0), null, { timeout: 15000 });
+    };
+    for (const [width, height, name] of [[360, 640, "22-faixa-pesquisa-criada-360x640"], [390, 844, "23-faixa-pesquisa-criada-390x844"]]) {
+      const label = `${width}×${height}`;
+      const { server, bia, anaSurvey } = world();
+      server.follow(BIA, ANA);
+      const longSurvey = server.seedSurvey(ANA, LONG_TITLE, 8, { minutesAgo: 20 });
+      const dudaSurvey = server.seedSurvey(DUDA, "Qual destes cadernos?", 8, { minutesAgo: 10 });
+      const page = await open(await newContext(server, { key: bia, width, height }));
+      await waitStep(page, "Pesquisas");
+      await page.evaluate(() => { window.__mesmaPagina = true; });
+      const atHome = feedReads(server);
+      assert.equal(atHome, 1, "a capa lê o feed uma vez");
+      // O que o feed traz, na ordem do servidor, sem a pesquisa que vai para a
+      // tela; depois, as pesquisas abertas do site que o feed não trouxe.
+      const feed = await page.evaluate(async (key) => (await fetch("/api/feed", { headers: { Authorization: `Bearer ${key}` } })).json(), bia);
+      const expected = [];
+      for (const item of feed.items) {
+        const id = item.kind === "sponsored" ? item.survey.surveyId : item.survey?.id;
+        if (id && id !== anaSurvey.id && !expected.includes(id)) expected.push(id);
+      }
+      assert.equal(expected.length, 3, "o feed traz duas pesquisas criadas e uma do site");
+      for (const survey of PHOTO_SURVEYS) if (!expected.includes(survey.id)) expected.push(survey.id);
+      expected.length = 6;
+      assert.ok(expected.includes(longSurvey.id) && expected.includes(dudaSurvey.id), "o feed traz as outras pesquisas criadas");
+      const createdIds = [longSurvey.id, dudaSurvey.id];
+      await page.locator(`.sp-post[data-created="${anaSurvey.id}"] .sp-post-go`).click();
+      await page.waitForURL(at(`./?c=${anaSurvey.id}`));
+      await startDuel(page);
+      const nav = page.locator("nav.ps-next");
+      assert.equal(await nav.getAttribute("aria-label"), "Próximas pesquisas");
+      const ids = await nav.locator("a[data-next]").evaluateAll((links) => links.map((link) => link.dataset.next));
+      assert.deepEqual(ids, expected, `${label}: o feed da pessoa, na ordem do servidor, sem a pesquisa da tela, e depois as do site`);
+      assert.deepEqual(await nav.locator("a[data-next]").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), expected.map((id) => (createdIds.includes(id) ? `./?c=${id}` : `./?p=${id}`)));
+      assert.deepEqual(await nav.locator("img[data-photo]").evaluateAll((images) => images.map((image) => image.dataset.photo).sort()), [longSurvey.photoIds[0], dudaSurvey.photoIds[0]].sort(), "a miniatura da criada é a foto de capa");
+      assert.equal(await nav.getByRole("link", { name: LONG_TITLE, exact: true }).count(), 1, "o link diz o título inteiro");
+      assert.equal(feedReads(server), atHome + 1, "o duelo usa o feed lido na capa (a leitura a mais é a deste roteiro)");
+      const layout = await layoutOf(page);
+      assert.equal(layout.fits, true, `${label}: o duelo com a faixa não rola`);
+      assert.equal(layout.strip.hidden, false);
+      assert.ok(layout.strip.top >= layout.actions.bottom - 0.5 && layout.strip.bottom <= layout.floor + 0.5, `${label}: a faixa inteira, entre a barra de botões e a barra de abas`);
+      await shot(page, name);
+      // Sem a faixa, as fotos têm o mesmo tamanho.
+      await nav.evaluate((node) => { node.hidden = true; });
+      const bare = await layoutOf(page);
+      await nav.evaluate((node) => { node.hidden = false; });
+      assert.ok(Math.abs(bare.cards[0].width - layout.cards[0].width) < 0.5 && Math.abs(bare.cards[0].height - layout.cards[0].height) < 0.5, `${label}: fotos de ${layout.cards[0].width}×${layout.cards[0].height} com a faixa e ${bare.cards[0].width}×${bare.cards[0].height} sem`);
+      // O toque numa pesquisa criada: troca sem recarregar e manda o toque.
+      const position = ids.indexOf(dudaSurvey.id);
+      await nav.locator(`a[data-next="${dudaSurvey.id}"]`).click();
+      await page.waitForURL(at(`./?c=${dudaSurvey.id}`));
+      await page.locator("#ps-action:not([disabled])").waitFor({ timeout: 15000 });
+      assert.equal(await page.locator("#ps-title").innerText(), "Qual destes cadernos?");
+      assert.equal(await page.evaluate(() => window.__mesmaPagina), true, "a troca é na mesma página");
+      for (let attempt = 0; attempt < 100 && server.taps.length < 1; attempt += 1) await page.waitForTimeout(50);
+      assert.equal(tapCalls(server).length, 1, "um toque mandado");
+      assert.deepEqual(tapCalls(server)[0].body, { fromSurveyId: anaSurvey.id, toSurveyId: dudaSurvey.id, shownIds: ids, position });
+      assert.deepEqual(server.taps, [{ by: BIA, fromSurveyId: anaSurvey.id, toSurveyId: dudaSurvey.id, shownIds: ids, position }], "o servidor aceita os ids das pesquisas criadas");
+      assert.equal(server.calls("POST", /\/response$/).length, 0, "o toque não grava resposta");
+      // Título comprido: a tela do duelo não rola por causa da faixa, e as
+      // fotos não encolhem. A faixa só usa o espaço que sobra: em 390×844
+      // sobra, e ela fica; em 360×640 o título toma quase toda a sobra, e a
+      // página decide pela conta (sai, e sai de novo se voltar sem caber).
+      await go(page, `./?c=${longSurvey.id}`);
+      await startDuel(page);
+      const tall = await layoutOf(page);
+      assert.equal(tall.fits, true, `${label}: com título comprido, a tela do duelo não rola`);
+      // A conta da página, refeita aqui: a altura da moldura, e a da tela do duelo com a faixa.
+      const fit = await page.evaluate(() => {
+        const frame = document.querySelector(".ps-shell");
+        const node = document.querySelector("nav.ps-next");
+        const room = Number.parseFloat(getComputedStyle(frame).minHeight);
+        const hidden = node.hidden;
+        frame.style.minHeight = "0";
+        node.hidden = false;
+        const full = frame.getBoundingClientRect().height;
+        node.hidden = hidden;
+        frame.style.minHeight = "";
+        return { room, full, fits: full <= room + 0.5 };
+      });
+      assert.equal(tall.strip.hidden, !fit.fits, `${label}: a faixa fica se, e só se, cabe (${fit.full} px em ${fit.room})`);
+      if (height >= 800) assert.equal(tall.strip.hidden, false, `${label}: a faixa fica (${fit.full} px em ${fit.room})`);
+      if (tall.strip.hidden) {
+        assert.ok(Math.abs(tall.actions.bottom - tall.floor) < 1, `${label}: sem a faixa, a barra de botões fica no pé da tela`);
+        await page.locator("nav.ps-next").evaluate((node) => { node.hidden = false; });
+        assert.equal((await layoutOf(page)).fits, false, `${label}: a faixa não cabia mesmo`);
+        await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+        const again = await layoutOf(page);
+        assert.deepEqual([again.strip.hidden, again.fits], [true, true], `${label}: a página confere de novo quando a janela muda`);
+      } else {
+        assert.ok(tall.strip.bottom <= tall.floor + 0.5 && tall.strip.top >= tall.actions.bottom - 0.5, `${label}: a faixa inteira, embaixo da barra`);
+      }
+      console.log(`  ${label}, título comprido: faixa ${tall.strip.hidden ? "fora da tela" : "na tela"} (${fit.full} px em ${fit.room})`);
+      assert.ok(Math.abs(tall.cards[0].width - layout.cards[0].width) < 0.5 && Math.abs(tall.cards[0].height - layout.cards[0].height) < 0.5, `${label}: as fotos seguem do mesmo tamanho`);
     }
   });
 
