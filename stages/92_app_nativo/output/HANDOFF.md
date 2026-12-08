@@ -2,7 +2,7 @@
 
 ## Status
 
-- Estado: `pronto para gate`
+- Estado: `pronto para gate` (mesclado e com a API publicada; a issue fica aberta até o Stefan ver as capturas)
 - Issue: #386
 - Branch: `icm-92-casca-nativa` (base `main` em `25044e5`)
 - PR: #387 — https://github.com/stefancabral-oss/polimatch/pull/387
@@ -11,6 +11,26 @@
 
 Nada foi mesclado nem publicado. Nenhuma conta foi criada, nenhum segredo ou
 variável do repositório mudou, e o painel do Dokploy não foi aberto.
+
+## Depois do merge (08/12/2026)
+
+- PR #387 mesclado por squash: `main` em `4341e63`, pela autorização
+  permanente de 03/12/2026 (CI verde, mescla, publica).
+- Publicada só a API (`4341e63`, "1. Done" no Dokploy). O app web não mudou
+  e não foi publicado de novo: `version.json` do site seguiu com o mesmo
+  `builtAt` (`2026-12-08T03:22:13.109Z`) de antes.
+- Conferência por GET em `https://api.polimatch.com.br/api/health` com o
+  cabeçalho `Origin`: `capacitor://localhost` e `https://localhost`
+  respondem 200 com `Access-Control-Allow-Origin` igual à origem;
+  `https://localhost:8443` e `http://localhost` respondem 403;
+  `https://polimatch.com.br` segue com 200.
+- Execução do CI na `main` (run `48123865940`, push de `4341e63`): todos os
+  trabalhos verdes, `native-apps / ios` e `native-apps / android` incluídos.
+  As duas capturas (iPhone 17 Pro no simulador e emulador Android) mostram a
+  capa com dados: "Começar", a lista "Mais pesquisas" e "Em quem você confia
+  mais?" como "Encerrada". Critérios de aceite 5 e 6 atendidos.
+- Falta: o Stefan ver as capturas (e, se tiver Android, o APK de teste);
+  depois disso, o fechamento da issue #386 com o sim dele.
 
 ## Entregue
 
