@@ -6,8 +6,9 @@
   critério de engajamento, e fica para ele rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 90] #382
-- Estado: em 05/12/2026, em PR. Merge e publicação seguem a
-  autorização permanente de 03/12/2026 (CI verde, mescla, publica).
+- Estado: mesclada e publicada em 05/12/2026 (PR #384, `main` em
+  `5187ec1`); testada pelo Stefan no celular em 07/12/2026, quando a
+  issue #382 foi fechada com o sim dele.
 - Vale no modo protótipo da [decisão 0010](0010-prototipo-social-como-instagram.md).
 
 ## Contexto

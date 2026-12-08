@@ -117,6 +117,7 @@ import {
   drawCards,
   drawDuels,
   duelGroups,
+  photoSurveyStatus,
   duelReasons,
   personalRanking,
   photoSurveyById,
@@ -141,8 +142,11 @@ if (!browserType) throw new Error(`Navegador não suportado: ${browserName}`);
 const shotsDir = process.env.POLIMATCH_E2E_SHOTS || "";
 if (shotsDir) mkdirSync(shotsDir, { recursive: true });
 
-const SURVEY = PHOTO_SURVEYS[0];
-const SECOND = PHOTO_SURVEYS[1];
+// Só as pesquisas abertas entram na folha "Trocar", na faixa "A seguir" e na
+// mistura; uma pesquisa do site com data de fim passada sai delas (ICM 82).
+const OPEN_SURVEYS = PHOTO_SURVEYS.filter((survey) => photoSurveyStatus(survey, new Date()) === "open");
+const SURVEY = OPEN_SURVEYS[0];
+const SECOND = OPEN_SURVEYS[1];
 const urlOf = (survey) => new URL(`?p=${survey.id}`, appUrl).href;
 const IDENTITY_KEY = "polimatch:v3:recovery-key";
 const MIX_KEY = "polimatch:votacao-misturada";
@@ -157,7 +161,7 @@ const COVER_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAOCAIAAACZwRr8AAAAG
 // pesquisas, as do mesmo assunto primeiro.
 const familyOf = (survey) => survey.subject.split(" ")[0].toLowerCase();
 const othersOf = (current) => {
-  const others = PHOTO_SURVEYS.filter((survey) => survey.id !== current.id);
+  const others = OPEN_SURVEYS.filter((survey) => survey.id !== current.id);
   return [...others.filter((survey) => familyOf(survey) === familyOf(current)), ...others.filter((survey) => familyOf(survey) !== familyOf(current))];
 };
 
@@ -1006,7 +1010,7 @@ try {
     const sheet = page.locator("dialog.ps-switch[open]");
     await sheet.waitFor();
     assert.equal(await sheet.locator("#ps-switch-title").innerText(), "Trocar de pesquisa");
-    const others = PHOTO_SURVEYS.filter((survey) => survey.id !== SURVEY.id);
+    const others = OPEN_SURVEYS.filter((survey) => survey.id !== SURVEY.id);
     const family = (survey) => survey.subject.split(" ")[0];
     const expected = [...others.filter((survey) => family(survey) === family(SURVEY)), ...others.filter((survey) => family(survey) !== family(SURVEY))];
     assert.deepEqual(await sheet.locator("a.ps-survey").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), expected.map((survey) => `./?p=${survey.id}`), "as do mesmo assunto primeiro");

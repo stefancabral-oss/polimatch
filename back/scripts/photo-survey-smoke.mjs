@@ -16,7 +16,10 @@ const connection = requireDisposableDatabase();
 // a pesquisa própria dele, no fim.
 const legacy = (survey) => Object.freeze({ ...survey, groupSize: 4 });
 const SURVEY = legacy(PHOTO_SURVEYS[0]);
-const SECOND = legacy(PHOTO_SURVEYS[1]);
+// A segunda de política fecha no ar em 08/12/2026 (ICM 82, #362). Aqui ela
+// prova a segunda pergunta sobre as mesmas cartas, então a cópia fica sem
+// data de fim; o fechamento tem os cenários próprios das janelas abaixo.
+const SECOND = legacy({ ...PHOTO_SURVEYS[1], closesAt: null });
 const CELEBRITIES = legacy(PHOTO_SURVEYS.find((survey) => survey.id === "famosos-01"));
 const CLOTHES = legacy(PHOTO_SURVEYS.find((survey) => survey.id === "roupas-demo-01"));
 const DUEL = Object.freeze({ ...PHOTO_SURVEYS[0], id: "smoke-duelo" });

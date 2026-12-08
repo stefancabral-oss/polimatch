@@ -108,6 +108,9 @@ export const PHOTO_SURVEYS = Object.freeze([
   }),
   // Segunda pergunta sobre as mesmas cartas (ICM 70, #334). Sorteio e resposta
   // são por pesquisa: responder uma não responde a outra.
+  // Encerrada à meia-noite de 08/12/2026 em Brasília, a pedido do Stefan em
+  // 07/12/2026, para o resultado geral (ICM 82, #362) aparecer no ar. Fechada,
+  // ela sai das listas de pesquisas abertas e mostra o resultado final.
   definePhotoSurvey({
     id: "politica-2026-02",
     subject: "Política",
@@ -116,6 +119,7 @@ export const PHOTO_SURVEYS = Object.freeze([
     drawSize: 16,
     groupSize: DUEL_GROUP_SIZE,
     people: true,
+    closesAt: "2026-12-08T03:00:00.000Z",
   }),
   // Famosos e influenciadores (ICM 74, #348). Vem depois das de política e
   // antes da de roupas na ordem da capa.

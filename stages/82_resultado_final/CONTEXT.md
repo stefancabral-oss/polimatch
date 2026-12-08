@@ -46,3 +46,12 @@ nunca mostra a escolha de uma pessoa a outra.
 
 Merge e publicação pedem o sim do Stefan. Publicar a API antes do app: o app
 lê `status` e `overall` da rota de resultado.
+
+## Depois da publicação
+
+Em 07/12/2026, o Stefan pediu para pôr data de fim numa pesquisa do site, para
+ver o resultado geral no ar, e escolheu `politica-2026-02` ("Em quem você
+confia mais?"). Ela fecha em 08/12/2026 à 0h de Brasília
+(`2026-12-08T03:00:00.000Z`). O item "Pôr `closesAt` numa pesquisa do site em
+produção" deixa de estar fora de escopo, por pedido dele. A issue #362 fica
+aberta até ele ver o resultado geral no celular.

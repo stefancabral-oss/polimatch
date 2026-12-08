@@ -15,7 +15,11 @@ import { requireDisposableDatabase } from "../test-support/disposable-db.js";
 // integração. O store é criado como o servidor cria.
 const connection = requireDisposableDatabase();
 
-const [POLITICS, POLITICS_TWO, CELEBRITIES, CLOTHES] = PHOTO_SURVEYS;
+// A segunda de política fecha no ar em 08/12/2026 (ICM 82, #362), e este
+// smoke roda num dia de 2035 respondendo as pesquisas do site: usa cópias
+// sem data de fim. O fechamento tem cenário próprio no smoke das pesquisas.
+const SURVEYS = PHOTO_SURVEYS.map((survey) => Object.freeze({ ...survey, closesAt: null }));
+const [POLITICS, POLITICS_TWO, CELEBRITIES, CLOTHES] = SURVEYS;
 const SECRET = "segredo-do-smoke-do-perfil-com-mais-de-32-caracteres";
 // O código do IBGE de um município de SP: o cadastro pede a cidade (ICM 88, #377).
 const SP_CITY = 3550308;
@@ -26,7 +30,7 @@ let now = DAY;
 const options = {
   candidateRegistry: createApprovedTestRegistry(CATALOG.map((person) => person.id)),
   clock: () => now,
-  photoSurveys: PHOTO_SURVEYS,
+  photoSurveys: SURVEYS,
 };
 const store = createTopicStore(connection, options);
 const audit = new pg.Pool({ connectionString: connection });
