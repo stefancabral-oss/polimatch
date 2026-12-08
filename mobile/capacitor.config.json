@@ -1,0 +1,12 @@
+{
+  "appId": "br.com.polimatch.app",
+  "appName": "PoliMatch",
+  "webDir": "../app/dist",
+  "backgroundColor": "#ffffff",
+  "ios": {
+    "backgroundColor": "#ffffff"
+  },
+  "android": {
+    "backgroundColor": "#ffffff"
+  }
+}
