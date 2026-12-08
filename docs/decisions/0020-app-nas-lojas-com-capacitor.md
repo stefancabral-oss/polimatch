@@ -6,7 +6,8 @@
   agente, pelo critério de engajamento, e fica para ele rever.
 - Registrado por: agente (Claude)
 - Issue: [ICM 92] #386
-- Estado: em construção, sem merge e sem publicação.
+- Estado: mesclada em 08/12/2026 (PR #387, `main` em `4341e63`); só a API
+  foi publicada, porque o app web não mudou. Nada foi para as lojas.
 - Vale no modo protótipo da [decisão 0010](0010-prototipo-social-como-instagram.md).
 
 ## Contexto
@@ -60,6 +61,8 @@ completo nem o Android Studio.
 
 ## O que depende do Stefan
 
+- Em 08/12/2026 ele respondeu que as contas das lojas ficam em nome de uma
+  empresa.
 - Conta de desenvolvedor da Apple (US$ 99 por ano) e conta do Google Play
   Console (US$ 25, uma vez), em nome dele ou da empresa dele. Conta de
   empresa pede número D-U-N-S; no Google Play, conta pessoal criada depois de
