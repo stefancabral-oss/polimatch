@@ -1,0 +1,206 @@
+name: Native Apps
+
+# Chamado por ci.yml (pull_request filtrado por caminho, push para main sem filtro);
+# workflow_dispatch continua disponível para execução manual.
+#
+# ICM 92 (#386, decisão 0020): compila os apps de iPhone e Android, que levam
+# dentro o mesmo app web de app/, abre cada um num simulador e guarda a
+# captura da tela. Sem assinatura e sem segredo: o app no simulador lê as
+# rotas públicas da API no ar como qualquer visitante, sem entrar em conta.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: ios
+    # macos-26 traz o Xcode 26, que o Capacitor 8 pede.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            mobile/package-lock.json
+
+      - name: Install app and mobile
+        run: |
+          npm ci --prefix app
+          npm ci --prefix mobile
+
+      - name: Build the web app for the native apps (API of the live site, no Google client)
+        env:
+          POLIMATCH_REQUIRE_RELEASE: '1'
+        run: |
+          npm run web --prefix mobile
+          test "$(jq -r .sha app/dist/version.json)" = "$GITHUB_SHA"
+          grep -rqF "https://api.polimatch.com.br" app/dist/assets
+          if grep -rqF "apps.googleusercontent.com" app/dist; then
+            echo "::error::o app nativo não leva o cliente Google do site (estágio 93)"
+            exit 1
+          fi
+
+      - name: Copy the web app into the iOS project
+        working-directory: mobile
+        run: npx cap sync ios
+
+      - name: Pick and start an iPhone simulator
+        run: |
+          xcodebuild -version
+          udid="$(xcrun simctl list devices available -j | jq -r '
+            .devices | to_entries
+            | map(select(.key | test("SimRuntime\\.iOS-")))
+            | sort_by(.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber))
+            | reverse
+            | map(.value[] | select(.isAvailable == true and (.name | startswith("iPhone"))))
+            | (first // empty) | .udid')"
+          if [ -z "$udid" ]; then
+            runtime="$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.identifier | test("SimRuntime\\.iOS-"))] | last | .identifier')"
+            devicetype="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPhone")] | last | .identifier')"
+            udid="$(xcrun simctl create "PoliMatch iPhone" "$devicetype" "$runtime")"
+          fi
+          xcrun simctl list devices | grep "$udid"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          # Liga enquanto o app compila; o script de captura espera o fim.
+          xcrun simctl boot "$udid" || true
+
+      - name: Build the iPhone app for the simulator, without signing
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+          test -d "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphonesimulator/App.app"
+
+      - name: Open the app in the simulator and take the screenshot
+        timeout-minutes: 20
+        run: >-
+          bash mobile/scripts/ci/ios-screenshot.sh "$SIMULATOR_UDID"
+          "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphonesimulator/App.app"
+          "$RUNNER_TEMP/native-shots"
+
+      - name: Upload the iPhone screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: polimatch-ios-screenshot
+          path: ${{ runner.temp }}/native-shots/
+          if-no-files-found: warn
+          retention-days: 30
+
+  android:
+    name: android
+    # Versão fixa, como no ui-interaction-smoke.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            mobile/package-lock.json
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install app and mobile
+        run: |
+          npm ci --prefix app
+          npm ci --prefix mobile
+
+      - name: Test the native project contracts
+        run: npm test --prefix mobile
+
+      - name: Build the web app for the native apps (API of the live site, no Google client)
+        env:
+          POLIMATCH_REQUIRE_RELEASE: '1'
+        run: |
+          npm run web --prefix mobile
+          test "$(jq -r .sha app/dist/version.json)" = "$GITHUB_SHA"
+          grep -rqF "https://api.polimatch.com.br" app/dist/assets
+          if grep -rqF "apps.googleusercontent.com" app/dist; then
+            echo "::error::o app nativo não leva o cliente Google do site (estágio 93)"
+            exit 1
+          fi
+
+      - name: Copy the web app into the Android project
+        working-directory: mobile
+        run: npx cap sync android
+
+      - name: Build the test APK
+        working-directory: mobile/android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload the test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: polimatch-android-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # https://github.com/ReactiveCircus/android-emulator-runner#running-hardware-accelerated-emulators-on-linux-runners
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # O emulador às vezes não liga na primeira vez; a segunda tentativa só
+      # roda se a primeira falhar.
+      - name: Open the app in the emulator and take the screenshot
+        id: emulator
+        continue-on-error: true
+        timeout-minutes: 25
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash mobile/scripts/ci/android-screenshot.sh mobile/android/app/build/outputs/apk/debug/app-debug.apk native-shots
+
+      - name: Open the app in the emulator and take the screenshot (second try)
+        if: steps.emulator.outcome == 'failure'
+        timeout-minutes: 25
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash mobile/scripts/ci/android-screenshot.sh mobile/android/app/build/outputs/apk/debug/app-debug.apk native-shots
+
+      - name: Upload the Android screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: polimatch-android-screenshot
+          path: native-shots/
+          if-no-files-found: warn
+          retention-days: 30

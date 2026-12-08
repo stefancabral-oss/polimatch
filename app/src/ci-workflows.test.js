@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
@@ -10,6 +10,7 @@ const SUITES = {
   "design-validator": "design-validator.yml",
   "ui-interaction-smoke": "ui-interaction-smoke.yml",
   "civic-planning": "civic-planning.yml",
+  "native-apps": "native-apps.yml",
 };
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
@@ -45,7 +46,7 @@ test("the path filter is pinned to a commit and only consulted for pull requests
   assert.match(changes, /uses: dorny\/paths-filter@[0-9a-f]{40} # v\d+\.\d+\.\d+/);
   assert.match(changes, /if: github\.event_name == 'pull_request'/);
   assert.match(changes, /pull-requests: read/);
-  for (const filter of ["back_shared", "design", "ui_smoke", "planning"]) {
+  for (const filter of ["back_shared", "design", "ui_smoke", "planning", "native"]) {
     assert.match(changes, new RegExp(`\\n {12}${filter}:\\n`), filter);
     assert.match(changes, new RegExp(`${filter}: \\$\\{\\{ steps\\.filter\\.outputs\\.${filter} \\}\\}`), filter);
   }
@@ -58,6 +59,51 @@ test("the path filter is pinned to a commit and only consulted for pull requests
   const backShared = `${block(changes, "\n            back_shared:\n", "\n            design:\n")}\n`;
   for (const path of ["app/src/photos.js", "app/public/portraits/**", ".dockerignore", "scripts/ops/**", ".github/workflows/ci.yml"]) {
     assert.ok(backShared.includes(`- '${path}'\n`), `back_shared: ${path}`);
+  }
+});
+
+test("the native apps suite runs when the native projects or its workflows change", () => {
+  const changes = block(ci, "\n  changes:\n", "\n  back-shared:\n");
+  assert.ok(changes.includes("\n            native:\n"), "filtro native ausente");
+  const native = changes.slice(changes.indexOf("\n            native:\n"));
+  const paths = [...native.matchAll(/\n {14}- '([^']+)'/g)].map(([, path]) => path);
+  assert.deepEqual(paths, ["mobile/**", ".github/workflows/native-apps.yml", ".github/workflows/ci.yml"]);
+  assert.doesNotMatch(block(ci, "\n  native-apps:\n", "\n\n"), /secrets:/, "the native apps build without any secret");
+});
+
+test("the native apps build both apps without signing material and keep the screenshots", () => {
+  const native = workflow("native-apps.yml");
+  assert.match(native, /\npermissions:\n {2}contents: read\n/);
+  assert.doesNotMatch(native, /secrets\.|CODE_SIGN_IDENTITY|keystore|VITE_GOOGLE_CLIENT_ID:/);
+  const ios = block(native, "\n  ios:\n", "\n  android:\n");
+  const android = native.slice(native.indexOf("\n  android:\n"));
+  assert.match(ios, /runs-on: macos-26\n/);
+  assert.match(android, /runs-on: ubuntu-24\.04\n/);
+  assert.match(android, /java-version: '21'/);
+  for (const job of [ios, android]) {
+    assert.match(job, /POLIMATCH_REQUIRE_RELEASE: '1'\n\s+run: \|\n\s+npm run web --prefix mobile\n\s+test "\$\(jq -r \.sha app\/dist\/version\.json\)" = "\$GITHUB_SHA"/);
+    assert.match(job, /timeout-minutes: \d+/);
+  }
+  assert.match(ios, /npx cap sync ios/);
+  assert.match(ios, /CODE_SIGNING_ALLOWED=NO/);
+  assert.match(ios, /name: polimatch-ios-screenshot/);
+  assert.match(android, /npx cap sync android/);
+  assert.match(android, /\.\/gradlew assembleDebug/);
+  assert.match(android, /name: polimatch-android-debug-apk/);
+  assert.match(android, /name: polimatch-android-screenshot/);
+});
+
+test("third-party actions are pinned to a commit in every workflow", () => {
+  const files = readdirSync(new URL("../../.github/workflows/", import.meta.url)).filter((name) => name.endsWith(".yml"));
+  assert.ok(files.includes("native-apps.yml"));
+  for (const file of files) {
+    for (const [, action] of workflow(file).matchAll(/\buses: (\S+)/g)) {
+      if (action.startsWith("./") || action.startsWith("actions/")) continue;
+      assert.match(action, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${file}: ${action}`);
+    }
+    for (const line of workflow(file).split("\n").filter((text) => /\buses: (?!\.\/|actions\/)/.test(text))) {
+      assert.match(line, /@[0-9a-f]{40} # v\d+\.\d+\.\d+$/, `${file}: ${line.trim()}`);
+    }
   }
 });
 
