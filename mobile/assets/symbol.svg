@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" xmlns:c2pa="http://c2pa.org/manifest">
+<g id="sym-flat">
+<defs><clipPath id="cl-flat"><rect x="26" y="30" width="74" height="140" rx="11" ry="11" transform="rotate(-9 100 108)"/><rect x="100" y="30" width="74" height="140" rx="11" ry="11" transform="rotate(9 100 108)"/></clipPath></defs>
+<rect x="26" y="30" width="74" height="140" rx="11" ry="11" fill="#0B4A3C" transform="rotate(-9 100 108)"/>
+<rect x="100" y="30" width="74" height="140" rx="11" ry="11" fill="#12866B" transform="rotate(9 100 108)"/>
+<defs><mask id="mg-flat"><rect width="200" height="200" fill="#fff"/><g fill="#000"><rect x="100" y="30" width="74" height="140" rx="11" ry="11" transform="rotate(9 100 108)"/></g></mask><mask id="mgb-flat"><rect width="200" height="200" fill="#fff"/><g fill="#000"><rect x="26" y="30" width="74" height="140" rx="11" ry="11" transform="rotate(-9 100 108)"/></g></mask></defs>
+<g fill="none" stroke="#D6B566" stroke-width="1.8"><g mask="url(#mg-flat)"><rect x="26" y="30" width="74" height="140" rx="11" ry="11" transform="rotate(-9 100 108)"/></g><g mask="url(#mgb-flat)"><rect x="100" y="30" width="74" height="140" rx="11" ry="11" transform="rotate(9 100 108)"/></g></g>
+<g clip-path="url(#cl-flat)"><path d="M 52,146 L 52,64 L 100,122 L 148,64 L 148,146" fill="none" stroke="#EDECE8" stroke-width="22" stroke-linejoin="miter" stroke-linecap="butt"/></g>
+</g>
+</svg>

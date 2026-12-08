@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { authorizedAggregatePublication } from "../test-support/aggregate-publication-fixtures.js";
-import { createHttpApp, configuredAppOrigins, isAllowedBrowserOrigin, networkPseudonym, normalizedNetworkIdentity } from "./http-app.js";
+import { NATIVE_APP_ORIGINS, createHttpApp, configuredAppOrigins, isAllowedBrowserOrigin, networkPseudonym, normalizedNetworkIdentity } from "./http-app.js";
 import { createEditorialTestRegistry } from "../test-support/editorial-fixtures.js";
 
 function fakeStore(overrides = {}) {
@@ -93,6 +93,86 @@ test("the production default allows only the canonical apex origin", () => {
   const origins = configuredAppOrigins();
   assert.deepEqual([...origins], ["https://polimatch.com.br"]);
   assert.equal(isAllowedBrowserOrigin("https://www.polimatch.com.br", origins, { production: true }), false);
+});
+
+// ICM 92 (#386): as origens padrão do Capacitor nos apps de iPhone e Android.
+const NATIVE_ORIGINS = ["capacitor://localhost", "https://localhost"];
+const STILL_DENIED_IN_PRODUCTION = [
+  "http://localhost",
+  "https://localhost:8443",
+  "https://localhost:443",
+  "https://localhost.evil.example",
+  "capacitor://evil.example",
+  "capacitor://localhost:8080",
+  "capacitor://localhost.evil.example",
+  "ionic://localhost",
+  "http://localhost:5174",
+  "http://127.0.0.1:5174",
+  "https://evil.example",
+  "https://www.polimatch.com.br",
+  "null",
+];
+
+test("native app origins are always allowed, in production and with APP_ORIGINS set", () => {
+  assert.deepEqual([...NATIVE_APP_ORIGINS], NATIVE_ORIGINS);
+  assert.ok(Object.isFrozen(NATIVE_APP_ORIGINS));
+  for (const origins of [configuredAppOrigins(), configuredAppOrigins("https://polimatch.com.br,https://staging.example")]) {
+    for (const origin of NATIVE_ORIGINS) {
+      assert.equal(isAllowedBrowserOrigin(origin, origins, { production: true }), true, origin);
+      assert.equal(isAllowedBrowserOrigin(origin, origins, { production: false }), true, origin);
+    }
+  }
+  // A lista do site continua só com o site: as origens do app não entram nela.
+  assert.deepEqual([...configuredAppOrigins()], ["https://polimatch.com.br"]);
+});
+
+test("near-native origins and every origin denied before stay denied in production", () => {
+  for (const origins of [configuredAppOrigins(), configuredAppOrigins("https://polimatch.com.br,https://staging.example")]) {
+    for (const origin of STILL_DENIED_IN_PRODUCTION) {
+      assert.equal(isAllowedBrowserOrigin(origin, origins, { production: true }), false, origin);
+    }
+  }
+  // Fora de produção as origens locais com porta continuam valendo, e as
+  // parecidas com as do app continuam recusadas.
+  const development = configuredAppOrigins();
+  assert.equal(isAllowedBrowserOrigin("http://localhost:5174", development, { production: false }), true);
+  for (const origin of ["http://localhost", "https://localhost:8443", "capacitor://evil.example", "capacitor://localhost:8080"]) {
+    assert.equal(isAllowedBrowserOrigin(origin, development, { production: false }), false, origin);
+  }
+});
+
+test("the production API answers the native apps with CORS and still refuses near-native origins", async () => {
+  let issued = 0;
+  const app = createHttpApp({
+    store: fakeStore({ createPlayer: async () => { issued += 1; return { recoveryKey: "pm2_test" }; } }),
+    googleIdentity,
+    env: { NODE_ENV: "production", VOTER_NETWORK_SECRET: "x".repeat(32), TRUST_PROXY_HOPS: "0", APP_ORIGINS: "https://polimatch.com.br,https://staging.example" },
+  });
+  await withServer(app, async (baseUrl) => {
+    for (const origin of NATIVE_ORIGINS) {
+      const preflight = await fetch(`${baseUrl}/api/player`, {
+        method: "OPTIONS",
+        headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type" },
+      });
+      assert.equal(preflight.status, 204, origin);
+      assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+      const response = await fetch(`${baseUrl}/api/player`, { method: "POST", headers: { Origin: origin } });
+      assert.equal(response.status, 201, origin);
+      assert.equal(response.headers.get("access-control-allow-origin"), origin);
+      // A sessão vai no corpo e depois no cabeçalho Authorization; a API não manda cookie.
+      assert.equal(response.headers.get("set-cookie"), null);
+      assert.equal(response.headers.get("access-control-allow-credentials"), null);
+    }
+    assert.equal(issued, NATIVE_ORIGINS.length);
+    for (const origin of ["http://localhost", "https://localhost:8443", "capacitor://evil.example", "capacitor://localhost:8080"]) {
+      const response = await fetch(`${baseUrl}/api/player`, { method: "POST", headers: { Origin: origin } });
+      const body = await response.json();
+      assert.equal(response.status, 403, origin);
+      assert.equal(body.code, "CORS_ORIGIN_DENIED", origin);
+      assert.equal(response.headers.get("access-control-allow-origin"), null, origin);
+    }
+    assert.equal(issued, NATIVE_ORIGINS.length, "an origin refused before the routes never reaches player issuance");
+  });
 });
 
 test("network pseudonyms are stable hashes and do not expose the address", () => {

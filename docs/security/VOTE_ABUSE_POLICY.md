@@ -1,6 +1,6 @@
 # Política de integridade do voto público
 
-Status: política normativa da API do PoliMatch, versão 17, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371, #373, #375, #377, #381 e #382.
+Status: política normativa da API do PoliMatch, versão 18, vinculada às issues #170, #179, #282, #324, #336, #350, #354, #358, #362, #367, #369, #371, #373, #375, #377, #381, #382 e #386.
 
 Esta política existe para que o placar público seja um painel de preferências declaradas com limites conhecidos. Ela não transforma o resultado em pesquisa eleitoral nem prova que cada jogador corresponde a uma pessoa única.
 
@@ -285,9 +285,40 @@ e nenhuma regra de voto, ponto, ordem ou feed muda.
   `nextMilestone`; superlike só dentro dos blocos de 5; e todas as
   tabelas iguais antes e depois das leituras.
 
+## App para iPhone e Android (versão 18)
+
+A versão 18 deixa os apps nativos chamarem a API ([ICM 92] #386, decisão
+0020). Os apps levam o mesmo site dentro deles, com o Capacitor, e abrem a
+página numa origem fixa do próprio aparelho. Nenhuma regra de voto, cota,
+cadastro, ponto ou ordem muda, e o banco não muda.
+
+- **As origens.** `capacitor://localhost` (iPhone) e `https://localhost`
+  (Android), as padrão do Capacitor, ficam no código da API
+  (`NATIVE_APP_ORIGINS` em `back/src/http-app.js`) e valem sempre: também
+  em produção e com `APP_ORIGINS` definida, ao lado das origens do site.
+  Trocá-las depois apagaria o que o app guardou no aparelho.
+- **Só o texto exato.** Continuam recusadas em produção, com 403
+  `CORS_ORIGIN_DENIED` antes das rotas: `http://localhost` sem porta,
+  `https://localhost` com qualquer porta, `capacitor://` com outro host ou
+  com porta, e toda origem que já era recusada.
+- **Por que isso não abre nada.** A sessão vai no cabeçalho
+  `Authorization`, não em cookie, e a API não manda cookie nem
+  `Access-Control-Allow-Credentials`. Uma página que se apresente com essas
+  origens não ganha nada que ela não tenha sem elas: chamar a API sem token
+  já era possível para qualquer cliente fora do navegador, e as cotas e as
+  exigências de token são as mesmas.
+- **Limite conhecido.** A origem não identifica o app: qualquer app de
+  aparelho, ou uma página aberta num servidor local na porta 443, pode se
+  apresentar com essas origens. Elas servem só para o navegador do aparelho
+  deixar o app ler as respostas, como a do site.
+- Os testes de unidade de `back/src/http-app.test.js` cobrem as duas
+  origens aceitas em produção, com e sem `APP_ORIGINS`, a resposta CORS com
+  a origem do app, e cada origem parecida que continua recusada.
+
 ## Origem e proxy
 
 - Navegadores só podem chamar a API a partir das origens exatas em `APP_ORIGINS`. A ausência da variável usa apenas `https://polimatch.com.br` em produção. `https://www.polimatch.com.br` fica bloqueada enquanto não for uma origem realmente servida com TLS válido.
+- As origens dos apps de iPhone e Android, `capacitor://localhost` e `https://localhost`, são aceitas sempre, também em produção e com `APP_ORIGINS` definida (versão 18). Só o texto exato vale: com outra porta, outro host ou `http://`, a origem continua recusada.
 - Origens locais de desenvolvimento só são acrescentadas fora de produção.
 - Uma requisição com cabeçalho `Origin` fora da lista é rejeitada com HTTP 403 antes de chegar às rotas, e não apenas privada de cabeçalhos CORS.
 - Requisições sem `Origin` continuam possíveis para health checks e clientes não navegador, mas passam pelas mesmas exigências de token e cotas.

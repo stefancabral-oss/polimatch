@@ -27,6 +27,7 @@ jobs:
       design: ${{ steps.filter.outputs.design }}
       ui_smoke: ${{ steps.filter.outputs.ui_smoke }}
       planning: ${{ steps.filter.outputs.planning }}
+      native: ${{ steps.filter.outputs.native }}
     steps:
       - name: Detect changed areas in the pull request
         id: filter
@@ -104,6 +105,11 @@ jobs:
               - 'stages/17_candidate_news/**'
               - '.github/workflows/civic-planning.yml'
               - '.github/workflows/ci.yml'
+            # Apps de iPhone e Android (ICM 92): compilam e abrem no simulador.
+            native:
+              - 'mobile/**'
+              - '.github/workflows/native-apps.yml'
+              - '.github/workflows/ci.yml'
 
   back-shared:
     name: back-shared
@@ -130,10 +136,16 @@ jobs:
     if: github.event_name != 'pull_request' || needs.changes.outputs.planning == 'true'
     uses: ./.github/workflows/civic-planning.yml
 
+  native-apps:
+    name: native-apps
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.native == 'true'
+    uses: ./.github/workflows/native-apps.yml
+
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, back-shared, design-validator, ui-interaction-smoke, civic-planning]
+    needs: [changes, back-shared, design-validator, ui-interaction-smoke, civic-planning, native-apps]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

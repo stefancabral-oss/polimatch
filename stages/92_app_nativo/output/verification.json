@@ -1,0 +1,128 @@
+{
+  "checkedAt": "2026-12-08",
+  "issues": [386],
+  "stage": "92_app_nativo",
+  "state": "pronto para gate",
+  "base": "main em 25044e5",
+  "branch": "icm-92-casca-nativa",
+  "pullRequest": {
+    "number": 387,
+    "url": "https://github.com/stefancabral-oss/polimatch/pull/387",
+    "title": "[ICM 92] App para iPhone e Android: a casca nativa",
+    "references": "Refs #386 (sem Closes nem Fixes)",
+    "merged": false,
+    "autoMerge": false
+  },
+  "commits": {
+    "context": "287e323 [ICM 92] Contexto do estágio e decisão 0020 (já estava na branch)",
+    "api": "57d1d83 [ICM 92] API aceita as origens dos apps de iPhone e Android",
+    "nativeShell": "caf4285 [ICM 92] Casca nativa: projetos de iPhone e Android com o Capacitor 8",
+    "ci": "477e700 [ICM 92] CI compila os apps e abre cada um no simulador",
+    "handoff": "o commit que traz este arquivo e o HANDOFF.md; só muda stages/92_app_nativo/output/"
+  },
+  "headShaWithCode": "477e7008ab3bd9776fd82e051858f3c55df857f0",
+  "local": {
+    "node": "v22.13.0",
+    "toolsMissingOnThisMachine": ["Xcode", "Android SDK", "CocoaPods"],
+    "commands": [
+      { "command": "npm test --prefix app", "result": "420/420", "exit": 0 },
+      { "command": "npm test --prefix back", "result": "451/451", "exit": 0 },
+      { "command": "npm run -s test:shared", "result": "246/246", "exit": 0 },
+      { "command": "npm test --prefix mobile", "result": "11/11", "exit": 0 },
+      { "command": "node --test back/src/http-app.test.js", "result": "31/31 (3 testes novos)", "exit": 0 },
+      { "command": "node --test app/src/ci-workflows.test.js", "result": "11/11", "exit": 0 },
+      { "command": "npm audit --omit=dev (mobile)", "result": "0 vulnerabilidades" },
+      { "command": "npm audit (mobile)", "result": "tar <=8.0.1 (alta), só ferramenta de desenvolvimento da CLI do Capacitor; não vai para o app" },
+      { "command": "npx cap add ios && npx cap add android (Capacitor 8.6.3)", "result": "projetos gerados sem Xcode e sem SDK do Android; guardados com os ajustes dos contratos 4 e 5" }
+    ]
+  },
+  "ci": {
+    "prRun": {
+      "id": 48115833846,
+      "url": "https://github.com/stefancabral-oss/polimatch/actions/runs/48115833846",
+      "event": "pull_request",
+      "headSha": "477e7008ab3bd9776fd82e051858f3c55df857f0",
+      "conclusion": "success",
+      "jobs": {
+        "changes": "success",
+        "back-shared / back-unit": "success",
+        "back-shared / shared-data": "success",
+        "back-shared / back-integration-postgres": "success",
+        "design-validator / validate": "success",
+        "civic-planning / planning": "success",
+        "ui-interaction-smoke / browser-smoke (chromium)": "success",
+        "ui-interaction-smoke / browser-smoke (webkit)": "success",
+        "native-apps / ios": "success",
+        "native-apps / android": "success",
+        "ci-gate": "success"
+      },
+      "native": {
+        "ios": {
+          "runner": "macos-26, Xcode 26.6, simulador iPhone 17 Pro com iOS 26.5",
+          "minutes": 6,
+          "build": "xcodebuild Debug para o simulador, CODE_SIGNING_ALLOWED=NO: sucesso",
+          "launch": "br.com.polimatch.app abriu; a saída do app registra 'Loading app at capacitor://localhost...' e 'WebView loaded'"
+        },
+        "android": {
+          "runner": "ubuntu-24.04, JDK 21 temurin",
+          "minutes": 4.5,
+          "build": "./gradlew assembleDebug: sucesso",
+          "emulator": "API 35 google_apis x86_64 pixel_6; primeira tentativa com sucesso, a segunda não rodou",
+          "launch": "a lista de páginas da WebView mostra https://localhost/ com o título 'PoliMatch — Quem você prefere?'"
+        }
+      },
+      "artifacts": [
+        { "name": "polimatch-ios-screenshot", "sizeBytes": 1517255, "contents": ["ios.png", "ios-app-console.log"] },
+        { "name": "polimatch-android-screenshot", "sizeBytes": 1136453, "contents": ["android.png", "android-webview-pages.json", "android-logcat.txt"] },
+        { "name": "polimatch-android-debug-apk", "sizeBytes": 94033021, "contents": ["app-debug.apk"] }
+      ],
+      "screenshots": {
+        "looked": true,
+        "check": "check-screenshot.mjs no CI: ios.png 1206 x 2622, 25,2% da tela desenhada; android.png 1080 x 2400, 22,3% (mínimo 1%)",
+        "both": "a capa do PoliMatch desenhada pelo app: marca no topo, 'Política · 16 cartas', 'Quem você prefere?', o leque de cartas, o botão 'Tentar de novo' e o aviso 'Não conseguimos falar com o servidor agora'",
+        "why": "a API no ar ainda recusa as origens do app (o logcat registra os pedidos a /api/photo-surveys/... barrados por CORS); some depois da publicação da API",
+        "notBlankNotCrashNotCapacitorDefault": true
+      }
+    },
+    "laterRuns": {
+      "why": "no pull_request, o filtro do ci.yml compara o PR inteiro com a main: cada commit novo do PR roda de novo todas as suítes, inclusive os dois apps",
+      "runs": [
+        {
+          "id": 48118094704,
+          "url": "https://github.com/stefancabral-oss/polimatch/actions/runs/48118094704",
+          "headSha": "f6579f13120d3ff2c92d0db588427d77d834e975",
+          "commit": "HANDOFF e verificação",
+          "conclusion": "success",
+          "nativeApps": { "ios": "success", "android": "success" },
+          "ciGate": "success"
+        }
+      ],
+      "lastCommit": "a correção desta nota; a execução dele está no PR"
+    }
+  },
+  "deviations": [
+    "Capacitor 8.6.3 no lugar de 8.3.8: o capacitor-swift-pm não tem a etiqueta 8.3.8 que o Package.swift gerado pede, e o app de iPhone não compilaria",
+    "Abertura do Android por drawable/splash.xml e pelos atributos da SplashScreen do Android 12, no lugar das imagens esticadas do modelo"
+  ],
+  "notDone": [
+    "merge do PR (gate humano)",
+    "publicação da API",
+    "capturas com dados na execução da main depois da publicação da API",
+    "critério 6: version.json do site igual antes e depois",
+    "estágios 93 a 95"
+  ],
+  "limitsKept": {
+    "merge": false,
+    "autoMerge": false,
+    "deploy": false,
+    "dokployOpened": false,
+    "repoSettingsSecretsVariablesRulesetsChanged": false,
+    "productionWrites": false,
+    "appBehaviorChanged": false,
+    "appFileEdited": "só app/src/ci-workflows.test.js",
+    "dbChanged": false,
+    "accountsCreated": false,
+    "signingMaterialOrClientIds": false,
+    "personalDataInRepo": false
+  }
+}

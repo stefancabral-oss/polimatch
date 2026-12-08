@@ -1,0 +1,27 @@
+{
+  "name": "polimatch-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PoliMatch para iPhone e Android: o app web de app/ dentro do Capacitor (ICM 92, decisão 0020)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "web": "node scripts/build-web.mjs",
+    "sync": "npm run web && cap sync",
+    "sync:ios": "npm run web && cap sync ios",
+    "sync:android": "npm run web && cap sync android",
+    "assets": "node scripts/generate-assets.mjs",
+    "test": "node --test scripts/*.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/ios": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3",
+    "sharp": "0.35.6"
+  }
+}
