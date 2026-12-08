@@ -84,7 +84,21 @@
         "notBlankNotCrashNotCapacitorDefault": true
       }
     },
-    "finalHead": "o commit do HANDOFF só muda stages/92_app_nativo/output/: nenhum filtro do ci.yml pega esse caminho, as suítes ficam puladas e o ci-gate passa; o id dessa execução está no PR"
+    "laterRuns": {
+      "why": "no pull_request, o filtro do ci.yml compara o PR inteiro com a main: cada commit novo do PR roda de novo todas as suítes, inclusive os dois apps",
+      "runs": [
+        {
+          "id": 48118094704,
+          "url": "https://github.com/stefancabral-oss/polimatch/actions/runs/48118094704",
+          "headSha": "f6579f13120d3ff2c92d0db588427d77d834e975",
+          "commit": "HANDOFF e verificação",
+          "conclusion": "success",
+          "nativeApps": { "ios": "success", "android": "success" },
+          "ciGate": "success"
+        }
+      ],
+      "lastCommit": "a correção desta nota; a execução dele está no PR"
+    }
   },
   "deviations": [
     "Capacitor 8.6.3 no lugar de 8.3.8: o capacitor-swift-pm não tem a etiqueta 8.3.8 que o Package.swift gerado pede, e o app de iPhone não compilaria",
