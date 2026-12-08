@@ -25,6 +25,13 @@ import { PANEL_LIMITS, createPanelAccess } from "./panel-access.js";
 const WITHHELD_COPY = AGGREGATE_PUBLIC_COPY_POLICY.withheld.copy;
 
 const PRODUCTION_ORIGINS = ["https://polimatch.com.br"];
+// Os apps de iPhone e Android ([ICM 92] #386, decisão 0020) abrem o site
+// embutido nas origens padrão do Capacitor. Elas valem sempre, também em
+// produção e com APP_ORIGINS definida, e só com o texto exato: outra porta,
+// outro host ou http:// continuam recusados. A sessão vai no cabeçalho
+// Authorization, não em cookie, então aceitar estas origens não dá a uma
+// página nada que ela não tenha sem elas.
+export const NATIVE_APP_ORIGINS = Object.freeze(["capacitor://localhost", "https://localhost"]);
 const LOCAL_ORIGIN_PATTERN = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/;
 
 export function configuredAppOrigins(value) {
@@ -36,7 +43,7 @@ export function configuredAppOrigins(value) {
 
 export function isAllowedBrowserOrigin(origin, origins, { production = false } = {}) {
   if (!origin) return true;
-  return origins.has(origin) || (!production && LOCAL_ORIGIN_PATTERN.test(origin));
+  return origins.has(origin) || NATIVE_APP_ORIGINS.includes(origin) || (!production && LOCAL_ORIGIN_PATTERN.test(origin));
 }
 
 function embeddedIpv4Hextets(value) {

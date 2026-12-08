@@ -43,7 +43,8 @@ API:
   é completo junto com este segredo.
 - `TRUST_PROXY_HOPS`
 - `GOOGLE_CLIENT_ID`
-- `APP_ORIGINS` (só se houver origem além de `https://polimatch.com.br`)
+- `APP_ORIGINS` (só se houver origem de site além de `https://polimatch.com.br`;
+  as dos apps de iPhone e Android já estão no código, [ICM 92] #386)
 - `POLIMATCH_PANEL_EMAILS` (os e-mails das contas Google que abrem o painel
   interno, [ICM 89] #381; sem ela o painel fica desligado para todos, e nada
   mais para de funcionar)

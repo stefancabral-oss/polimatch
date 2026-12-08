@@ -29,6 +29,7 @@ Os 125 perfis estão em revisão editorial. O catálogo de 1.500 Chromas contém
 app/       frontend Vite/PWA
 back/      API Express e persistência PostgreSQL
 shared/    catálogo canônico e cálculos compartilhados (Elo, pesquisa por foto, contas do painel interno)
+mobile/    apps de iPhone e Android (Capacitor) em volta do mesmo app web; veja mobile/README.md
 stages/    contexto, entradas, auditorias e handoff do programa ICM
 ```
 
@@ -154,7 +155,7 @@ API:
 - `VOTER_NETWORK_SECRET` também gera o código de cada CPF cadastrado: trocar ou perder o valor desfaz a regra de uma conta por CPF para os cadastros antigos (`docs/ops/DR.md`);
 - enquanto o ledger editorial estiver vazio, a autoridade editorial externa permanece ausente e o catálogo fica fechado;
 - antes de publicar qualquer decisão editorial, injetar `EDITORIAL_AUTHORITY_PUBLIC_JWK`, `EDITORIAL_AUTHORITY_ISSUER`, `EDITORIAL_AUTHORITY_KEY_ID` e `EDITORIAL_AUTHORITY_RECEIPTS`; recibos inválidos ou ausentes mantêm default-deny;
-- origem padrão de produção: somente `https://polimatch.com.br`; ambientes adicionais exigem `APP_ORIGINS=https://polimatch.com.br,https://staging.exemplo`;
+- origem padrão de produção: somente `https://polimatch.com.br`; ambientes adicionais exigem `APP_ORIGINS=https://polimatch.com.br,https://staging.exemplo`. As origens dos apps de iPhone e Android (`capacitor://localhost` e `https://localhost`, [ICM 92] #386) ficam no código e valem sempre, com ou sem `APP_ORIGINS`; não é preciso pôr nenhuma delas na variável;
 - healthcheck: `GET /api/health`.
 - logs: uma linha JSON por requisição no stdout, sem IP nem token, e uma linha `client_error` para cada erro relatado pelo navegador em `POST /api/client-errors`; prazos do banco ajustáveis por `PG_*_TIMEOUT_MS`. Campos, consultas e o alarme externo estão em [Monitoramento e alertas](docs/ops/MONITORING.md);
 - revisão do release: construa a imagem da API com `--build-arg SOURCE_COMMIT=<SHA completo do checkout>`; o Dockerfile grava a revisão no artefato e a receipt deve conter o mesmo `releaseRevision`;
