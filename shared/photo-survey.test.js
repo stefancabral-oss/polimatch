@@ -77,7 +77,10 @@ test("a segunda pesquisa faz outra pergunta sobre as mesmas 20 cartas", () => {
   assert.equal(second.drawSize, 16);
   assert.equal(second.groupSize, 2);
   assert.equal(second.opensAt, null);
-  assert.equal(second.closesAt, null);
+  // Encerrada à meia-noite de 08/12/2026 em Brasília (ICM 82, #362).
+  assert.equal(second.closesAt, "2026-12-08T03:00:00.000Z");
+  assert.equal(photoSurveyStatus(second, new Date("2026-12-08T02:59:59.999Z")), "open");
+  assert.equal(photoSurveyStatus(second, new Date("2026-12-08T03:00:00.000Z")), "closed");
   assert.ok(Object.isFrozen(second) && Object.isFrozen(second.cardIds));
 });
 

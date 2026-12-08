@@ -29,10 +29,14 @@ import {
   drawGroups,
   drawDuels,
   personalRanking,
+  photoSurveyStatus,
   publicPhotoSurvey,
   surveyProgress,
   validateBracket,
 } from "../../shared/photo-survey.js";
+// O servidor só patrocina e só sugere pesquisa do site aberta; uma com data
+// de fim passada sai do feed e da faixa "A seguir" (ICM 82).
+const OPEN_SURVEYS = PHOTO_SURVEYS.filter((survey) => photoSurveyStatus(survey, new Date()) === "open");
 import { citiesOfState, isCityOfState } from "../../shared/municipios.js";
 import { CONSENT_VERSION, validateRegistrationUpdate } from "../../shared/registration.js";
 import {
@@ -459,7 +463,7 @@ function createServer() {
       const active = [...server.surveys.values()].filter((survey) => survey.status === "active" && survey.owner !== me && server.profiles.get(survey.owner).enabled && !answeredByMe(survey));
       const following = active.filter((survey) => relation(me, survey.owner) === "following").map((survey) => ({ ...summary(survey), responses24h: 0 }));
       const suggested = active.filter((survey) => relation(me, survey.owner) !== "following" && !server.profiles.get(survey.owner).private).map(summary);
-      const sponsored = PHOTO_SURVEYS.map((survey) => ({ surveyId: survey.id, subject: survey.subject, question: survey.question, note: survey.note ?? "" }));
+      const sponsored = OPEN_SURVEYS.map((survey) => ({ surveyId: survey.id, subject: survey.subject, question: survey.question, note: survey.note ?? "" }));
       const items = buildFeed({ following, suggested, sponsored, now: new Date() })
         .map((item) => (item.kind === "following" ? { kind: item.kind, survey: (({ responses24h: _ignored, ...rest }) => rest)(item.survey) } : item));
       return send(200, { items, nextCursor: null });
@@ -921,7 +925,7 @@ try {
         if (id && id !== anaSurvey.id && !expected.includes(id)) expected.push(id);
       }
       assert.equal(expected.length, 3, "o feed traz duas pesquisas criadas e uma do site");
-      for (const survey of PHOTO_SURVEYS) if (!expected.includes(survey.id)) expected.push(survey.id);
+      for (const survey of OPEN_SURVEYS) if (!expected.includes(survey.id)) expected.push(survey.id);
       expected.length = 6;
       assert.ok(expected.includes(longSurvey.id) && expected.includes(dudaSurvey.id), "o feed traz as outras pesquisas criadas");
       const createdIds = [longSurvey.id, dudaSurvey.id];
