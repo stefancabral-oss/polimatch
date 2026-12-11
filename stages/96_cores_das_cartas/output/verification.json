@@ -1,0 +1,61 @@
+{
+  "checkedAt": "2026-12-11",
+  "issues": [
+    389
+  ],
+  "stage": "96_cores_das_cartas",
+  "state": "pronto para gate",
+  "base": "main em 04f1934",
+  "branch": "icm-96-cores-das-cartas",
+  "pullRequest": {
+    "number": null,
+    "references": "Refs #389 (sem Closes nem Fixes)",
+    "merged": false,
+    "autoMerge": false
+  },
+  "local": {
+    "node": "v22.13.0",
+    "python": "3 com Pillow, numpy e scipy",
+    "commands": [
+      {
+        "command": "python3 stages/96_cores_das_cartas/references/build.py --masks",
+        "result": "20 cartas, 40 WebPs, manifesto e folha de revisão",
+        "exit": 0
+      },
+      {
+        "command": "node --test app/src/political-chromas.test.js",
+        "result": "3/3",
+        "exit": 0
+      },
+      {
+        "command": "npm test --prefix app",
+        "result": "421/421",
+        "exit": 0
+      },
+      {
+        "command": "npm run build (app)",
+        "result": "build ok; 55 referências locais conferidas",
+        "exit": 0
+      }
+    ]
+  },
+  "cards": {
+    "count": 20,
+    "distinctGems": 20,
+    "webp": 40,
+    "webpBytes": {
+      "min": 142076,
+      "max": 550906,
+      "total": 12690894
+    },
+    "webpQuality": 90,
+    "personPixelsChecked": 10723760,
+    "personPixelsChanged": 0,
+    "recoloredShare": {
+      "min": 0.2748,
+      "max": 0.3202
+    },
+    "removed": "os 40 WebPs -v02- de app/public/chromas/politicos; as artes de origem do estágio 29 ficam"
+  },
+  "review": "output/review.jpg, antes em cima e depois embaixo, olhada carta a carta"
+}
