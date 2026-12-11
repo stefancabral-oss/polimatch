@@ -1,0 +1,126 @@
+{
+  "edition": "pedras-politicos-v3",
+  "rule": "A cor de cada carta sai da própria foto da pessoa (roupa, gravata, cabelo, óculos ou maquiagem). Ficam de fora o verde (a malaquita de antes e a cor de campanha com o amarelo), o vermelho vivo, o laranja vivo e o amarelo vivo, cores de partido e de campanha. Nenhuma pedra se repete.",
+  "cards": [
+    {
+      "id": "nikolas-ferreira",
+      "gem": "Hematita",
+      "hex": "#4a5260",
+      "source": "gravata cinza-azulada"
+    },
+    {
+      "id": "gustavo-gayer",
+      "gem": "Obsidiana",
+      "hex": "#141c34",
+      "source": "blazer e camiseta azul-marinho"
+    },
+    {
+      "id": "jeffrey-chiquini",
+      "gem": "Topázio azul",
+      "hex": "#3c8ad8",
+      "source": "gravata azul-clara"
+    },
+    {
+      "id": "bruno-zambelli",
+      "gem": "Olho-de-tigre",
+      "hex": "#8a5a1c",
+      "source": "barba castanho-dourada"
+    },
+    {
+      "id": "deltan-dallagnol",
+      "gem": "Lápis-lazúli",
+      "hex": "#16296b",
+      "source": "terno azul-marinho"
+    },
+    {
+      "id": "lucas-pavanato",
+      "gem": "Quartzo-fumê",
+      "hex": "#5a4636",
+      "source": "cabelo castanho"
+    },
+    {
+      "id": "cabo-gilberto-silva",
+      "gem": "Tanzanita",
+      "hex": "#4b3aa8",
+      "source": "terno e gravata azul-violeta"
+    },
+    {
+      "id": "carlos-bolsonaro",
+      "gem": "Ônix",
+      "hex": "#1c1c22",
+      "source": "camiseta preta"
+    },
+    {
+      "id": "guilherme-derrite",
+      "gem": "Pérola",
+      "hex": "#d9c6a6",
+      "source": "camisa branca"
+    },
+    {
+      "id": "sergio-moro",
+      "gem": "Iolita",
+      "hex": "#6a6fb5",
+      "source": "gravata lilás-prateada"
+    },
+    {
+      "id": "andre-janones",
+      "gem": "Água-marinha",
+      "hex": "#3aa6c4",
+      "source": "camisa azul-clara"
+    },
+    {
+      "id": "erika-hilton",
+      "gem": "Morganita",
+      "hex": "#d6977c",
+      "source": "cabelo mel e maquiagem em tom pêssego"
+    },
+    {
+      "id": "guilherme-boulos",
+      "gem": "Lepidolita",
+      "hex": "#6b5a7a",
+      "source": "gravata malva listrada"
+    },
+    {
+      "id": "fernando-haddad",
+      "gem": "Kunzita",
+      "hex": "#b27fc6",
+      "source": "camisa lilás"
+    },
+    {
+      "id": "marina-silva",
+      "gem": "Ametista",
+      "hex": "#7a3aa8",
+      "source": "óculos de aro roxo"
+    },
+    {
+      "id": "geraldo-alckmin",
+      "gem": "Pedra-da-lua",
+      "hex": "#9fb0c4",
+      "source": "cabelo grisalho e óculos prateados"
+    },
+    {
+      "id": "simone-tebet",
+      "gem": "Safira",
+      "hex": "#2456e0",
+      "source": "blazer azul royal"
+    },
+    {
+      "id": "samia-bonfim",
+      "gem": "Rodolita",
+      "hex": "#b81f52",
+      "source": "batom e rosa da blusa"
+    },
+    {
+      "id": "lindbergh-farias",
+      "gem": "Quartzo-rosa",
+      "hex": "#e0a0b4",
+      "source": "camisa rosa"
+    },
+    {
+      "id": "joao-campos",
+      "gem": "Turmalina",
+      "hex": "#c46aa0",
+      "source": "gravata rosa-malva"
+    }
+  ]
+}

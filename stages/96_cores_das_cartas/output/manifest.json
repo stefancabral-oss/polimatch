@@ -1,0 +1,782 @@
+[
+  {
+    "id": "nikolas-ferreira",
+    "name": "Nikolas Ferreira",
+    "src": "/chromas/politicos/nikolas-ferreira-v03-b4a98c54-530.webp",
+    "srcset": "/chromas/politicos/nikolas-ferreira-v03-b4a98c54-530.webp 530w, /chromas/politicos/nikolas-ferreira-v03-e91256d5-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Hematita",
+    "masterSha256": "f32ef78d0fa286776f69fababcc2240dc2ddc1ab0527c1cd2ce4424860b31e02",
+    "hex": "#4a5260",
+    "colorSource": "gravata cinza-azulada",
+    "master": "stages/29_political_chromas/output/artwork/nikolas-ferreira-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/nikolas-ferreira.png",
+    "maskSha256": "4b7f2e7a8823660278b6146a86a470d377de31d891c621f8af8b3b048e781f8e",
+    "personPixels": 523672,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3146,
+    "subtitle": "HEMATITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/nikolas-ferreira-v03-b4a98c54-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "b4a98c54605a723e886b5c853528d3fb3bbde08cdbc760628524bf87a1b07709",
+        "bytes": 150346,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/nikolas-ferreira-v03-e91256d5-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "e91256d5d9bfff4747616d2944ef1e2551a8fe529afc36465d8dd7482a4a906d",
+        "bytes": 480476,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "gustavo-gayer",
+    "name": "Gustavo Gayer",
+    "src": "/chromas/politicos/gustavo-gayer-v03-f60a8626-530.webp",
+    "srcset": "/chromas/politicos/gustavo-gayer-v03-f60a8626-530.webp 530w, /chromas/politicos/gustavo-gayer-v03-9ab2daca-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Obsidiana",
+    "masterSha256": "072a8c5d9004f4e2e9a91f7a888348c4f1ad120817232196260181c2945c9af7",
+    "hex": "#141c34",
+    "colorSource": "blazer e camiseta azul-marinho",
+    "master": "stages/29_political_chromas/output/artwork/gustavo-gayer-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/gustavo-gayer.png",
+    "maskSha256": "0faa3636e61259a2663789e64bde4e3b48ccca7e042162c5c1b6a3406a6c1e00",
+    "personPixels": 543306,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3129,
+    "subtitle": "OBSIDIANA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/gustavo-gayer-v03-f60a8626-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "f60a8626d1770e31d6fc413b70e27030c793a353f196c8b66e1221de92c9c4c3",
+        "bytes": 152684,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/gustavo-gayer-v03-9ab2daca-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "9ab2daca0769b64d9dd4391a3b740b722f0fdc224aa4a210cfda74f2fc8c729f",
+        "bytes": 499460,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "jeffrey-chiquini",
+    "name": "Jeffrey Chiquini",
+    "src": "/chromas/politicos/jeffrey-chiquini-v03-5b56e1c0-530.webp",
+    "srcset": "/chromas/politicos/jeffrey-chiquini-v03-5b56e1c0-530.webp 530w, /chromas/politicos/jeffrey-chiquini-v03-87a7e36e-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Topázio azul",
+    "masterSha256": "05ac344995d765ce9f37f90547a3498c50509d2e39b4a6631a30e8f891d257ff",
+    "hex": "#3c8ad8",
+    "colorSource": "gravata azul-clara",
+    "master": "stages/29_political_chromas/output/artwork/jeffrey-chiquini-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/jeffrey-chiquini.png",
+    "maskSha256": "995dc2ab338eb33ef2282fa308790903bb8b8f7ba1f8a7f4046f0951dbee6303",
+    "personPixels": 522859,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3202,
+    "subtitle": "TOPÁZIO AZUL • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/jeffrey-chiquini-v03-5b56e1c0-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "5b56e1c0906671d860f721085b9f5a7af814240f8b485d92e1c90c93804626d8",
+        "bytes": 154984,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/jeffrey-chiquini-v03-87a7e36e-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "87a7e36e8020ac56463f494e7b5e04677c3651bb19eb880367f6db5c6f3cb396",
+        "bytes": 467988,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "bruno-zambelli",
+    "name": "Bruno Zambelli",
+    "src": "/chromas/politicos/bruno-zambelli-v03-f7f78226-530.webp",
+    "srcset": "/chromas/politicos/bruno-zambelli-v03-f7f78226-530.webp 530w, /chromas/politicos/bruno-zambelli-v03-bed81a08-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Olho-de-tigre",
+    "masterSha256": "58185ad1898f41ba1827e98cf7c1976d88b86d467c67b56fe12875e4d7f90ee5",
+    "hex": "#8a5a1c",
+    "colorSource": "barba castanho-dourada",
+    "master": "stages/29_political_chromas/output/artwork/bruno-zambelli-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/bruno-zambelli.png",
+    "maskSha256": "c03dbf1739f7b56c7e0b832953a5b1a06e3243e57cf179a83d27c5bc5b1f599d",
+    "personPixels": 549582,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3153,
+    "subtitle": "OLHO-DE-TIGRE • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/bruno-zambelli-v03-f7f78226-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "f7f782261dc735603bf6f94a10768cd21f423c72ea886677f368d004e025969f",
+        "bytes": 144552,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/bruno-zambelli-v03-bed81a08-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "bed81a08920054a2730b1deb685fb9b5773d48c71cb1084c4a3f87b3a7467e71",
+        "bytes": 466852,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "deltan-dallagnol",
+    "name": "Deltan Dallagnol",
+    "src": "/chromas/politicos/deltan-dallagnol-v03-3b7217eb-530.webp",
+    "srcset": "/chromas/politicos/deltan-dallagnol-v03-3b7217eb-530.webp 530w, /chromas/politicos/deltan-dallagnol-v03-cc878c94-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Lápis-lazúli",
+    "masterSha256": "8ebffab378bc92ad552b38321bbe5d34503a400de8d17ec319bb49f2c6499c16",
+    "hex": "#16296b",
+    "colorSource": "terno azul-marinho",
+    "master": "stages/29_political_chromas/output/artwork/deltan-dallagnol-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/deltan-dallagnol.png",
+    "maskSha256": "04a7b2541996f37ab05189cdd9a0305c77bccac77e60a6b3db04f1fed80d652a",
+    "personPixels": 512112,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.318,
+    "subtitle": "LÁPIS-LAZÚLI • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/deltan-dallagnol-v03-3b7217eb-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "3b7217ebbf6ca01b27b3318fdd23b89376140f3d5fae013332beb9ae0a386780",
+        "bytes": 172380,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/deltan-dallagnol-v03-cc878c94-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "cc878c9451ab0d25edc2650b41a3e3b5b0593112adf810f212d6da19b893a40b",
+        "bytes": 550906,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "lucas-pavanato",
+    "name": "Lucas Pavanato",
+    "src": "/chromas/politicos/lucas-pavanato-v03-03806c00-530.webp",
+    "srcset": "/chromas/politicos/lucas-pavanato-v03-03806c00-530.webp 530w, /chromas/politicos/lucas-pavanato-v03-be2ae111-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Quartzo-fumê",
+    "masterSha256": "4ddbcfbaa9f51535befc6d3e9d99d0cf8b9fd1279ea3744d4bcb9a9a692e41e1",
+    "hex": "#5a4636",
+    "colorSource": "cabelo castanho",
+    "master": "stages/29_political_chromas/output/artwork/lucas-pavanato-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/lucas-pavanato.png",
+    "maskSha256": "e70f5e8b3b73caacd07592560f4a783fa45b75e3841c6d6d0be0b9dc19e01ce0",
+    "personPixels": 527597,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.307,
+    "subtitle": "QUARTZO-FUMÊ • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/lucas-pavanato-v03-03806c00-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "03806c00dedfcdde63ba5914826e202a7cc3162c431e65452f9cb5a28c3dcc71",
+        "bytes": 142076,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/lucas-pavanato-v03-be2ae111-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "be2ae111f3e4b3942ed24eeccd48ecc6cf79f16ba92764adbb7593e4ea9f5f4f",
+        "bytes": 418418,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "cabo-gilberto-silva",
+    "name": "Cabo Gilberto Silva",
+    "src": "/chromas/politicos/cabo-gilberto-silva-v03-476fd2c3-530.webp",
+    "srcset": "/chromas/politicos/cabo-gilberto-silva-v03-476fd2c3-530.webp 530w, /chromas/politicos/cabo-gilberto-silva-v03-f4a56f66-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Tanzanita",
+    "masterSha256": "f566d280f5bfb370bd9f04534a99e7dd7cd1161784d0c060a9da57b635b14a91",
+    "hex": "#4b3aa8",
+    "colorSource": "terno e gravata azul-violeta",
+    "master": "stages/29_political_chromas/output/artwork/cabo-gilberto-silva-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/cabo-gilberto-silva.png",
+    "maskSha256": "7cd494071b0a8eb65d3a0fe3090409d4db8591b7552b68bc185e9d34d3479648",
+    "personPixels": 516267,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3161,
+    "subtitle": "TANZANITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/cabo-gilberto-silva-v03-476fd2c3-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "476fd2c38e65b694ec9f685cf9bb672625c541a51417165144ae4a2732fa2ac4",
+        "bytes": 159670,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/cabo-gilberto-silva-v03-f4a56f66-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "f4a56f667376a1cbe736280386489466202e419e507281260239cc9212280eb5",
+        "bytes": 497978,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "carlos-bolsonaro",
+    "name": "Carlos Bolsonaro",
+    "src": "/chromas/politicos/carlos-bolsonaro-v03-6a9e3338-530.webp",
+    "srcset": "/chromas/politicos/carlos-bolsonaro-v03-6a9e3338-530.webp 530w, /chromas/politicos/carlos-bolsonaro-v03-bf77c96d-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Ônix",
+    "masterSha256": "791c44900f79dc40135e92e7b111fdc07eb3af4b453ddd39cd5f79a5cb505fdf",
+    "hex": "#1c1c22",
+    "colorSource": "camiseta preta",
+    "master": "stages/29_political_chromas/output/artwork/carlos-bolsonaro-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/carlos-bolsonaro.png",
+    "maskSha256": "83151c7809c3b8139b9393cd9f9f4ad8c551de9c52bb4a13a146cf8cb85bcac1",
+    "personPixels": 520186,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3132,
+    "subtitle": "ÔNIX • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/carlos-bolsonaro-v03-6a9e3338-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "6a9e3338b97f593d2763afeb186f22b756dbb42eb1bb4e71aaeddbf4cae3104d",
+        "bytes": 160704,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/carlos-bolsonaro-v03-bf77c96d-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "bf77c96d6b3db6deddda24feb77d5a4efb14b8f7daec2c9483b215daccf43443",
+        "bytes": 489604,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "guilherme-derrite",
+    "name": "Guilherme Derrite",
+    "src": "/chromas/politicos/guilherme-derrite-v03-74bc43e9-530.webp",
+    "srcset": "/chromas/politicos/guilherme-derrite-v03-74bc43e9-530.webp 530w, /chromas/politicos/guilherme-derrite-v03-ab0643be-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Pérola",
+    "masterSha256": "d1b470100f69daf10ac53a166033834e64cb9275bb2e2ab899d8374ad3271f2b",
+    "hex": "#d9c6a6",
+    "colorSource": "camisa branca",
+    "master": "stages/29_political_chromas/output/artwork/guilherme-derrite-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/guilherme-derrite.png",
+    "maskSha256": "031a4be2a2165c9fec0585cc86ecb311451f015515c7b7ff3404fb4242b0d99d",
+    "personPixels": 515584,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.315,
+    "subtitle": "PÉROLA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/guilherme-derrite-v03-74bc43e9-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "74bc43e973c2080cf0901197f23858e0affcf1d8749f1b243756c3945452f264",
+        "bytes": 152906,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/guilherme-derrite-v03-ab0643be-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "ab0643be4cc0393fbab52cdc9d27342c4f544ce1dfe92b9393f0936ff922b1e2",
+        "bytes": 476946,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "sergio-moro",
+    "name": "Sergio Moro",
+    "src": "/chromas/politicos/sergio-moro-v03-f11e0f6e-530.webp",
+    "srcset": "/chromas/politicos/sergio-moro-v03-f11e0f6e-530.webp 530w, /chromas/politicos/sergio-moro-v03-6cd33677-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Iolita",
+    "masterSha256": "db6ae7e9ee1a28aad139316026849c06d2c2ed4757db525bedd3afbe716448be",
+    "hex": "#6a6fb5",
+    "colorSource": "gravata lilás-prateada",
+    "master": "stages/29_political_chromas/output/artwork/sergio-moro-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/sergio-moro.png",
+    "maskSha256": "b45f986c02420c0cb40af76871e96fce000eab5aa4bd137dd10aff69345670fc",
+    "personPixels": 545798,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.292,
+    "subtitle": "IOLITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/sergio-moro-v03-f11e0f6e-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "f11e0f6e96ccbb8fb7a881915affd529966b93827dd73755f8575020b96646c2",
+        "bytes": 152274,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/sergio-moro-v03-6cd33677-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "6cd33677a6367462bc020fcd6213c96d71b35c7e01b3fdececf8adf24e50f32a",
+        "bytes": 488918,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "andre-janones",
+    "name": "André Janones",
+    "src": "/chromas/politicos/andre-janones-v03-c1bead4f-530.webp",
+    "srcset": "/chromas/politicos/andre-janones-v03-c1bead4f-530.webp 530w, /chromas/politicos/andre-janones-v03-01298411-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Água-marinha",
+    "masterSha256": "531d1e8c5b568033751219d19f587c2fc78c3f50b5daf1a9de08c4100909235d",
+    "hex": "#3aa6c4",
+    "colorSource": "camisa azul-clara",
+    "master": "stages/29_political_chromas/output/artwork/andre-janones-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/andre-janones.png",
+    "maskSha256": "d7748c06110397976e6c7759170f5e72b531fd738340dbfe86a84fa72d41df58",
+    "personPixels": 529761,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.31,
+    "subtitle": "ÁGUA-MARINHA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/andre-janones-v03-c1bead4f-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "c1bead4f919bc80ed1351c71903a3188a1af5b30a094a761f2a9b20c3e36094d",
+        "bytes": 155154,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/andre-janones-v03-01298411-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "01298411c606e7415b6bccea1db25805e3805b23f82ef4043ee2abfa763f7e8f",
+        "bytes": 472130,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "erika-hilton",
+    "name": "Erika Hilton",
+    "src": "/chromas/politicos/erika-hilton-v03-3f40857b-530.webp",
+    "srcset": "/chromas/politicos/erika-hilton-v03-3f40857b-530.webp 530w, /chromas/politicos/erika-hilton-v03-7dfe1912-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Morganita",
+    "masterSha256": "9dfa47c9c78fba27a134b86cdfb50bbc13c88c5511984ffc17f576aaa6fe08a6",
+    "hex": "#d6977c",
+    "colorSource": "cabelo mel e maquiagem em tom pêssego",
+    "master": "stages/29_political_chromas/output/artwork/erika-hilton-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/erika-hilton.png",
+    "maskSha256": "cc7e1f53489e7dba68e50353be5e63f6fa41a2eb0ef56665ddf096a50e53e296",
+    "personPixels": 577886,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.2748,
+    "subtitle": "MORGANITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/erika-hilton-v03-3f40857b-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "3f40857b7964b68c525d5f854583eca634e189c365770af32f474eda5ca00cc2",
+        "bytes": 147374,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/erika-hilton-v03-7dfe1912-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "7dfe1912e2c6931a060a054257eaaddf17528df3c9fccff87cfd608d810b7570",
+        "bytes": 448654,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "guilherme-boulos",
+    "name": "Guilherme Boulos",
+    "src": "/chromas/politicos/guilherme-boulos-v03-dfd896e6-530.webp",
+    "srcset": "/chromas/politicos/guilherme-boulos-v03-dfd896e6-530.webp 530w, /chromas/politicos/guilherme-boulos-v03-497a138d-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Lepidolita",
+    "masterSha256": "2869a20c0f80f5a39cb9b1f24359ff94f2583ecaf25bce15855d3b4ec30ee04f",
+    "hex": "#6b5a7a",
+    "colorSource": "gravata malva listrada",
+    "master": "stages/29_political_chromas/output/artwork/guilherme-boulos-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/guilherme-boulos.png",
+    "maskSha256": "65cd2c4c96dd2296e4d1abe78c2b25d48c18f69d22461c695d9c8a3b77879bc6",
+    "personPixels": 549032,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.2989,
+    "subtitle": "LEPIDOLITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/guilherme-boulos-v03-dfd896e6-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "dfd896e6950a95533e35345f58d70b978df95e2129569448b50db039bb0f8670",
+        "bytes": 157934,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/guilherme-boulos-v03-497a138d-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "497a138d16c3c5415191a2c690d373181ad23d708b735c67af5a4bcd265ddae1",
+        "bytes": 501152,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "fernando-haddad",
+    "name": "Fernando Haddad",
+    "src": "/chromas/politicos/fernando-haddad-v03-77db5d70-530.webp",
+    "srcset": "/chromas/politicos/fernando-haddad-v03-77db5d70-530.webp 530w, /chromas/politicos/fernando-haddad-v03-8f7f2e83-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Kunzita",
+    "masterSha256": "0bc2c095969903e6d86690e8c5400756139f4405760d6fdea27d83cac9099d11",
+    "hex": "#b27fc6",
+    "colorSource": "camisa lilás",
+    "master": "stages/29_political_chromas/output/artwork/fernando-haddad-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/fernando-haddad.png",
+    "maskSha256": "b370294ddaf395388129ae475c4d2f024e83edf369e21e2a5c20b15861b37d96",
+    "personPixels": 517673,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.313,
+    "subtitle": "KUNZITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/fernando-haddad-v03-77db5d70-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "77db5d70518e8d688d131a0bb2bec012929517c7a1abab72d9cd67b8bc661552",
+        "bytes": 150458,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/fernando-haddad-v03-8f7f2e83-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "8f7f2e837b432abb66fc7fcc06d141106a554c1ab98dbc18a07790662bbb0fbd",
+        "bytes": 471216,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "marina-silva",
+    "name": "Marina Silva",
+    "src": "/chromas/politicos/marina-silva-v03-b3c62d96-530.webp",
+    "srcset": "/chromas/politicos/marina-silva-v03-b3c62d96-530.webp 530w, /chromas/politicos/marina-silva-v03-a4008a1a-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Ametista",
+    "masterSha256": "85a5c7c21e0c7fdff5142ceb05c7db15a9c2a196cb09823cdefc20a0d05634c8",
+    "hex": "#7a3aa8",
+    "colorSource": "óculos de aro roxo",
+    "master": "stages/29_political_chromas/output/artwork/marina-silva-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/marina-silva.png",
+    "maskSha256": "1773ac5a8143d11d7828c90ebcc402ab1e4483cfd6de97e95d87ef93144c79e7",
+    "personPixels": 502370,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3201,
+    "subtitle": "AMETISTA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/marina-silva-v03-b3c62d96-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "b3c62d963818c65a7638854574b3b1cc78f1bf0772aa94aceeae707f9bde1880",
+        "bytes": 158498,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/marina-silva-v03-a4008a1a-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "a4008a1ad412307931c01e50b8c80ff890dbbf150bba23ffc6984b5c85a81357",
+        "bytes": 478082,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "geraldo-alckmin",
+    "name": "Geraldo Alckmin",
+    "src": "/chromas/politicos/geraldo-alckmin-v03-98672737-530.webp",
+    "srcset": "/chromas/politicos/geraldo-alckmin-v03-98672737-530.webp 530w, /chromas/politicos/geraldo-alckmin-v03-8a5b097f-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Pedra-da-lua",
+    "masterSha256": "ce3a5fc87286f76c9aa7c322552c71f242d92d3740f571b1e5e5733f149e93f4",
+    "hex": "#9fb0c4",
+    "colorSource": "cabelo grisalho e óculos prateados",
+    "master": "stages/29_political_chromas/output/artwork/geraldo-alckmin-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/geraldo-alckmin.png",
+    "maskSha256": "5b1b3ebfcb8b3f62bc4c1e77ba662b270a9c664638e34e6dba0a6c4d12564f6b",
+    "personPixels": 552537,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.2877,
+    "subtitle": "PEDRA-DA-LUA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/geraldo-alckmin-v03-98672737-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "98672737a7f1de7aa227690e2b4bde0d8b2d1b7cb1f1dd8eaaf23ae3af0aae12",
+        "bytes": 146172,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/geraldo-alckmin-v03-8a5b097f-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "8a5b097f6a30a8655617c6f032de8bf829df8c39c2cc42c8fd7b926004692879",
+        "bytes": 441092,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "simone-tebet",
+    "name": "Simone Tebet",
+    "src": "/chromas/politicos/simone-tebet-v03-d0bd4d71-530.webp",
+    "srcset": "/chromas/politicos/simone-tebet-v03-d0bd4d71-530.webp 530w, /chromas/politicos/simone-tebet-v03-8385435b-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Safira",
+    "masterSha256": "4a4fa5829935ac2f21d252bd89e5ce50932f230d9b4f00c03e2170613a8e4767",
+    "hex": "#2456e0",
+    "colorSource": "blazer azul royal",
+    "master": "stages/29_political_chromas/output/artwork/simone-tebet-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/simone-tebet.png",
+    "maskSha256": "bb3ae7166cfb1abff6431a7304715721cfa26e495b75c00984436285cee6ce9d",
+    "personPixels": 566927,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.2839,
+    "subtitle": "SAFIRA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/simone-tebet-v03-d0bd4d71-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "d0bd4d71d44b1a550c4b8d16596ac969c115c26a541d971f9b6b98e42172a188",
+        "bytes": 153486,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/simone-tebet-v03-8385435b-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "8385435b097c3f57e986270d121cfcc0a601a372d8299a9dfcbb243e15d4850f",
+        "bytes": 475350,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "samia-bonfim",
+    "name": "Sâmia Bomfim",
+    "src": "/chromas/politicos/samia-bonfim-v03-b3848ffd-530.webp",
+    "srcset": "/chromas/politicos/samia-bonfim-v03-b3848ffd-530.webp 530w, /chromas/politicos/samia-bonfim-v03-b6b845ae-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Rodolita",
+    "masterSha256": "c42cd25ef12ad46039649b8854a25c974e01552e58fc2dfba37bbd5a3f68a220",
+    "hex": "#b81f52",
+    "colorSource": "batom e rosa da blusa",
+    "master": "stages/29_political_chromas/output/artwork/samia-bonfim-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/samia-bonfim.png",
+    "maskSha256": "207ad10a8ddcf59cafcf7882dcd38a4748a7bd654665fc2b5fbca071fccb1dbc",
+    "personPixels": 569447,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.2877,
+    "subtitle": "RODOLITA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/samia-bonfim-v03-b3848ffd-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "b3848ffd95a848e20849c4b9f1f2feb97b1ceace5d3e44e1e28117e95edfeae3",
+        "bytes": 158210,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/samia-bonfim-v03-b6b845ae-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "b6b845aea17c05a4385b0fc25b2eed7c92db7bdc0f79ba0e997355e26f4a87f4",
+        "bytes": 486500,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "lindbergh-farias",
+    "name": "Lindbergh Farias",
+    "src": "/chromas/politicos/lindbergh-farias-v03-e0f4604d-530.webp",
+    "srcset": "/chromas/politicos/lindbergh-farias-v03-e0f4604d-530.webp 530w, /chromas/politicos/lindbergh-farias-v03-30dafdd0-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Quartzo-rosa",
+    "masterSha256": "8b32449a15337fd9ce9a938d8f65b6fe753f1984025f6ec1ab0f1d4d318fbe31",
+    "hex": "#e0a0b4",
+    "colorSource": "camisa rosa",
+    "master": "stages/29_political_chromas/output/artwork/lindbergh-farias-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/lindbergh-farias.png",
+    "maskSha256": "798a9c0451b5253ddc0691bb9a95b5eef18df9ce2c3429fafd78a77505a90169",
+    "personPixels": 588606,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.2779,
+    "subtitle": "QUARTZO-ROSA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/lindbergh-farias-v03-e0f4604d-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "e0f4604decb92e34d79cbbd705d37b27734db6baf8611db59af3ae461d40e607",
+        "bytes": 150284,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/lindbergh-farias-v03-30dafdd0-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "30dafdd0d4a070efcef1df8eb853a5e2455382494f74e630a8c0168cfc74fb7e",
+        "bytes": 447758,
+        "quality": 90
+      }
+    ]
+  },
+  {
+    "id": "joao-campos",
+    "name": "João Campos",
+    "src": "/chromas/politicos/joao-campos-v03-b0a34b66-530.webp",
+    "srcset": "/chromas/politicos/joao-campos-v03-b0a34b66-530.webp 530w, /chromas/politicos/joao-campos-v03-710ae1cc-1060.webp 1060w",
+    "width": 1060,
+    "height": 1484,
+    "aiEdited": true,
+    "edition": "pedras-politicos-v3",
+    "gem": "Turmalina",
+    "masterSha256": "47023fe155935c092ffdcc4b80d6fa3297c96e14508683eb27a8dac4a2fb6280",
+    "hex": "#c46aa0",
+    "colorSource": "gravata rosa-malva",
+    "master": "stages/29_political_chromas/output/artwork/joao-campos-v02.png",
+    "mask": "stages/96_cores_das_cartas/output/masks/joao-campos.png",
+    "maskSha256": "0b7e27586fb7859265b23490552e7e4af23b731ab67c7770f60800ea2d87af30",
+    "personPixels": 492558,
+    "personPixelsChanged": 0,
+    "recoloredShare": 0.3175,
+    "subtitle": "TURMALINA • POLÍTICOS 2026",
+    "variants": [
+      {
+        "src": "/chromas/politicos/joao-campos-v03-b0a34b66-530.webp",
+        "width": 530,
+        "height": 742,
+        "sha256": "b0a34b665e24fdd264a47e9ebbb2ab6ccf13dca67d4f9567914de6c6131be202",
+        "bytes": 164418,
+        "quality": 90
+      },
+      {
+        "src": "/chromas/politicos/joao-campos-v03-710ae1cc-1060.webp",
+        "width": 1060,
+        "height": 1484,
+        "sha256": "710ae1cc879282d6c46d0e7e7b54d7de6f6b3446128f4b886c19688b6e7d62be",
+        "bytes": 546850,
+        "quality": 90
+      }
+    ]
+  }
+]
