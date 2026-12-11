@@ -35,7 +35,7 @@ Essas artes têm aparência fotográfica, mas são sintéticas. Qualquer uso fut
 
 ## Chromas e artes editadas
 
-As prévias em `app/public/chromas/` são ativos separados das fotografias documentais e da arte básica da carta. Quando uma arte tiver edição ou geração assistida por IA, essa condição deve ser informada na interface e em seu manifesto. Raridade, brilho ou acabamento não representam julgamento sobre a pessoa retratada.
+As prévias em `app/public/chromas/` são ativos separados das fotografias documentais e da arte básica da carta. Quando uma arte tiver edição ou geração assistida por IA, essa condição deve ser informada na interface e em seu manifesto. Raridade, brilho ou acabamento não representam julgamento sobre a pessoa retratada. Desde 11/12/2026 ([ICM 96] #389) cada carta de política tem a cor de uma pedra própria, tirada da roupa, do cabelo, dos óculos ou da maquiagem da própria foto; a cor também não representa julgamento, e o manifesto em `stages/96_cores_das_cartas/output/manifest.json` diz de onde veio cada uma.
 
 ## Cartas de famosos — estágio 74
 
