@@ -1,8 +1,20 @@
 import { OAuth2Client } from "google-auth-library";
 
-export function createGoogleIdentityVerifier({ clientId = process.env.GOOGLE_CLIENT_ID, client } = {}) {
+// O app do iPhone entra com o cliente do Google para iPhone (ICM 93, #392,
+// decisão 0020). O ID de um cliente OAuth não é segredo: vai dentro do app,
+// como o do site vai dentro da página. Fica no código, ao lado das origens do
+// app, para não depender de variável do servidor.
+export const NATIVE_GOOGLE_CLIENT_IDS = Object.freeze([
+  "730443336715-7u8dtt2m4lb1thrk3mtd0v06dfj7mfb2.apps.googleusercontent.com",
+]);
+
+export function createGoogleIdentityVerifier({ clientId = process.env.GOOGLE_CLIENT_ID, nativeClientIds = NATIVE_GOOGLE_CLIENT_IDS, client } = {}) {
   const normalizedClientId = String(clientId || "").trim();
   const oauthClient = client || (normalizedClientId ? new OAuth2Client(normalizedClientId) : null);
+  // O token vale se foi emitido para o site ou para o app. Sem o cliente do
+  // site configurado, a entrada com Google fica desligada nos dois.
+  const audiences = [normalizedClientId, ...nativeClientIds.map((id) => String(id || "").trim())].filter(Boolean);
+  const audience = audiences.length === 1 ? audiences[0] : [...new Set(audiences)];
 
   return {
     configured: Boolean(normalizedClientId),
@@ -23,7 +35,7 @@ export function createGoogleIdentityVerifier({ clientId = process.env.GOOGLE_CLI
       }
 
       try {
-        const ticket = await oauthClient.verifyIdToken({ idToken: token, audience: normalizedClientId });
+        const ticket = await oauthClient.verifyIdToken({ idToken: token, audience });
         const payload = ticket.getPayload() || {};
         if (!payload.sub) throw new Error("identidade ausente");
         // O e-mail e se o Google o conferiu (ICM 89, #381, decisão 0018) saem

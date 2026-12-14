@@ -39,6 +39,8 @@ test("iPhone: nome, identificador, versão 1.0.0 (1), só iPhone e só retrato",
 
   const plist = read("ios", "App", "App", "Info.plist");
   assert.match(plist, /<key>CFBundleDisplayName<\/key>\s*<string>PoliMatch<\/string>/);
+  // O nome que o iOS mostra no aviso do login do Google (ICM 93) vem daqui.
+  assert.match(plist, /<key>CFBundleName<\/key>\s*<string>PoliMatch<\/string>/);
   assert.match(plist, /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
   const orientations = plist.match(/<key>UISupportedInterfaceOrientations<\/key>\s*<array>([\s\S]*?)<\/array>/)[1];
   assert.deepEqual([...orientations.matchAll(/<string>([^<]+)<\/string>/g)].map(([, value]) => value), ["UIInterfaceOrientationPortrait"]);

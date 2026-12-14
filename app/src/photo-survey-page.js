@@ -15,7 +15,7 @@ import { loadCityLists, mountCityField } from "./city-field.js";
 // Só o endereço do arquivo de municípios entra aqui; o conteúdo é baixado à
 // parte, quando um formulário precisa da lista (ICM 88).
 import municipiosUrl from "../../shared/municipios-data.json?url";
-import { googleClientId, mountGoogleButton } from "./google-login.js";
+import { googleLoginReady, mountGoogleButton } from "./google-login.js";
 import { clearPanelMark } from "./panel-signal.js";
 import { createdPhotoSurvey } from "../../shared/social.js";
 import { drawCreatedSurvey, loadCreatedSurvey, loadCreatedSurveyResult, respondCreatedSurvey, sendSuggestionTap } from "./social-api.js";
@@ -2963,7 +2963,7 @@ function renderGate({ focus = false, mount = true, again = false } = {}) {
     }
     return;
   }
-  const googleReady = Boolean(googleClientId());
+  const googleReady = googleLoginReady();
   shell({
     step: "Entrar",
     mainClass: "ps-main--entry",
