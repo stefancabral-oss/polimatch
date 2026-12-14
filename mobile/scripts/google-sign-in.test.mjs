@@ -50,6 +50,8 @@ test("o plugin se apresenta à página como GoogleSignIn, com o método signIn",
   assert.match(source, /CAPPluginMethod\(name: "signIn", returnType: CAPPluginReturnPromise\)/);
   assert.match(source, /call\.resolve\(\["idToken": idToken\]\)/);
   assert.match(source, /"CANCELED"/);
+  // Na falha do kit, o domínio e o código do erro do Google vão no registro.
+  assert.match(source, /"GOOGLE_SIGN_IN_FAILED",\s*error,\s*\["domain": nsError\.domain, "googleCode": nsError\.code\]/);
   const page = readFileSync(path.join(repo, "app", "src", "google-login.js"), "utf8");
   assert.match(page, /const NATIVE_PLUGIN = "GoogleSignIn";/);
   assert.match(page, /nativePromise\(NATIVE_PLUGIN, "signIn", \{\}\)/);

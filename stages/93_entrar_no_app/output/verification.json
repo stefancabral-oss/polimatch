@@ -1,0 +1,83 @@
+{
+  "checkedAt": "2026-12-14",
+  "issues": [
+    392
+  ],
+  "stage": "93_entrar_no_app",
+  "state": "publicado e aprovado",
+  "base": "main em eb3aaa7",
+  "branch": "icm-93-google-no-app",
+  "pullRequest": {
+    "number": 393,
+    "references": "Refs #392 (sem Closes nem Fixes)",
+    "merged": true,
+    "mergeCommit": "0ac93b2",
+    "method": "squash",
+    "autoMerge": false
+  },
+  "googleClients": {
+    "site": "730443336715-ghrcepvn4bpq1osegr5a72fcndm9vt04",
+    "iphone": "730443336715-7u8dtt2m4lb1thrk3mtd0v06dfj7mfb2",
+    "sameProject": true,
+    "note": "o primeiro cliente do iPhone era de outro projeto (a página do Google mostrava o nome dele); trocado no mesmo PR"
+  },
+  "local": {
+    "xcode": "27.2 (27B52)",
+    "simulator": "iPhone 18 Pro, iOS 27.2",
+    "commands": [
+      {
+        "command": "npm test --prefix app",
+        "result": "424/424",
+        "exit": 0
+      },
+      {
+        "command": "npm test --prefix mobile",
+        "result": "14/14",
+        "exit": 0
+      },
+      {
+        "command": "node --test src/google-auth.test.js (back)",
+        "result": "7/7",
+        "exit": 0
+      },
+      {
+        "command": "xcodebuild ... CODE_SIGN_IDENTITY=- build (simulador)",
+        "result": "ok",
+        "exit": 0
+      }
+    ]
+  },
+  "ci": {
+    "pullRequest": {
+      "number": 393,
+      "checks": 11,
+      "result": "todas passaram (civic-planning pulado)"
+    }
+  },
+  "deploy": {
+    "date": "2026-12-14",
+    "api": "publicada a partir de 0ac93b2",
+    "site": {
+      "commit": "0ac93b2",
+      "builtAt": "2026-12-14T22:04:53.788Z"
+    },
+    "getChecks": {
+      "home": 200,
+      "apiHealth": "ok, googleLogin true",
+      "menuBundle": "traz o botão nativo (GoogleSignIn)"
+    }
+  },
+  "simulator": {
+    "googlePage": "Prosseguir para PoliMatch",
+    "iosPrompt": "\"PoliMatch\" Deseja Usar \"accounts.google.com\"",
+    "cancel": "volta ao menu sem erro",
+    "firstLogin": "falhou: GOOGLE_SIGN_IN_FAILED depois da troca de tokens; compilação sem assinatura, sem acesso ao chaveiro",
+    "secondLogin": "entrou, com a compilação assinada (CODE_SIGN_IDENTITY=-); o plugin devolveu o token e a tela mostrou a conta"
+  },
+  "humanGate": {
+    "decision": "aprovado",
+    "by": "Stefan",
+    "date": "2026-12-14",
+    "evidence": "\"Entrei\", depois de entrar com a conta dele no app do simulador"
+  }
+}

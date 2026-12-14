@@ -2,10 +2,11 @@
 
 ## Status
 
-- Estado: `pronto para gate`
+- Estado: `publicado e aprovado`
 - Issue: #392
-- Branch: `icm-93-google-no-app`
+- Branch: `icm-93-google-no-app`; registro em `icm-93-registro`
 - Base: `main` em `eb3aaa7`
+- PR: #393, mesclado em 14/12/2026 como `0ac93b2` (squash, "Refs #392")
 
 ## Entregue
 
@@ -44,12 +45,46 @@
 - Sem o Entrar com Apple, o app não passa na revisão da App Store (regra
   4.8). Ele chega quando a conta da Apple existir.
 
+## Publicação (14/12/2026)
+
+- O CI do PR #393 passou nas 11 verificações, inclusive a compilação do
+  iPhone e do Android e os testes nos navegadores Chromium e WebKit.
+- A API e o site foram publicados no Dokploy, a partir de `0ac93b2`. O site
+  ficou com `builtAt` 2026-12-14T22:04:53Z.
+- Conferido só com leitura (GET):
+  - home: 200;
+  - `/api/health`: ok, com `googleLogin: true`;
+  - o pacote do menu no ar traz o botão nativo.
+
+## O erro do primeiro teste
+
+- Na primeira tentativa do Stefan, o Google aceitou a conta, mas o app
+  mostrou "Não foi possível entrar com o Google agora.".
+- Essa é a mensagem `GOOGLE_SIGN_IN_FAILED` do plugin. O registro do sistema
+  mostrou que o app chegou a trocar o código por tokens no Google. A falha
+  veio depois, quando o kit tentou guardar a entrada no chaveiro.
+- Causa: a compilação de teste foi feita com `CODE_SIGNING_ALLOWED=NO`. Um
+  app sem assinatura não tem identificador de aplicativo e, sem ele, não
+  acessa o chaveiro.
+- A mesma versão, recompilada com a assinatura local do simulador
+  (`CODE_SIGN_IDENTITY=-`), entrou na segunda tentativa. Nada no código do
+  app nem da API estava errado. No aparelho e nas lojas o app vai sempre
+  assinado.
+- O que mudou no registro (PR `icm-93-registro`):
+  - o `mobile/README.md` explica a compilação assinada para testar o login;
+  - quando o kit falha, o plugin manda o domínio e o código do erro do
+    Google em `data`, com um teste.
+
 ## Próximo passo exato
 
-1. CI verde, mesclar e publicar a API e o site (autorização de 03/12/2026).
-2. O Stefan entra com a conta dele no app do simulador.
+1. Entrar com Apple (regra 4.8 da App Store), quando a conta da Apple
+   existir.
+2. Login no Android, com o cliente OAuth do Android.
 
 ## Human gate
 
-- Decisão: `pendente`
+- Decisão: `aprovado`, em 14/12/2026
 - Responsável: Stefan
+- Evidência: ele entrou com a conta dele no app do simulador e respondeu
+  "Entrei". O registro do app mostrou o token devolvido pelo plugin, e a
+  tela passou a mostrar a conta dele.

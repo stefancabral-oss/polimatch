@@ -43,7 +43,15 @@ public class GoogleSignInPlugin: CAPPlugin, CAPBridgedPlugin {
                     if let googleError = error as? GIDSignInError, googleError.code == .canceled {
                         call.reject("Entrada cancelada.", "CANCELED")
                     } else {
-                        call.reject("Não foi possível entrar com o Google agora.", "GOOGLE_SIGN_IN_FAILED", error)
+                        // O domínio e o código do erro do Google vão junto, para
+                        // o registro do app dizer o que falhou (chaveiro, rede...).
+                        let nsError = error as NSError
+                        call.reject(
+                            "Não foi possível entrar com o Google agora.",
+                            "GOOGLE_SIGN_IN_FAILED",
+                            error,
+                            ["domain": nsError.domain, "googleCode": nsError.code]
+                        )
                     }
                     return
                 }
