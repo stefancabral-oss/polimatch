@@ -1,7 +1,7 @@
 import { PHOTO_SURVEYS } from "../../shared/photo-survey.js";
 import { IDENTITY_KEY, readIdentityKey as readKey, signInWithGoogleCredential } from "./account-session.js";
 import { endSession } from "./api.js";
-import { googleClientId, mountGoogleButton } from "./google-login.js";
+import { googleLoginReady, mountGoogleButton } from "./google-login.js";
 import { PANEL_MARK_KEY, clearPanelMark, hasPanelMark } from "./panel-signal.js";
 import { safeStorage } from "./safe-storage.js";
 
@@ -164,7 +164,7 @@ export function mountSiteMenu({ host = document.body, current = "", onIdentityCh
 
   function render() {
     const account = accountKind(readKey());
-    const googleReady = Boolean(googleClientId());
+    const googleReady = googleLoginReady();
     // "Painel" aparece com conta Google e a marca que a entrada gravou no
     // aparelho. O menu não pergunta nada ao servidor por causa disso.
     const panel = account === "google" && hasPanelMark();

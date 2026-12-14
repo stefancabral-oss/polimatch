@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGoogleIdentityVerifier } from "./google-auth.js";
+import { NATIVE_GOOGLE_CLIENT_IDS, createGoogleIdentityVerifier } from "./google-auth.js";
 
 test("Google login remains optional when the client id is absent", async () => {
   const verifier = createGoogleIdentityVerifier({ clientId: "" });
@@ -20,10 +20,27 @@ test("Google identity is derived from a verified token and stable subject", asyn
     },
   });
   const identity = await verifier.verify("signed-id-token");
-  assert.deepEqual(calls, [{ idToken: "signed-id-token", audience: "web-client.apps.googleusercontent.com" }]);
+  assert.deepEqual(calls, [{ idToken: "signed-id-token", audience: ["web-client.apps.googleusercontent.com", ...NATIVE_GOOGLE_CLIENT_IDS] }]);
   // O e-mail e se o Google o conferiu vêm junto (ICM 89, #381): só para a
   // entrada comparar com a lista do painel. A rota tira os dois antes do banco.
   assert.deepEqual(identity, { subject: "google-sub-123", displayName: "Bia", avatarUrl: "https://example.com/avatar.jpg", email: "painel@example.test", emailVerified: true });
+});
+
+test("the iPhone app's Google client is accepted alongside the site's (ICM 93)", async () => {
+  assert.deepEqual([...NATIVE_GOOGLE_CLIENT_IDS], ["293563959322-4hfoih0gqtv1rnogggum9fs67e71oe6o.apps.googleusercontent.com"]);
+  const calls = [];
+  const client = { async verifyIdToken(options) { calls.push(options.audience); return { getPayload: () => ({ sub: "app-sub" }) }; } };
+  const verifier = createGoogleIdentityVerifier({ clientId: " web-client ", nativeClientIds: [" ios-client ", "", "web-client"], client });
+  assert.equal((await verifier.verify("token")).subject, "app-sub");
+  const siteOnly = createGoogleIdentityVerifier({ clientId: "web-client", nativeClientIds: [], client });
+  await siteOnly.verify("token");
+  assert.deepEqual(calls, [["web-client", "ios-client"], "web-client"]);
+});
+
+test("the app's client alone does not turn Google login on", async () => {
+  const verifier = createGoogleIdentityVerifier({ clientId: "", nativeClientIds: ["ios-client"] });
+  assert.equal(verifier.configured, false);
+  await assert.rejects(verifier.verify("credential"), (error) => error.code === "GOOGLE_LOGIN_NOT_CONFIGURED");
 });
 
 test("email is never promoted to an account key", async () => {

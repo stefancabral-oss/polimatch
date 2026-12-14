@@ -80,3 +80,16 @@ completo nem o Android Studio.
 - **Dois apps nativos do zero.** Dobra o trabalho de cada tela.
 - **TWA no Android e outra coisa no iPhone.** Duas técnicas para manter, e
   o iPhone continuaria precisando de app nativo.
+
+## Atualização de 14/12/2026: o login do Google no app (ICM 93, #392)
+
+- O Stefan criou o cliente OAuth do Google para iPhone. O login do Google
+  no app entra antes do Entrar com Apple, que espera a conta da Apple.
+- O login usa um plugin próprio, com o kit oficial do Google e nada mais.
+  O plugin pronto mais usado traz o kit do Facebook junto.
+- A API aceita o token do cliente do site ou do cliente do iPhone. O ID do
+  cliente do iPhone fica no código, como as origens do app.
+- O cliente do iPhone foi criado num projeto do Google Cloud diferente do
+  projeto do login do site. A tela do Google mostra o nome daquele projeto.
+  Antes das lojas, o cliente precisa estar no projeto do site. Trocar é
+  mudar o ID no `Info.plist` e na lista da API.
