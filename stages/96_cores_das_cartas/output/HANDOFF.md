@@ -2,11 +2,13 @@
 
 ## Status
 
-- Estado: `pronto para gate`
-- Issue: #389
+- Estado: `publicado, à espera do gate`
+- Issue: #389 (aberta até o Stefan ver as cartas no ar)
 - Branch: `icm-96-cores-das-cartas`
-- PR: a abrir, com "Refs #389"
+- PR: #390, com "Refs #389", mesclado em 11/12/2026 (21:22 UTC) como `2d9ff67`
 - Base: `main` em `04f1934`
+- No ar: app publicado em 14/12/2026 (20:01 UTC) no commit `2d9ff67`; a API
+  não muda neste estágio e não foi republicada
 
 ## Entregue
 
@@ -36,6 +38,19 @@ Da raiz, no macOS (a máscara da pessoa vem do Vision):
 Usa as máscaras guardadas em `output/masks`; com `--masks` gera de novo. As
 artes de origem do estágio 29 não mudam e são conferidas pelo SHA-256.
 
+## Publicação
+
+- CI do PR #390: as 11 verificações passaram (inclusive o teste de navegador
+  em Chromium e WebKit e o build dos apps iOS e Android); o CI da `main` em
+  `2d9ff67` também passou.
+- O Stefan disse "Publica." Mesclado por squash e app publicado pelo botão
+  Deploy do serviço PWA no painel (50 s), depois de ele entrar no painel.
+- Conferido no ar, só por GET: `version.json` com `builtAt`
+  2026-12-14T20:01:59Z; a capa responde 200; os 40 WebPs `-v03-` respondem
+  200 como `image/webp`; o pacote `political-chromas` no ar tem as 40
+  referências novas, a edição `pedras-politicos-v3` e as 20 pedras, e nenhuma
+  referência `-v02-`; um WebP `-v02-` antigo responde 404.
+
 ## Não entregue / pendente
 
 - O Stefan ver as cartas no ar e dizer se alguma pedra deve mudar.
@@ -62,9 +77,10 @@ artes de origem do estágio 29 não mudam e são conferidas pelo SHA-256.
 
 ## Próximo passo exato
 
-1. CI verde, mesclar e publicar o app (autorização de 03/12/2026).
-2. Conferir no ar que os 40 WebPs novos respondem 200.
-3. Mandar ao Stefan a folha de antes e depois.
+1. O Stefan olha as cartas no ar (a folha de antes e depois já foi mandada).
+2. Se ele pedir outra pedra para alguém: mudar `references/gems.json`, rodar
+   `build.py`, testar e publicar de novo.
+3. Com o sim dele, fechar a #389.
 
 ## Human gate
 

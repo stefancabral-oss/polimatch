@@ -1,16 +1,19 @@
 {
-  "checkedAt": "2026-12-11",
+  "checkedAt": "2026-12-14",
   "issues": [
     389
   ],
   "stage": "96_cores_das_cartas",
-  "state": "pronto para gate",
+  "state": "publicado, à espera do gate",
   "base": "main em 04f1934",
   "branch": "icm-96-cores-das-cartas",
   "pullRequest": {
-    "number": null,
+    "number": 390,
     "references": "Refs #389 (sem Closes nem Fixes)",
-    "merged": false,
+    "merged": true,
+    "mergedAt": "2026-12-11T21:22:00Z",
+    "mergeCommit": "2d9ff67b3c4f22cd96453442d2cc838367f374f6",
+    "method": "squash",
     "autoMerge": false
   },
   "local": {
@@ -57,5 +60,42 @@
     },
     "removed": "os 40 WebPs -v02- de app/public/chromas/politicos; as artes de origem do estágio 29 ficam"
   },
-  "review": "output/review.jpg, antes em cima e depois embaixo, olhada carta a carta"
+  "review": "output/review.jpg, antes em cima e depois embaixo, olhada carta a carta",
+  "ci": {
+    "pullRequest": {
+      "run": 48822981995,
+      "checks": 11,
+      "result": "todas passaram"
+    },
+    "main": {
+      "run": 48878450411,
+      "commit": "2d9ff67",
+      "result": "success"
+    }
+  },
+  "deploy": {
+    "date": "2026-12-14",
+    "service": "PWA",
+    "commit": "2d9ff67",
+    "buildSeconds": 50,
+    "api": "não republicada; nada muda nela",
+    "authorizedBy": "Stefan: \"Publica.\"",
+    "live": {
+      "versionBuiltAt": "2026-12-14T20:01:59.049Z",
+      "home": 200,
+      "webpV03": {
+        "checked": 40,
+        "ok": 40,
+        "contentType": "image/webp"
+      },
+      "bundle": "political-chromas com 40 referências -v03-, edição pedras-politicos-v3, 20 pedras, nenhuma -v02-",
+      "oldV02Sample": 404,
+      "method": "só GET"
+    }
+  },
+  "humanGate": {
+    "decision": "pendente",
+    "owner": "Stefan",
+    "note": "a issue fica aberta até ele ver as cartas no ar"
+  }
 }
