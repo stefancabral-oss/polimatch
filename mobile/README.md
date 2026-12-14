@@ -38,7 +38,7 @@ npx cap open android    # abre no Android Studio
 compila `app/` como o site é compilado (validadores e Vite), com
 `VITE_API_URL=https://api.polimatch.com.br`, a API do site no ar, e sem
 `VITE_GOOGLE_CLIENT_ID`: o botão do Google do site não funciona dentro de
-app, e o login do app chega no estágio 93. Para um só sistema:
+app. No iPhone, o botão do app usa o login nativo (abaixo). Para um só sistema:
 `npm run sync:ios` ou `npm run sync:android`.
 
 Pela linha de comando, para o simulador e sem assinatura:
@@ -50,6 +50,28 @@ xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
 ```
 
 APK de teste: `cd mobile/android && ./gradlew assembleDebug`.
+
+## Entrar com o Google no iPhone
+
+Desde o [ICM 93] #392, o app do iPhone entra com o Google pelo kit oficial
+(`plugins/google-sign-in`, GoogleSignIn-iOS). O cliente do Google fica no
+`Info.plist` (`GIDClientID` e o endereço de volta), e a API aceita o mesmo
+cliente (`back/src/google-auth.js`). Os três são presos juntos por um teste.
+
+Para testar o login no simulador, compile **com** a assinatura local, sem
+`CODE_SIGNING_ALLOWED=NO`. O kit guarda a entrada no chaveiro do iPhone, e um
+app sem assinatura não tem acesso a ele. Nesse caso o Google aceita a conta e,
+na volta, o app mostra "Não foi possível entrar com o Google agora."
+
+```sh
+cd mobile/ios/App
+xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  CODE_SIGN_IDENTITY=- build
+```
+
+Quando o kit falha, o registro do app (`⚡️  [error]`) traz o domínio e o
+código do erro do Google em `data`.
 
 ## Ícone e abertura
 

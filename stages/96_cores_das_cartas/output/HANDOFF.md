@@ -84,6 +84,9 @@ artes de origem do estágio 29 não mudam e são conferidas pelo SHA-256.
 
 ## Human gate
 
-- Decisão: `pendente`
+- Decisão: `aprovado`, em 14/12/2026
 - Responsável: Stefan
-- Observação: a issue fica aberta até ele ver as cartas no ar.
+- Observação: ele já tinha votado e não via as 20 cartas no site. Por isso
+  recebeu uma folha com as 20 cartas numeradas e a pedra de cada uma, e
+  respondeu "Todas estão boas". Nenhuma pedra mudou, e a issue #389 foi
+  fechada.

@@ -4,7 +4,7 @@
     389
   ],
   "stage": "96_cores_das_cartas",
-  "state": "publicado, à espera do gate",
+  "state": "publicado e aprovado",
   "base": "main em 04f1934",
   "branch": "icm-96-cores-das-cartas",
   "pullRequest": {
@@ -94,8 +94,9 @@
     }
   },
   "humanGate": {
-    "decision": "pendente",
-    "owner": "Stefan",
-    "note": "a issue fica aberta até ele ver as cartas no ar"
+    "decision": "aprovado",
+    "by": "Stefan",
+    "date": "2026-12-14",
+    "evidence": "Ele viu a folha das 20 cartas numeradas, com a pedra de cada uma, e respondeu \"Todas estão boas\". A issue #389 foi fechada no mesmo dia."
   }
 }
