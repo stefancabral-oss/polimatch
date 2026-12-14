@@ -5,7 +5,7 @@ import { OAuth2Client } from "google-auth-library";
 // como o do site vai dentro da página. Fica no código, ao lado das origens do
 // app, para não depender de variável do servidor.
 export const NATIVE_GOOGLE_CLIENT_IDS = Object.freeze([
-  "293563959322-4hfoih0gqtv1rnogggum9fs67e71oe6o.apps.googleusercontent.com",
+  "730443336715-7u8dtt2m4lb1thrk3mtd0v06dfj7mfb2.apps.googleusercontent.com",
 ]);
 
 export function createGoogleIdentityVerifier({ clientId = process.env.GOOGLE_CLIENT_ID, nativeClientIds = NATIVE_GOOGLE_CLIENT_IDS, client } = {}) {

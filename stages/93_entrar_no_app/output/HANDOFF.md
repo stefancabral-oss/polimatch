@@ -33,12 +33,14 @@
   - o menu do app mostra "Continuar com o Google";
   - o toque abre o aviso do iOS e, depois dele, a página de login do Google;
   - fechar a página volta ao menu sem erro.
+  - com o cliente do projeto do site, a página do Google diz "Prosseguir
+    para PoliMatch" e o aviso do iOS diz "PoliMatch".
 
 ## Riscos conhecidos
 
-- O cliente do iPhone está num projeto do Google Cloud diferente do projeto
-  do site, e a página do Google mostra o nome daquele projeto. Antes das
-  lojas, precisa estar no projeto do site.
+- O primeiro cliente do iPhone era de outro projeto do Google Cloud, e a
+  página do Google mostrava o nome daquele projeto. Ele foi trocado pelo
+  cliente criado no projeto do login do site.
 - Sem o Entrar com Apple, o app não passa na revisão da App Store (regra
   4.8). Ele chega quando a conta da Apple existir.
 

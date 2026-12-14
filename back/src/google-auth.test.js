@@ -27,7 +27,7 @@ test("Google identity is derived from a verified token and stable subject", asyn
 });
 
 test("the iPhone app's Google client is accepted alongside the site's (ICM 93)", async () => {
-  assert.deepEqual([...NATIVE_GOOGLE_CLIENT_IDS], ["293563959322-4hfoih0gqtv1rnogggum9fs67e71oe6o.apps.googleusercontent.com"]);
+  assert.deepEqual([...NATIVE_GOOGLE_CLIENT_IDS], ["730443336715-7u8dtt2m4lb1thrk3mtd0v06dfj7mfb2.apps.googleusercontent.com"]);
   const calls = [];
   const client = { async verifyIdToken(options) { calls.push(options.audience); return { getPayload: () => ({ sub: "app-sub" }) }; } };
   const verifier = createGoogleIdentityVerifier({ clientId: " web-client ", nativeClientIds: [" ios-client ", "", "web-client"], client });

@@ -89,7 +89,6 @@ completo nem o Android Studio.
   O plugin pronto mais usado traz o kit do Facebook junto.
 - A API aceita o token do cliente do site ou do cliente do iPhone. O ID do
   cliente do iPhone fica no código, como as origens do app.
-- O cliente do iPhone foi criado num projeto do Google Cloud diferente do
-  projeto do login do site. A tela do Google mostra o nome daquele projeto.
-  Antes das lojas, o cliente precisa estar no projeto do site. Trocar é
-  mudar o ID no `Info.plist` e na lista da API.
+- O primeiro cliente do iPhone foi criado em outro projeto do Google Cloud, e
+  a tela do Google mostrava o nome daquele projeto. No mesmo dia o Stefan
+  criou o cliente no projeto do login do site, e o app passou a usar esse.

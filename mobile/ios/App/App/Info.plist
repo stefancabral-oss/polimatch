@@ -27,14 +27,14 @@
 			<string>google</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.293563959322-4hfoih0gqtv1rnogggum9fs67e71oe6o</string>
+				<string>com.googleusercontent.apps.730443336715-7u8dtt2m4lb1thrk3mtd0v06dfj7mfb2</string>
 			</array>
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GIDClientID</key>
-	<string>293563959322-4hfoih0gqtv1rnogggum9fs67e71oe6o.apps.googleusercontent.com</string>
+	<string>730443336715-7u8dtt2m4lb1thrk3mtd0v06dfj7mfb2.apps.googleusercontent.com</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
