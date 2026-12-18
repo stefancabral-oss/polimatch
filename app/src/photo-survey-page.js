@@ -23,6 +23,7 @@ import { createSocialPages } from "./social-page.js";
 import { routeFromSearch, pageSearch, socialHref, tabForRoute } from "./social-routes.js";
 import { avatarMarkup } from "./social-view.js";
 import { safeStorage } from "./safe-storage.js";
+import { announceFirstPaint } from "./app-launch.js";
 import {
   NO_ROUNDS,
   PHOTO_SURVEY_STORAGE_KEY,
@@ -3583,5 +3584,7 @@ if ("scrollRestoration" in window.history) {
 // O sw.js não intercepta nada: só limpa caches de versões antigas.
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 
+// No app do iPhone, o símbolo da abertura sai quando a capa desenhar (ICM 97).
+announceFirstPaint(root);
 init();
 siteMenu.refresh();

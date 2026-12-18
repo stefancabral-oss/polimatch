@@ -13,6 +13,23 @@ body {
   background: #fff;
 }
 
+/* A faixa do relógio (ICM 97). No app, e no site salvo na tela de início, a
+   página vai até o topo da tela, e ao rolar o conteúdo passava por trás do
+   relógio e da ilha. A faixa branca tem a altura da área de cima que o
+   aparelho reserva e fica por cima da página, abaixo do menu e dos avisos.
+   No navegador essa área é zero, e a faixa não aparece. */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: env(safe-area-inset-top, 0px);
+  background: #fff;
+  pointer-events: none;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, system-ui, sans-serif;
   color: #111418;

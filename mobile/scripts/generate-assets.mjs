@@ -40,12 +40,18 @@ export const ADAPTIVE_SAFE_DIAMETER_DP = 66;
 // versões anteriores.
 export const SPLASH_ICON_DP = 288;
 export const SPLASH_SYMBOL_DIAMETER_DP = 160;
-export const IOS_SPLASH_SIZE = 2732;
-// A abertura do iPhone preenche a tela pela altura: o símbolo, dentro de um
-// círculo de 18% do lado do quadrado, fica com cerca de um terço da largura
-// de um iPhone.
-export const IOS_SPLASH_SYMBOL_SHARE = 0.18;
-export const IOS_SPLASH_FILES = Object.freeze(["splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"]);
+// Abertura do iPhone (ICM 97): o símbolo pequeno no centro do fundo branco,
+// sem esticar, como o Android. Antes era um quadrado de 2732 px que cobria a
+// tela inteira; em 18/12/2026 o iPhone (simulador) tinha marcado essa
+// abertura como ruim e o app abria numa tela preta. O quadrado tem 160 pontos
+// e o símbolo, dentro de um círculo de 150 pontos, fica com cerca de um terço
+// da largura de um iPhone, como antes.
+export const IOS_SPLASH_POINTS = 160;
+export const IOS_SPLASH_SYMBOL_POINTS = 150;
+export const IOS_SPLASH_SCALES = Object.freeze({ "splash.png": 1, "splash@2x.png": 2, "splash@3x.png": 3 });
+export const IOS_SPLASH_FILES = Object.freeze(Object.keys(IOS_SPLASH_SCALES));
+// As imagens de 2732 px do modelo do Capacitor, que saem.
+const IOS_OLD_SPLASH_FILES = Object.freeze(["splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"]);
 
 const GOLD = [214, 181, 102];
 const WHITE = { r: 255, g: 255, b: 255, alpha: 1 };
@@ -189,9 +195,14 @@ export async function generate() {
   written.push(path.relative(mobileDir, iosIcon));
 
   const symbol = await symbolSquare(SOURCE_SYMBOL, 2400);
-  const iosSplash = await symbolOn(symbol, IOS_SPLASH_SIZE, IOS_SPLASH_SIZE * IOS_SPLASH_SYMBOL_SHARE, WHITE);
-  const iosSplashFlat = await sharp(iosSplash).flatten({ background: "#ffffff" }).png(PNG).toBuffer();
-  for (const name of IOS_SPLASH_FILES) await out(path.join(IOS_ASSETS, "Splash.imageset", name), iosSplashFlat);
+  const splashSet = path.join(IOS_ASSETS, "Splash.imageset");
+  for (const [name, scale] of Object.entries(IOS_SPLASH_SCALES)) {
+    const iosSplash = await symbolOn(symbol, IOS_SPLASH_POINTS * scale, IOS_SPLASH_SYMBOL_POINTS * scale, WHITE);
+    await out(path.join(splashSet, name), await sharp(iosSplash).flatten({ background: "#ffffff" }).png(PNG).toBuffer());
+  }
+  const splashImages = Object.entries(IOS_SPLASH_SCALES).map(([filename, scale]) => ({ idiom: "universal", filename, scale: `${scale}x` }));
+  await out(path.join(splashSet, "Contents.json"), Buffer.from(`${JSON.stringify({ images: splashImages, info: { version: 1, author: "xcode" } }, null, 2)}\n`));
+  for (const name of IOS_OLD_SPLASH_FILES) await rm(path.join(splashSet, name), { force: true });
 
   // Android: ícones antigos, quadrado e redondo.
   for (const [density, scale] of Object.entries(DENSITIES)) {
