@@ -428,6 +428,21 @@
   font-weight: 700;
 }
 
+/* O texto da peça é branco (ICM 97): a regra geral dos links das telas
+   sociais (.sp-main a, cor herdada) deixava o selo e o título em preto, sobre
+   a foto escura. */
+.sp-main a.sp-tile {
+  color: #fff;
+}
+
+/* Com imagem, o selo vai para baixo (ICM 97): em cima, à esquerda, fica o
+   logo das cartas do site. Sem imagem, o título ocupa a parte de baixo, e o
+   selo fica em cima. */
+.sp-tile img ~ .sp-tile-flag {
+  top: auto;
+  bottom: 6px;
+}
+
 .sp-grid.is-pinning .sp-tile[aria-pressed="false"] img {
   opacity: 0.55;
 }

@@ -51,6 +51,18 @@ test("a capa monta o bloco das próximas pesquisas pelo menu: sem anúncio, sem 
   assert.match(css, /\.ps-home:empty \{\s*display: none;\s*\}/);
 });
 
+test("a faixa do relógio cobre a área de cima do aparelho, por cima da página e abaixo do menu (ICM 97)", () => {
+  const css = readFileSync(new URL("./photo-survey.css", import.meta.url), "utf8");
+  const strip = css.match(/body::before \{([^}]*)\}/);
+  assert.ok(strip, "a faixa existe");
+  for (const rule of [/position: fixed;/, /top: 0;/, /left: 0;/, /right: 0;/, /height: env\(safe-area-inset-top, 0px\);/, /background: #fff;/, /pointer-events: none;/, /z-index: 20;/]) {
+    assert.match(strip[1], rule);
+  }
+  // O menu e as folhas por cima da página ficam acima da faixa.
+  const menu = readFileSync(new URL("./site-menu.css", import.meta.url), "utf8");
+  assert.match(menu, /\.pm-menu \{\s*position: fixed;[^}]*z-index: 30;/);
+});
+
 test("o menu leva cada pesquisa ao endereço dela, na ordem da capa, sem nenhum \"Em breve\"", () => {
   const markup = menuMarkup();
   assert.match(markup, /<a class="pm-item" href="\.\/\?p=politica-2026-01"><span>Quem você prefere\?<\/span><small class="pm-sub">Política<\/small><\/a>/);

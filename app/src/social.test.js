@@ -187,6 +187,21 @@ test("perfil: a pesquisa do site encerrada aparece marcada e leva ao resultado f
   assert.doesNotMatch(tileMarkup(open, { art: () => ({ src: "/x.webp" }) }), /Encerrada/);
 });
 
+test("o selo Encerrada fica embaixo da imagem, longe do logo da carta, e em cima sem imagem (ICM 97)", () => {
+  const closed = { kind: "site", id: "a", title: "Quem?", subject: "Política", cardId: "x", closed: true, href: "./?p=a" };
+  // Com imagem, o selo vem depois da imagem: é ela que o CSS usa para descer o selo.
+  assert.match(tileMarkup(closed, { art: () => ({ src: "/x.webp" }) }), /<img [^>]+><span class="sp-tile-flag">Encerrada<\/span>/);
+  assert.match(tileMarkup(closed), /^<a [^>]+><span class="sp-tile-flag">Encerrada<\/span><span class="sp-tile-title">/);
+  const css = readFileSync(new URL("./social.css", import.meta.url), "utf8");
+  assert.match(css, /\.sp-tile-flag \{\s*position: absolute;\s*top: 6px;\s*left: 6px;/);
+  assert.match(css, /\.sp-tile img ~ \.sp-tile-flag \{\s*top: auto;\s*bottom: 6px;\s*\}/);
+  // A regra geral dos links (.sp-main a) herda a cor escura; a peça volta ao branco.
+  assert.match(css, /\.sp-main a \{[^}]*color: inherit;/);
+  const tileRule = css.indexOf(".sp-main a.sp-tile {");
+  assert.ok(tileRule > css.indexOf(".sp-main a {"), "a regra da peça vem depois e é mais específica");
+  assert.match(css.slice(tileRule), /^\.sp-main a\.sp-tile \{\s*color: #fff;\s*\}/);
+});
+
 test("feed na tela: Você está em dia só depois de pesquisa de quem a pessoa segue, e as sobras vão embaixo", () => {
   const following = { kind: "following", survey: { id: "f1" } };
   const suggested = { kind: "suggested", survey: { id: "s1" } };

@@ -1,0 +1,104 @@
+{
+  "checkedAt": "2026-12-18",
+  "issues": [
+    395
+  ],
+  "stage": "97_abertura_do_app",
+  "state": "PR aberto, sem merge e sem publicação",
+  "base": "main em 5da8c2d",
+  "branch": "icm-97-abertura-do-app",
+  "pullRequest": {
+    "references": "Refs #395 (sem Closes nem Fixes)",
+    "merged": false,
+    "autoMerge": false
+  },
+  "published": false,
+  "local": {
+    "xcode": "27.2 (27B52)",
+    "simulator": "iPhone 18 Pro, iOS 27.2",
+    "build": "Debug, assinatura local (CODE_SIGN_IDENTITY=-), pacotes do cache, sem baixar nada",
+    "commands": [
+      {
+        "command": "npm test --prefix app",
+        "result": "432/432",
+        "exit": 0
+      },
+      {
+        "command": "npm test --prefix mobile",
+        "result": "16/16",
+        "exit": 0
+      },
+      {
+        "command": "node --test shared/*.test.js",
+        "result": "246/246",
+        "exit": 0
+      },
+      {
+        "command": "npm run web --prefix mobile",
+        "result": "build ok; pmLaunchCover no pacote",
+        "exit": 0
+      },
+      {
+        "command": "npx cap sync ios",
+        "result": "ok",
+        "exit": 0
+      },
+      {
+        "command": "xcodebuild -configuration Debug (simulador)",
+        "result": "App.app",
+        "exit": 0
+      }
+    ]
+  },
+  "launchTiming": {
+    "method": "foto da tela a cada 0,4 s depois de xcrun simctl launch",
+    "before": {
+      "build": "14/12",
+      "blackSeconds": [
+        0,
+        6.0
+      ],
+      "blankWhiteSeconds": [
+        6.5,
+        9.5
+      ],
+      "symbolSeconds": null,
+      "contentAt": 10.1
+    },
+    "afterFirstLaunch": {
+      "blackSeconds": null,
+      "blankWhiteSeconds": null,
+      "symbolSeconds": [
+        0.8,
+        6.3
+      ],
+      "contentAt": 6.8
+    },
+    "afterNextLaunch": {
+      "blackSeconds": null,
+      "blankWhiteSeconds": null,
+      "symbolSeconds": [
+        0.6,
+        3.6
+      ],
+      "contentAt": 4.0,
+      "pageFinishedAt": 3.56
+    },
+    "splashBoard": {
+      "before": "Snapshot generation request ... rejected due to the app being denylisted (a cada abertura)",
+      "after": "sem recusa depois da instalação nova"
+    }
+  },
+  "visual": {
+    "launchSymbolSameSpotAsCover": true,
+    "statusBarStripCoversScrolledContent": true,
+    "closedBadgeBottomLeftWhite": true,
+    "screenshotsInRepo": false,
+    "screenshotsNote": "as fotos mostram escolhas e fotos pessoais da conta de teste; ficaram fora do repositório"
+  },
+  "notVerified": [
+    "Release e iPhone de verdade",
+    "site publicado (nada foi publicado)",
+    "CI do PR (ler no PR)"
+  ]
+}

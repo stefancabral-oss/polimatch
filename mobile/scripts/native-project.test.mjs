@@ -11,7 +11,8 @@ import {
   ADAPTIVE_SAFE_DIAMETER_DP,
   DENSITIES,
   IOS_SPLASH_FILES,
-  IOS_SPLASH_SIZE,
+  IOS_SPLASH_POINTS,
+  IOS_SPLASH_SCALES,
   LEGACY_ICON_DP,
   SPLASH_ICON_DP,
 } from "./generate-assets.mjs";
@@ -76,16 +77,50 @@ test("iPhone: ícone de 1024 sem transparência e abertura branca com o símbolo
   const icon = iosAssets("AppIcon.appiconset", "AppIcon-512@2x.png");
   assert.deepEqual(readFileSync(icon), bytes("assets", "icon-1024.png"));
   assert.equal((await sharp(icon).metadata()).hasAlpha, false);
+  // ICM 97: o símbolo pequeno, em 1x, 2x e 3x, e nada mais na pasta.
   const splash = JSON.parse(readFileSync(iosAssets("Splash.imageset", "Contents.json"), "utf8"));
-  assert.deepEqual(splash.images.map((image) => image.filename).sort(), [...IOS_SPLASH_FILES].sort());
-  for (const name of IOS_SPLASH_FILES) {
+  assert.deepEqual(
+    splash.images.map((image) => [image.filename, image.scale]),
+    Object.entries(IOS_SPLASH_SCALES).map(([name, scale]) => [name, `${scale}x`]),
+  );
+  assert.deepEqual(readdirSync(iosAssets("Splash.imageset")).sort(), ["Contents.json", ...IOS_SPLASH_FILES].sort());
+  for (const [name, scale] of Object.entries(IOS_SPLASH_SCALES)) {
     const file = iosAssets("Splash.imageset", name);
-    assert.deepEqual(await size(file), [IOS_SPLASH_SIZE, IOS_SPLASH_SIZE]);
+    const side = IOS_SPLASH_POINTS * scale;
+    assert.deepEqual(await size(file), [side, side]);
     const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const pixel = (x, y) => [...data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3)];
     assert.deepEqual(pixel(0, 0), [255, 255, 255], "fundo branco");
-    assert.notDeepEqual(pixel(info.width / 2, info.height / 2 + 40), [255, 255, 255], "símbolo no centro");
+    assert.notDeepEqual(pixel(Math.round(side / 2), Math.round(side / 2 + 6 * scale)), [255, 255, 255], "símbolo no centro");
   }
+});
+
+test("iPhone: a abertura é o símbolo de 160 pontos no centro do branco fixo, sem esticar", () => {
+  const storyboard = read("ios", "App", "App", "Base.lproj", "LaunchScreen.storyboard");
+  assert.match(storyboard, /launchScreen="YES"/);
+  assert.match(storyboard, /<imageView [^>]*contentMode="scaleAspectFit"[^>]*image="Splash"/);
+  assert.match(storyboard, new RegExp(`<image name="Splash" width="${IOS_SPLASH_POINTS}" height="${IOS_SPLASH_POINTS}"/>`));
+  assert.match(storyboard, /firstAttribute="width" constant="160"/);
+  assert.match(storyboard, /firstAttribute="height" constant="160"/);
+  assert.match(storyboard, /firstAttribute="centerX"/);
+  assert.match(storyboard, /firstAttribute="centerY"/);
+  // Branco fixo, como a página: a cor do sistema ficaria preta no modo escuro.
+  assert.match(storyboard, /<color key="backgroundColor" white="1" alpha="1"/);
+  assert.doesNotMatch(storyboard, /systemBackgroundColor|scaleAspectFill/);
+});
+
+test("iPhone: o logo da abertura fica na frente até a página desenhar a primeira tela", () => {
+  const scene = read("ios", "App", "App", "SceneDelegate.swift");
+  assert.match(scene, /window\.backgroundColor = \.white/, "nada de preto por trás da página");
+  assert.match(scene, /UIStoryboard\(name: "LaunchScreen", bundle: nil\)/, "a capa é a própria tela de abertura");
+  assert.match(scene, /static let message = "pmLaunchCover"/, "o mesmo nome que a página usa");
+  assert.match(scene, /removeScriptMessageHandler\(forName: LaunchCover\.message\)/);
+  // Sem aviso da página, a capa sai sozinha: depois de a página carregar, ou no limite.
+  assert.match(scene, /observe\(\\\.isLoading/);
+  assert.match(scene, /asyncAfter\(deadline: \.now\(\) \+ LaunchCover\.afterLoad\)/);
+  assert.match(scene, /asyncAfter\(deadline: \.now\(\) \+ LaunchCover\.limit\)/);
+  const page = readFileSync(path.join(repo, "app", "src", "app-launch.js"), "utf8");
+  assert.match(page, /export const LAUNCH_MESSAGE = "pmLaunchCover";/);
 });
 
 test("Android: ícones em todas as densidades, com as cartas dentro do círculo seguro", async () => {
