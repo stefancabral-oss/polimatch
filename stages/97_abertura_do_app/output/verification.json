@@ -4,15 +4,18 @@
     395
   ],
   "stage": "97_abertura_do_app",
-  "state": "PR aberto, sem merge e sem publicação",
+  "state": "publicado, à espera do gate",
   "base": "main em 5da8c2d",
-  "branch": "icm-97-abertura-do-app",
+  "branch": "icm-97-abertura-do-app (mesclada)",
   "pullRequest": {
+    "number": 396,
     "references": "Refs #395 (sem Closes nem Fixes)",
-    "merged": false,
+    "merged": true,
+    "mergeCommit": "0a05451",
+    "method": "squash",
     "autoMerge": false
   },
-  "published": false,
+  "published": true,
   "local": {
     "xcode": "27.2 (27B52)",
     "simulator": "iPhone 18 Pro, iOS 27.2",
@@ -98,7 +101,34 @@
   },
   "notVerified": [
     "Release e iPhone de verdade",
-    "site publicado (nada foi publicado)",
-    "CI do PR (ler no PR)"
-  ]
+    "foto de tela do CI do iPhone (não baixada)",
+    "site no celular de verdade"
+  ],
+  "ci": {
+    "pr": {
+      "result": "success",
+      "checks": "ci-gate, design-validator, native-apps android e ios, browser-smoke chromium e webkit",
+      "iosMinutes": 10.3
+    }
+  },
+  "deploy": {
+    "date": "2026-12-19",
+    "service": "PWA",
+    "commit": "0a05451",
+    "buildSeconds": 83,
+    "api": "não republicada; nada muda nela",
+    "authorizedBy": "Stefan: \"Mescla e publica\"",
+    "live": {
+      "versionBuiltAt": "2026-12-19T00:01:08.595Z",
+      "previousBuiltAt": "2026-12-14T22:04:53.788Z",
+      "home": 200,
+      "apiHealth": 200,
+      "bundle": "pmLaunchCover no main; body::before com env(safe-area-inset-top); .sp-main a.sp-tile{color:#fff}; .sp-tile img~.sp-tile-flag{top:auto;bottom:6px}",
+      "method": "só GET"
+    }
+  },
+  "humanGate": {
+    "decision": "pendente",
+    "by": "Stefan"
+  }
 }

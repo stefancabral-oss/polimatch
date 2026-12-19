@@ -2,13 +2,13 @@
 
 ## Status
 
-- Estado: `pronto para gate` (PR aberto, sem merge e sem publicação)
+- Estado: `publicado, à espera do gate`
 - Issue: #395
-- Branch: `icm-97-abertura-do-app`
-- PR: aberto em 18/12/2026, a pedido do Stefan ("Abre issue e PR"); antes
-  ele tinha pedido só o trabalho local ("não abra PR, não faça merge e não
-  publique"), e o merge e a publicação seguem à espera do sim dele
-- Último commit: o do PR; base `main` em `5da8c2d`
+- Branch: `icm-97-abertura-do-app` (mesclada)
+- PR: #396, aberto em 18/12/2026 a pedido do Stefan ("Abre issue e PR") e
+  mesclado por squash em `0a05451` depois de ele dizer "Mescla e publica"
+- No ar: site publicado em 19/12/2026 (00:01 UTC) no commit `0a05451`; a API
+  não muda neste estágio e não foi republicada
 
 ## Entregue
 
@@ -48,9 +48,24 @@ Medido com uma foto da tela a cada 0,4 s:
 - As fotos da conferência ficaram fora do repositório: mostram as escolhas e
   fotos pessoais da conta usada no teste.
 
+## Publicação (18/12/2026, noite)
+
+- O CI do PR #396 passou em todas as verificações, inclusive a compilação do
+  iPhone (10 min) e do Android e os testes nos navegadores Chromium e WebKit.
+- Mesclado por squash em `0a05451`. Site publicado pelo botão Deploy do
+  serviço PWA no painel (1 min 23 s), depois de ele entrar no painel.
+- Conferido no ar, só por GET:
+  - `version.json` com `builtAt` 2026-12-19T00:01:08Z (antes, 14/12);
+  - home: 200; `/api/health`: 200;
+  - o pacote no ar traz o aviso `pmLaunchCover`, a faixa
+    `body::before` com `env(safe-area-inset-top)` e as regras do selo
+    (`.sp-main a.sp-tile` e `.sp-tile img ~ .sp-tile-flag`).
+- O app do iPhone leva a abertura nova na próxima compilação (já instalada
+  no simulador do iMac). A foto de tela que o CI do iPhone guarda não foi
+  baixada.
+
 ## Não entregue / pendente
 
-- Mesclar e publicar: só com o sim do Stefan.
 - Medir a abertura em Release e num iPhone de verdade (espera a conta da
   Apple). Os tempos acima são do simulador, em Debug.
 - O CI do iPhone tira uma foto da tela depois de abrir o app; vale olhar essa
@@ -85,9 +100,9 @@ Medido com uma foto da tela a cada 0,4 s:
 
 ## Próximo passo exato
 
-1. O Stefan olha o app no simulador (já instalado) e decide o merge.
-2. Com o sim: merge do PR; publicar o site leva a faixa e o selo; o app leva
-   tudo na próxima compilação. A API não muda.
+1. O Stefan confere o site no celular (faixa do relógio no site salvo na tela
+   de início e o selo da grade do perfil) e o app no simulador.
+2. Com a aprovação dele, fechar a #395.
 
 ## Human gate
 
